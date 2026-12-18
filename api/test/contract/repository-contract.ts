@@ -183,6 +183,12 @@ export function repositoryContract(adapter: ContractAdapter): void {
     await persistence.close();
   });
 
+  /** The members (MEM-1 to MEM-4) and classes (CLS-A, CLS-B) that bookings, waitlist entries, passes, and requests name. */
+  async function parents(tenant: TenantContext): Promise<void> {
+    await repos.members.insertMany(tenant, ['MEM-1', 'MEM-2', 'MEM-3', 'MEM-4'].map((id) => ({ ...seedMembers[0], id })));
+    await repos.classes.insertMany(tenant, [studioClass('CLS-A', { capacity: 5, spotsLeft: 2 }), studioClass('CLS-B')]);
+  }
+
   describe('setup', () => {
     it('can prepare the store again without losing data', async () => {
       await repos.members.insert(ctx, seedMembers[0]);
@@ -342,7 +348,13 @@ export function repositoryContract(adapter: ContractAdapter): void {
       };
       await removeBlocked(() => repos.classes.insertMany(ctx, [studioClass('CLS-A')]), () => repos.classes.deleteAll(ctx));
       await removeBlocked(() => repos.facilityAssets.insertMany(ctx, [seedAssets[0]]), () => repos.facilityAssets.deleteAll(ctx));
-      await removeBlocked(() => repos.maintenanceTickets.insert(ctx, seedTickets[0]), () => repos.maintenanceTickets.deleteAll(ctx));
+      await removeBlocked(async () => {
+        await repos.facilityAssets.insertMany(ctx, seedAssets);
+        await repos.maintenanceTickets.insert(ctx, seedTickets[0]);
+      }, async () => {
+        await repos.maintenanceTickets.deleteAll(ctx);
+        await repos.facilityAssets.deleteAll(ctx);
+      });
       await repos.locations.deleteAll(ctx);
       expect(await repos.locations.list(ctx)).toEqual([]);
       expect(await repos.locations.count(tenantB)).toBe(1);
@@ -421,6 +433,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
   });
 
   describe('class bookings', () => {
+    beforeEach(() => parents(ctx));
+
     it('stores bookings and finds them by member and class', async () => {
       await repos.classBookings.insert(ctx, booking('MEM-1', 'CLS-A'));
       await repos.classBookings.insert(ctx, booking('MEM-1', 'CLS-B'));
@@ -454,7 +468,6 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
 
     it('undoes a cancellation whose unit of work fails: the claim, the freed spot, and the removed booking', async () => {
-      await repos.classes.insertMany(ctx, [studioClass('CLS-A', { capacity: 5, spotsLeft: 2 })]);
       await repos.classBookings.insert(ctx, booking('MEM-1', 'CLS-A'));
 
       await expect(persistence.unitOfWork.run(ctx, async (tx) => {
@@ -471,6 +484,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
   });
 
   describe('class waitlist', () => {
+    beforeEach(() => parents(ctx));
+
     it('lists the entries still waiting for a class, oldest first', async () => {
       await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-3', 'CLS-A', '2026-12-01T10:03:00.000Z'));
       await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:01:00.000Z'));
@@ -647,6 +662,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
   });
 
   describe('access passes', () => {
+    beforeEach(() => parents(ctx));
+
     it('consumes an issued pass once, and a newer pass replaces the older one', async () => {
       await repos.accessPasses.issue(ctx, { memberId: 'MEM-1', tokenHash: 'pass-1', expiresAt: '2026-12-31T00:00:00.000Z' });
       await repos.accessPasses.issue(ctx, { memberId: 'MEM-2', tokenHash: 'pass-2', expiresAt: '2026-12-31T00:00:00.000Z' });
@@ -705,6 +722,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
   describe('maintenance tickets', () => {
     it('stores whole tickets, finds them, and updates only the given fields', async () => {
+      await repos.facilityAssets.insertMany(ctx, seedAssets);
       await repos.maintenanceTickets.insertMany(ctx, seedTickets);
       const ticket: MaintenanceTicket = { ...seedTickets[0], id: 'TKT-NEW', eta: null };
       await repos.maintenanceTickets.insert(ctx, ticket);
@@ -728,6 +746,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
   describe('orientation requests', () => {
     beforeEach(async () => {
+      await parents(ctx);
       await repos.orientationRequests.insert(ctx, orientation('ORI-1', 'MEM-1', 'confirmed'));
       await repos.orientationRequests.insert(ctx, orientation('ORI-2', 'MEM-1'));
       await repos.orientationRequests.insert(ctx, orientation('ORI-3', 'MEM-2'));
@@ -757,6 +776,111 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(ids(await repos.orientationRequests.list(ctx))).toEqual(['ORI-3']);
       await repos.orientationRequests.deleteAll(ctx);
       expect(await repos.orientationRequests.list(ctx)).toEqual([]);
+    });
+  });
+
+  describe('references between records', () => {
+    beforeEach(async () => {
+      await parents(ctx);
+      await repos.facilityAssets.insertMany(ctx, seedAssets);
+    });
+
+    it('refuses a record that names a member, class, or asset that does not exist', async () => {
+      await expect(repos.classBookings.insert(ctx, booking('MEM-MISSING', 'CLS-A'))).rejects.toThrow();
+      await expect(repos.classBookings.insert(ctx, booking('MEM-1', 'CLS-MISSING'))).rejects.toThrow();
+      await expect(repos.classWaitlist.insert(ctx, waitlistEntry('MEM-MISSING', 'CLS-A', '2026-12-01T10:00:00.000Z'))).rejects.toThrow();
+      await expect(repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-MISSING', '2026-12-01T10:00:00.000Z'))).rejects.toThrow();
+      await expect(repos.accessPasses.issue(ctx, { memberId: 'MEM-MISSING', tokenHash: 'pass', expiresAt: '2027-01-01T00:00:00.000Z' })).rejects.toThrow();
+      await expect(repos.orientationRequests.insert(ctx, orientation('ORI-1', 'MEM-MISSING'))).rejects.toThrow();
+      await expect(repos.maintenanceTickets.insert(ctx, { ...seedTickets[0], id: 'TKT-X', assetId: 'AST-MISSING' })).rejects.toThrow();
+      await expect(repos.maintenanceTickets.insertMany(ctx, [{ ...seedTickets[0], id: 'TKT-Y', assetId: 'AST-MISSING' }])).rejects.toThrow();
+      // A member of tenant B, named by a record of tenant A.
+      await repos.members.insert(tenantB, { ...seedMembers[0], id: 'MEM-B-ONLY' });
+      await expect(repos.classBookings.insert(ctx, booking('MEM-B-ONLY', 'CLS-A'))).rejects.toThrow();
+      expect(await repos.classBookings.count(ctx)).toBe(0);
+      expect(await repos.classWaitlist.count(ctx)).toBe(0);
+      expect(await repos.accessPasses.count(ctx)).toBe(0);
+      expect(await repos.orientationRequests.list(ctx)).toEqual([]);
+      expect(await repos.maintenanceTickets.count(ctx)).toBe(0);
+    });
+
+    it('refuses to delete a member, class, or asset that a record names, outside a unit of work', async () => {
+      await repos.classBookings.insert(ctx, booking('MEM-1', 'CLS-A'));
+      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-2', 'CLS-B', '2026-12-01T10:00:00.000Z'));
+      await repos.accessPasses.issue(ctx, { memberId: 'MEM-3', tokenHash: 'pass', expiresAt: '2027-01-01T00:00:00.000Z' });
+      await repos.orientationRequests.insert(ctx, orientation('ORI-1', 'MEM-4'));
+      await repos.maintenanceTickets.insert(ctx, { ...seedTickets[0], id: 'TKT-1', assetId: seedAssets[0].id });
+      for (const id of ['MEM-1', 'MEM-2', 'MEM-3', 'MEM-4']) {
+        await expect(repos.members.delete(ctx, id)).rejects.toThrow();
+      }
+      await expect(repos.members.deleteAll(ctx)).rejects.toThrow();
+      await expect(repos.classes.deleteAll(ctx)).rejects.toThrow();
+      await expect(repos.facilityAssets.deleteAll(ctx)).rejects.toThrow();
+      expect(await repos.members.count(ctx)).toBe(4);
+      expect(await repos.classes.count(ctx)).toBe(2);
+      expect(await repos.facilityAssets.count(ctx)).toBe(seedAssets.length);
+
+      // Once nothing names them, they can go.
+      await repos.classWaitlist.deleteForMember(ctx, 'MEM-2');
+      expect(await repos.members.delete(ctx, 'MEM-2')).toBe(true);
+      await repos.accessPasses.deleteForMember(ctx, 'MEM-3');
+      expect(await repos.members.delete(ctx, 'MEM-3')).toBe(true);
+    });
+
+    it('checks references when a unit of work ends, so its steps may come in any order', async () => {
+      await repos.classBookings.insert(ctx, booking('MEM-1', 'CLS-A'));
+      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-B', '2026-12-01T10:00:00.000Z'));
+      // Member first, then what names it: accepted.
+      await persistence.unitOfWork.run(ctx, async (tx) => {
+        await tx.members.delete(ctx, 'MEM-1');
+        await tx.classBookings.delete(ctx, booking('MEM-1', 'CLS-A').id);
+        await tx.classWaitlist.deleteForMember(ctx, 'MEM-1');
+      });
+      expect(await repos.members.findById(ctx, 'MEM-1')).toBeNull();
+      // A booking before its member: accepted too.
+      await persistence.unitOfWork.run(ctx, async (tx) => {
+        await tx.classBookings.insert(ctx, booking('MEM-NEW', 'CLS-A'));
+        await tx.members.insert(ctx, { ...seedMembers[0], id: 'MEM-NEW' });
+      });
+      // A member removed while a booking still names it: the whole unit of work is undone.
+      await expect(persistence.unitOfWork.run(ctx, async (tx) => {
+        await tx.orientationRequests.insert(ctx, orientation('ORI-9', 'MEM-2'));
+        await tx.members.delete(ctx, 'MEM-NEW');
+      })).rejects.toThrow();
+      expect(await repos.members.findById(ctx, 'MEM-NEW')).not.toBeNull();
+      expect(await repos.orientationRequests.list(ctx)).toEqual([]);
+    });
+
+    it('does not blame a write outside a unit of work for the unfinished steps of a unit of work', async () => {
+      await repos.classBookings.insert(ctx, booking('MEM-1', 'CLS-A'));
+      const halfDone = deferred();
+      const mayFinish = deferred();
+      const work = persistence.unitOfWork.run(ctx, async (tx) => {
+        await tx.members.delete(ctx, 'MEM-1');
+        halfDone.resolve();
+        await mayFinish.promise;
+        await tx.classBookings.delete(ctx, booking('MEM-1', 'CLS-A').id);
+      });
+      // Fails fast instead of waiting forever if the unit of work fails before it is half done.
+      await Promise.race([halfDone.promise, work]);
+      // MEM-1's booking names a member the unit of work has removed for now; this write has nothing to do with it.
+      await repos.classBookings.insert(ctx, booking('MEM-2', 'CLS-B'));
+      mayFinish.resolve();
+      await work;
+      expect(ids(await repos.classBookings.list(ctx))).toEqual(['BKG-MEM-2-CLS-B']);
+    });
+
+    it('deletes a member\'s waitlist entries and access pass, and only theirs', async () => {
+      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:00:00.000Z'));
+      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-B', '2026-12-01T10:00:00.000Z', { status: 'cancelled' }));
+      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-2', 'CLS-A', '2026-12-01T10:01:00.000Z'));
+      await repos.accessPasses.issue(ctx, { memberId: 'MEM-1', tokenHash: 'pass-1', expiresAt: '2027-01-01T00:00:00.000Z' });
+      await repos.accessPasses.issue(ctx, { memberId: 'MEM-2', tokenHash: 'pass-2', expiresAt: '2027-01-01T00:00:00.000Z' });
+      await repos.classWaitlist.deleteForMember(ctx, 'MEM-1');
+      await repos.accessPasses.deleteForMember(ctx, 'MEM-1');
+      expect(ids(await repos.classWaitlist.list(ctx))).toEqual(['WL-MEM-2-CLS-A']);
+      expect(await repos.accessPasses.findUnconsumed(ctx, 'MEM-1', 'pass-1')).toBeNull();
+      expect(await repos.accessPasses.findUnconsumed(ctx, 'MEM-2', 'pass-2')).not.toBeNull();
     });
   });
 
@@ -841,7 +965,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
   describe('tenant isolation', () => {
     /** One record in every tenant-owned repository. */
     async function fill(tenant: TenantContext): Promise<void> {
-      await repos.members.insertMany(tenant, seedMembers);
+      await repos.members.insertMany(tenant, [...seedMembers, { ...seedMembers[0], id: 'MEM-1' }]);
       await repos.locations.insert(tenant, location('LOC-SECOND', tenant.tenantId));
       await repos.settings.saveStudioProfile(tenant, { name: `Studio ${tenant.tenantId}` } as never);
       await repos.classes.insertMany(tenant, seedClasses);
@@ -884,7 +1008,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.classes.reserveSpot(tenantB, seedClasses[0].id)).toBe(false);
       expect(await repos.accessPasses.consume(tenantB, 'MEM-1', 'pass-1')).toBe(false);
       expect(await repos.members.delete(tenantB, seedMembers[0].id)).toBe(false);
-      expect(await repos.members.count(ctx)).toBe(seedMembers.length);
+      expect(await repos.members.count(ctx)).toBe(seedMembers.length + 1);
     });
 
     it('applies unique keys per tenant, so two tenants can hold the same ids, emails, and keys', async () => {
@@ -899,21 +1023,22 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await fill(tenantB);
       await repos.members.save(tenantB, { ...seedMembers[0], name: 'Tenant B' });
       await repos.classBookings.claimCancellation(tenantB, booking('MEM-1', seedClasses[0].id).id);
-      await repos.members.deleteAll(tenantB);
-      await repos.classes.deleteAll(tenantB);
+      // Records that name others go first.
       await repos.classBookings.deleteAll(tenantB);
       await repos.classWaitlist.deleteAll(tenantB);
+      await repos.accessPasses.deleteAll(tenantB);
+      await repos.orientationRequests.deleteAll(tenantB);
+      await repos.maintenanceTickets.deleteAll(tenantB);
+      await repos.members.deleteAll(tenantB);
+      await repos.classes.deleteAll(tenantB);
       await repos.enrollments.deleteAll(tenantB);
       await repos.users.delete(tenantB, 'USR-1');
       await repos.sessions.deleteForUser(tenantB, 'USR-1');
       await repos.settings.deleteAccessPassKey(tenantB);
-      await repos.accessPasses.deleteAll(tenantB);
       await repos.facilityAssets.deleteAll(tenantB);
-      await repos.maintenanceTickets.deleteAll(tenantB);
       await repos.locations.deleteAll(tenantB);
-      await repos.orientationRequests.deleteAll(tenantB);
 
-      expect(byId(await repos.members.list(ctx))).toEqual(byId(seedMembers));
+      expect(byId(await repos.members.list(ctx))).toEqual(byId([...seedMembers, { ...seedMembers[0], id: 'MEM-1' }]));
       expect(await repos.classBookings.findForMember(ctx, 'MEM-1', seedClasses[0].id)).toMatchObject({ cancellationStarted: false });
       expect(await repos.locations.count(ctx)).toBe(2);
       expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: `Studio ${ctx.tenantId}` });

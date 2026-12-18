@@ -10,6 +10,7 @@ import {
   reconcileMemberLifecycle
 } from '../membership.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
+import { renumberWaitlist } from '../application/waitlist.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type {
   Member,
@@ -664,6 +665,13 @@ router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, r
         await repos.classes.releaseSpot(ctx, booking.classId);
         await repos.classBookings.delete(ctx, booking.id);
       }
+      // Records that name the member go with it (foreign keys); the members behind it move up.
+      const waiting = await repos.classWaitlist.listWaitingForMember(ctx, id);
+      await repos.classWaitlist.deleteForMember(ctx, id);
+      for (const classId of new Set(waiting.map((entry) => entry.classId))) {
+        await renumberWaitlist(ctx, repos, classId);
+      }
+      await repos.accessPasses.deleteForMember(ctx, id);
       return true;
     });
 
