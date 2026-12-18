@@ -6,13 +6,13 @@ Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./p
 
 Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), PostgreSQL behind repository ports (milestones 6.1–6.2; `DATABASE_URL`). Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration, unit, and repository contract tests in `api/test/`, 100% coverage gate; the API tests need PostgreSQL: Docker, or `TEST_DATABASE_URL`) and `npm run typecheck:test --prefix api`. CI pipeline: `.github/workflows/` (see "CI pipeline" in `CLAUDE.md`).
 
-Last updated: 2026-12-18 (milestone 6.3: references between tenant records, #12)
+Last updated: 2026-12-18 (milestone 6.3 step (d): sessions carry their tenant, #13)
 
 **Work tracking:** pending work is on the GitHub Project [Gym Studio SaaS Roadmap](https://github.com/users/palkalaiselvand/projects/2): milestones #1–#8 and one issue per pull request (#10–#85). Order: 6.3 (#10–#17) → 6.4 (#18–#28) → 6.5 (#29–#36) → 6.6 (#37–#45) → Phase 6 exit gate (#46–#55). Quality items (#56–#68) ship as small PRs in between; post-Phase 6 depth (#69–#78) and Phase 7 (#79–#85) are in Backlog. Move an issue to In Progress when starting it and put `Closes #<issue>` in its pull request. Migration-adding PRs land one at a time, because migration versions are sequential.
 
 ## Next session: start here
 
-1. Continue **6.3 (multi-tenancy)** with step **(d)**: the session carries its tenant ([#13](https://github.com/palkalaiselvand/gym-studio/issues/13)), then public endpoints under `/api/public/t/{slug}/…` (#14), per-tenant configuration (#16), the UI at `/t/{slug}` (#15), and the isolation suite (#17). Begin with the git workflow in `CLAUDE.md`. The steps and the decisions they follow are in [solution architecture §21](./docs/solution-architecture.md) item 4 and "Decisions made" below. Work follows the [GitHub Project](https://github.com/users/palkalaiselvand/projects/2) board order.
+1. Continue **6.3 (multi-tenancy)** step **(d)** with the public endpoints under `/api/public/t/{slug}/…` ([#14](https://github.com/palkalaiselvand/gym-studio/issues/14)): `routes/public.ts` already resolves the slug (404 for an unknown one) and serves `POST /auth/login`; add branding, studio, classes, `facility/*`, `enrollments/plans`, `enrollments/waiver`, and `POST enrollments` there, keeping today's unprefixed routes as default-tenant aliases. Then per-tenant configuration (#16), the UI at `/t/{slug}` (#15), and the isolation suite (#17). Begin with the git workflow in `CLAUDE.md`; work follows the [GitHub Project](https://github.com/users/palkalaiselvand/projects/2) board order.
 2. 100% coverage (API and UI) must hold throughout. Failure tests spy on the live repositories (`server.repos`); because the PostgreSQL unit of work passes the same repository objects, spies also catch calls made inside transactions. States the ports cannot express are set with `server.sql(...)` (records are in each table's `data` JSONB column).
 3. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline.** After 6.2 they pass on PostgreSQL with one intended change: the diagnostics test expects `storage: "PostgreSQL"`. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
 4. Open known defects (item 9 under "Known gaps") are good small follow-ups, each through its own PR. The slow UI tests (see the 2026-12-18 verification) are worth fixing first: they time out more often under load.
@@ -111,6 +111,19 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - (`ui/test/admin-forms.test.tsx`) **The member editor's duration presets land a day early across daylight saving in US time zones.** `MemberModal.handleDurationPreset` parses the start date as UTC midnight and adds months in local time: in `America/New_York`, "+3 Months" from 2027-01-15 gives 2027-04-14. CI runs in UTC and never saw it.
    - (`ui/test/admin-dashboard.test.tsx`) **Mis-encoded separator in the member directory:** the phone/ID separator renders as `â€¢` instead of `•` (`AdminDashboard.tsx`).
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-18, milestone 6.3 step (d): sessions carry their tenant, #13)
+
+- **Session cookie** (`auth.ts`): `gym_session=<tenant id>.<token>`. `requireAuth` looks the session up in the cookie's tenant and sets `req.tenantId`; a cookie whose tenant part was changed finds no session there (401), and one whose tenant part is not a UUID is refused (401, cookie cleared). A cookie issued before this change (token only) is read as a default-tenant session, so existing sign-ins survive the upgrade.
+- **Context** (`tenancy.ts`, `auth.ts`): `userContext(user, tenantId)` and `anonymousContext(tenantId = default)`; `tenantContext(req)` uses the session's tenant for signed-in requests and `req.tenantId` (the URL's tenant, else the default tenant) for public ones. A `tenantId` in the body or query string is never read. `TENANT_ID_PATTERN` is the UUID check for ids from outside.
+- **Per-tenant sign-in:** new `routes/public.ts`, mounted at `/api/public/t/:slug`: resolves the slug through the new platform method `TenantRepository.findBySlug` (404 "Studio not found" for an unknown slug, 500 if the lookup fails) and serves `POST /auth/login`. `POST /api/auth/login` stays as the default tenant's alias (decision 2026-12-18). Accounts are per tenant: the same email can have different passwords in two tenants.
+- **Not yet:** tenant status (suspended, offboarding) does not affect sign-in or slug resolution (6.4); the UI still signs in at `/api/auth/login` (#15). Login throttling stays per client IP across tenants.
+- **Tests:** new in-process file `session-tenant.test.ts` (a second tenant with an admin that shares the default admin's email): sign-in at the tenant's address acts for that tenant only and stores the session there; the default tenant keeps its own account; each password works only in its tenant; a body or query tenant is ignored; unknown slug 404; lookup failure 500; a changed cookie tenant 401; a malformed one 401; a pre-tenancy cookie still works; sign-out ends the tenant's session. Contract: `findBySlug`. The integration suite is unchanged.
+
+## Verification (2026-12-18, milestone 6.3, #13)
+
+- `npm run test:coverage` (API, launcher-started PostgreSQL 17): 22 files, 552 passed + 3 expected failures, **100% statements, branches, functions, and lines**. `api/test/integration/` unchanged. `npm run build`, UI lint (exit 0), and the API test type-check pass; the UI is unchanged.
+- Deliberate bug, restored afterwards: `requireAuth` looking sessions up in the default tenant regardless of the cookie failed 3 of the new tests.
 
 ## Scope note (2026-12-18, milestone 6.3: references between tenant records, #12)
 

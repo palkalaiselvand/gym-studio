@@ -113,7 +113,8 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
   }
 });
 
-router.post('/login', async (req: Request, res: Response) => {
+/** Signs in to the request's tenant: the default tenant here, the URL's tenant under /api/public/t/{slug}. */
+export async function login(req: Request, res: Response) {
   try {
     // Express always sets req.ip for a connected socket; the fallbacks are defensive.
     /* c8 ignore next */
@@ -163,7 +164,9 @@ router.post('/login', async (req: Request, res: Response) => {
     console.error('Authentication failed', error);
     return res.status(500).json({ success: false, error: 'Sign-in is temporarily unavailable' });
   }
-});
+}
+
+router.post('/login', login);
 
 router.get('/me', requireAuth, (req: Request, res: Response) => {
   res.json({ success: true, data: { user: req.authUser, csrfToken: req.authSession?.csrfToken } });

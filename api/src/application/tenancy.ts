@@ -3,9 +3,9 @@
 // tenant scope. It is built from the server session, or for anonymous requests from the public route,
 // never from a request body or query string.
 //
-// Milestone 6.3: tenants are stored (TenantRepository) and background jobs run once per tenant. HTTP
-// requests still act for the default tenant until the tenant is resolved from the session or the public
-// URL slug (/api/public/t/{slug}/...).
+// Milestone 6.3: tenants are stored (TenantRepository) and background jobs run once per tenant. A signed-in
+// request acts for its session's tenant; a public request for the tenant of the URL slug
+// (/api/public/t/{slug}/...), or for the default tenant on the unprefixed public routes (aliases until 6.5).
 
 /** Pillar 8 Epic 8.3. */
 export type TenantStatus = 'active' | 'suspended' | 'offboarding' | 'deleted';
@@ -24,17 +24,20 @@ export interface TenantContext {
   readonly actor: Actor;
 }
 
+/** The form of a tenant id (a UUID), for ids that arrive from outside, such as the session cookie's tenant. */
+export const TENANT_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** The first tenant: it holds the data of the single-studio app that predates tenancy. */
 export const DEFAULT_TENANT_ID = '00000000-0000-4000-8000-000000000001';
 export const DEFAULT_TENANT_SLUG = 'studio';
 export const DEFAULT_TENANT_NAME = 'Default studio';
 
-export function userContext(user: { id: string; role: UserRole }): TenantContext {
-  return { tenantId: DEFAULT_TENANT_ID, actor: { kind: 'user', userId: user.id, role: user.role } };
+export function userContext(user: { id: string; role: UserRole }, tenantId: string): TenantContext {
+  return { tenantId, actor: { kind: 'user', userId: user.id, role: user.role } };
 }
 
-export function anonymousContext(): TenantContext {
-  return { tenantId: DEFAULT_TENANT_ID, actor: { kind: 'anonymous' } };
+export function anonymousContext(tenantId = DEFAULT_TENANT_ID): TenantContext {
+  return { tenantId, actor: { kind: 'anonymous' } };
 }
 
 /** For background jobs and startup tasks. Jobs run once per tenant, with that tenant's context. */

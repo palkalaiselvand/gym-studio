@@ -6,7 +6,14 @@ import {
 } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import { repositories, type SessionRecord, type UserRepository } from './application/persistence.js';
-import { anonymousContext, userContext, type TenantContext, type UserRole } from './application/tenancy.js';
+import {
+  anonymousContext,
+  DEFAULT_TENANT_ID,
+  TENANT_ID_PATTERN,
+  userContext,
+  type TenantContext,
+  type UserRole
+} from './application/tenancy.js';
 import { getLicense, type LicenseConfig, type LicenseFeature } from './license.js';
 
 export type { UserRole } from './application/tenancy.js';
@@ -35,16 +42,21 @@ declare global {
     interface Request {
       authUser?: AuthenticatedUser;
       authSession?: SessionRecord;
+      /**
+       * The tenant the request acts for: its session's (set by requireAuth) or its public URL's (set for
+       * /api/public/t/{slug}/...). Unset on the unprefixed public routes, which act for the default tenant.
+       */
+      tenantId?: string;
     }
   }
 }
 
 /**
- * The tenant context of a request: the signed-in user's, or the anonymous one for public routes.
- * Milestone 6.1 has one default tenant; 6.3 takes the tenant from the session or the public URL slug.
+ * The tenant context of a request: the signed-in user's, in the session's tenant, or the anonymous one for
+ * public routes, in the URL's tenant (the default tenant on the unprefixed aliases). Never from the body.
  */
 export function tenantContext(req: Request): TenantContext {
-  return req.authUser ? userContext(req.authUser) : anonymousContext();
+  return req.authUser ? userContext(req.authUser, req.tenantId!) : anonymousContext(req.tenantId);
 }
 
 function tokenHash(token: string): string {
@@ -107,7 +119,8 @@ export async function startSession(ctx: TenantContext, userId: string, res: Resp
   const csrfToken = randomBytes(32).toString('base64url');
   const expiresAt = new Date(Date.now() + SESSION_DURATION_MS).toISOString();
   await repositories().sessions.insert(ctx, { tokenHash: tokenHash(token), csrfToken, userId, expiresAt });
-  setSessionCookie(res, token);
+  // The cookie names the session's tenant, so the session is looked up there: "<tenant id>.<token>".
+  setSessionCookie(res, `${ctx.tenantId}.${token}`);
   return csrfToken;
 }
 
@@ -133,13 +146,21 @@ function canRunWithoutActiveLicense(path: string): boolean {
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const token = getSessionToken(req);
-    if (!token) {
+    const cookie = getSessionToken(req);
+    if (!cookie) {
       res.status(401).json({ success: false, error: 'Authentication required' });
       return;
     }
-    // The session identifies the user, and through the user the tenant (one default tenant until 6.3).
-    const ctx = anonymousContext();
+    // "<tenant id>.<token>". A cookie issued before 6.3 carries only the token, of a default-tenant session.
+    // The tenant part is only where to look: a cookie whose tenant was changed finds no session there.
+    const dot = cookie.indexOf('.');
+    const [tenantId, token] = dot === -1 ? [DEFAULT_TENANT_ID, cookie] : [cookie.slice(0, dot), cookie.slice(dot + 1)];
+    if (!TENANT_ID_PATTERN.test(tenantId)) {
+      clearSessionCookie(res);
+      res.status(401).json({ success: false, error: 'Session expired; sign in again' });
+      return;
+    }
+    const ctx = anonymousContext(tenantId);
     const { sessions, users } = repositories();
     const session = await sessions.findByTokenHash(ctx, tokenHash(token));
     if (!session || Date.parse(session.expiresAt) <= Date.now()) {
@@ -164,6 +185,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       studioId: user.studioId
     };
     req.authSession = session;
+    req.tenantId = tenantId;
 
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
       const csrfToken = req.header('x-csrf-token');

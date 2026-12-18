@@ -18,12 +18,13 @@ describe('the persistence registry', () => {
 });
 
 describe('tenant contexts', () => {
-  it('scope users, anonymous requests, and jobs to the default tenant', () => {
-    expect(userContext({ id: 'USR-1', role: 'staff' })).toEqual({
-      tenantId: DEFAULT_TENANT_ID,
+  it('scope a user to the session\'s tenant, and anonymous requests and jobs to the default tenant unless told', () => {
+    expect(userContext({ id: 'USR-1', role: 'staff' }, '00000000-0000-4000-8000-0000000000b2')).toEqual({
+      tenantId: '00000000-0000-4000-8000-0000000000b2',
       actor: { kind: 'user', userId: 'USR-1', role: 'staff' }
     });
     expect(anonymousContext()).toEqual({ tenantId: DEFAULT_TENANT_ID, actor: { kind: 'anonymous' } });
+    expect(anonymousContext('00000000-0000-4000-8000-0000000000b2')).toEqual({ tenantId: '00000000-0000-4000-8000-0000000000b2', actor: { kind: 'anonymous' } });
     expect(ctx).toEqual({ tenantId: DEFAULT_TENANT_ID, actor: { kind: 'system', process: 'test' } });
   });
 
