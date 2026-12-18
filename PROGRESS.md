@@ -6,13 +6,13 @@ Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./p
 
 Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), PostgreSQL behind repository ports (milestones 6.1–6.2; `DATABASE_URL`). Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration, unit, and repository contract tests in `api/test/`, 100% coverage gate; the API tests need PostgreSQL: Docker, or `TEST_DATABASE_URL`) and `npm run typecheck:test --prefix api`. CI pipeline: `.github/workflows/` (see "CI pipeline" in `CLAUDE.md`).
 
-Last updated: 2026-12-18 (milestone 6.3 step (d): public endpoints per tenant, #14)
+Last updated: 2026-12-18 (milestone 6.3 step (d): per-tenant configuration, caps, export, diagnostics, #16)
 
 **Work tracking:** pending work is on the GitHub Project [Gym Studio SaaS Roadmap](https://github.com/users/palkalaiselvand/projects/2): milestones #1–#8 and one issue per pull request (#10–#85). Order: 6.3 (#10–#17) → 6.4 (#18–#28) → 6.5 (#29–#36) → 6.6 (#37–#45) → Phase 6 exit gate (#46–#55). Quality items (#56–#68) ship as small PRs in between; post-Phase 6 depth (#69–#78) and Phase 7 (#79–#85) are in Backlog. Move an issue to In Progress when starting it and put `Closes #<issue>` in its pull request. Migration-adding PRs land one at a time, because migration versions are sequential.
 
 ## Next session: start here
 
-1. Continue **6.3 (multi-tenancy)** step **(d)** with per-tenant configuration ([#16](https://github.com/palkalaiselvand/gym-studio/issues/16)): branding, studio settings, export, diagnostics, and the access-pass key already read the request's tenant through `tenantContext(req)`, so #16 is mostly proving it with two-tenant tests and making the member-cap reservation per tenant (`license.ts` `reserveCapacity` keeps one in-process counter for all tenants). Then the UI at `/t/{slug}` (#15) and the isolation suite (#17). Begin with the git workflow in `CLAUDE.md`; work follows the [GitHub Project](https://github.com/users/palkalaiselvand/projects/2) board order.
+1. Continue **6.3 (multi-tenancy)** step **(d)** with the UI at `/t/{slug}` ([#15](https://github.com/palkalaiselvand/gym-studio/issues/15)): client routing for `/t/{slug}` (member portal, `/t/{slug}/join`, sign-in), `apiService` calling the `/api/public/t/{slug}/…` endpoints and `/api/public/t/{slug}/auth/login`, `/` redirecting to `/t/studio`, the studio-details localStorage cache keyed by slug (or removed), nginx and Vite serving deep links, and UI tests at 100%. Then the isolation suite (#17). Begin with the git workflow in `CLAUDE.md`; work follows the [GitHub Project](https://github.com/users/palkalaiselvand/projects/2) board order.
 2. 100% coverage (API and UI) must hold throughout. Failure tests spy on the live repositories (`server.repos`); because the PostgreSQL unit of work passes the same repository objects, spies also catch calls made inside transactions. States the ports cannot express are set with `server.sql(...)` (records are in each table's `data` JSONB column).
 3. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline.** After 6.2 they pass on PostgreSQL with one intended change: the diagnostics test expects `storage: "PostgreSQL"`. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
 4. Open known defects (item 9 under "Known gaps") are good small follow-ups, each through its own PR. The slow UI tests (see the 2026-12-18 verification) are worth fixing first: they time out more often under load.
@@ -111,6 +111,18 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - (`ui/test/admin-forms.test.tsx`) **The member editor's duration presets land a day early across daylight saving in US time zones.** `MemberModal.handleDurationPreset` parses the start date as UTC midnight and adds months in local time: in `America/New_York`, "+3 Months" from 2027-01-15 gives 2027-04-14. CI runs in UTC and never saw it.
    - (`ui/test/admin-dashboard.test.tsx`) **Mis-encoded separator in the member directory:** the phone/ID separator renders as `â€¢` instead of `•` (`AdminDashboard.tsx`).
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-18, milestone 6.3 step (d): per-tenant configuration, #16)
+
+- **Already per tenant** (since #13 made `tenantContext(req)` follow the session): branding and studio reads and writes, the admin export, diagnostics record counts, and the access-pass signing key all go through the request's tenant. This change proves it with two-tenant tests.
+- **Fixed: capacity reservations** (`license.ts`, retired code excluded from coverage): the reserved member and studio slots were one process-wide counter, added to each tenant's own count, so one tenant's pending enrollments used up another tenant's cap; and all tenants' reservations queued behind one lock. Both are now per tenant (a lock and counters per tenant id). The license itself (limits, features) stays deployment-wide until plans replace it in 6.4, so each tenant gets the license's limits.
+- **Known legacy field:** accounts carry the deployment-wide `STUDIO_ID` (`apex-main` when unset), and access-pass verification still compares it; it does not identify a tenant (the signing key and the session do). It goes with the license model in 6.4–6.6.
+- **Tests:** new in-process file `per-tenant-config.test.ts` (tenants B and C): B's admin saves branding and edits the studio for B only; B's export and diagnostics contain only B's records; a pass issued in B is refused by the default tenant's staff (another key) and accepted by B's; member caps count each tenant's own members and reservations (C's reservation leaves B's room intact; over HTTP the default tenant is over the cap while B can still enroll once). The integration suite is unchanged.
+
+## Verification (2026-12-18, milestone 6.3, #16)
+
+- `npm run test:coverage` (API, launcher-started PostgreSQL 17): 24 files, 564 passed + 3 expected failures, **100% statements, branches, functions, and lines**. `api/test/integration/` unchanged. `npm run build`, UI lint (exit 0), and the API test type-check pass; the UI is unchanged.
+- With `license.ts` restored to the shared counter, the member-cap test failed; the fix was restored.
 
 ## Scope note (2026-12-18, milestone 6.3 step (d): public endpoints per tenant, #14)
 

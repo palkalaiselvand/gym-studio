@@ -1,0 +1,132 @@
+// Configuration, caps, export, diagnostics, and access passes are per tenant (milestone 6.3, #16): a tenant's
+// admin changes and sees only that tenant, and one tenant's usage never counts against another's limits.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { unitOfWork, type Repositories } from '../../src/application/persistence.js';
+import { saveStudio } from '../../src/application/studio.js';
+import { systemContext, type TenantContext } from '../../src/application/tenancy.js';
+import { hashPassword } from '../../src/auth.js';
+import { reserveMemberCapacity } from '../../src/license.js';
+import type { Member, StudioDetails } from '../../src/types.js';
+import { ApiClient } from '../helpers/client.js';
+import { enrollmentBody, setLicense, signInAdmin } from '../helpers/fixtures.js';
+import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
+
+const SEEDS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds/demo');
+const seedStudio = JSON.parse(fs.readFileSync(path.join(SEEDS, 'studio.json'), 'utf-8')) as StudioDetails;
+const seedMember = (JSON.parse(fs.readFileSync(path.join(SEEDS, 'members.json'), 'utf-8')) as Member[])[0];
+const TENANT_B = '00000000-0000-4000-8000-0000000000b2';
+const TENANT_C = '00000000-0000-4000-8000-0000000000c3';
+const B = '/api/public/t/tenant-b';
+const B_ADMIN = { email: 'owner@tenant-b.test', password: 'tenant-b-owner-password-1' };
+const BRANDING = { name: 'Tenant B Brand', tagline: 'Only in B', primaryColor: '#123ABC', theme: 'light', fontFamily: 'system', countryCode: 'DE' };
+
+let server: InProcessServer;
+let repos: Repositories;
+let tenantB: TenantContext;
+let tenantC: TenantContext;
+let admin: ApiClient;
+let tenantBAdmin: ApiClient;
+
+beforeAll(async () => {
+  silenceConsole();
+  server = await startInProcessServer();
+  repos = server.repos;
+  admin = await signInAdmin(server);
+  for (const [id, slug] of [[TENANT_B, 'tenant-b'], [TENANT_C, 'tenant-c']]) {
+    await repos.tenants.insert({ id, slug, name: slug, status: 'active', createdAt: new Date().toISOString() });
+  }
+  tenantB = systemContext('test', TENANT_B);
+  tenantC = systemContext('test', TENANT_C);
+  await unitOfWork().run(tenantB, (tx) => saveStudio(tenantB, { ...seedStudio, name: 'Tenant B Studio' }, tx));
+  await repos.members.insert(tenantB, { ...seedMember, id: 'MEM-B-1' });
+  await repos.users.insert(tenantB, {
+    id: 'USR-B-ADMIN', email: B_ADMIN.email, passwordHash: await hashPassword(B_ADMIN.password), role: 'admin',
+    // The deployment-wide STUDIO_ID every account carries (apex-main when unset); access passes are checked against it.
+    memberId: null, studioId: 'apex-main', createdAt: new Date().toISOString(), active: true
+  });
+  tenantBAdmin = new ApiClient(server.baseUrl);
+  expect((await tenantBAdmin.post(`${B}/auth/login`, B_ADMIN)).status).toBe(200);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  silenceConsole();
+});
+
+describe('a tenant admin changes only their own tenant', () => {
+  it('saves branding for their tenant only', async () => {
+    const before = (await new ApiClient(server.baseUrl).get('/api/branding')).body.data;
+    expect((await tenantBAdmin.put('/api/branding', BRANDING)).status).toBe(200);
+    expect((await new ApiClient(server.baseUrl).get(`${B}/branding`)).body.data).toMatchObject({ name: 'Tenant B Brand', tagline: 'Only in B' });
+    expect((await new ApiClient(server.baseUrl).get('/api/branding')).body.data).toEqual(before);
+  });
+
+  it('edits the studio record of their tenant only', async () => {
+    expect((await tenantBAdmin.put('/api/studio', { tagline: 'Edited in B' })).status).toBe(200);
+    expect((await new ApiClient(server.baseUrl).get(`${B}/studio`)).body.data).toMatchObject({ name: 'Tenant B Studio', tagline: 'Edited in B' });
+    expect((await new ApiClient(server.baseUrl).get('/api/studio')).body.data.tagline).not.toBe('Edited in B');
+  });
+});
+
+describe('export and diagnostics', () => {
+  it('export only the caller\'s tenant', async () => {
+    const exported = (await tenantBAdmin.get('/api/support/export')).body.data;
+    expect(exported.members.map((member: Member) => member.id)).toEqual(['MEM-B-1']);
+    expect(exported.studios).toEqual([expect.objectContaining({ name: 'Tenant B Studio' })]);
+    expect(exported.classes).toEqual([]);
+    expect(exported.userAccounts.map((user: { email: string }) => user.email)).toEqual([B_ADMIN.email]);
+    const defaultExport = (await admin.get('/api/support/export')).body.data;
+    expect(defaultExport.members.map((member: Member) => member.id)).not.toContain('MEM-B-1');
+    expect(defaultExport.userAccounts.map((user: { email: string }) => user.email)).not.toContain(B_ADMIN.email);
+  });
+
+  it('count only the caller\'s tenant\'s records', async () => {
+    const counts = (await tenantBAdmin.get('/api/support/diagnostics')).body.data.recordCounts;
+    expect(counts).toMatchObject({ members: 1, studios: 1, classes: 0, assets: 0, userAccounts: 1 });
+    expect((await admin.get('/api/support/diagnostics')).body.data.recordCounts.members).toBeGreaterThan(1);
+  });
+});
+
+describe('access passes', () => {
+  it('are signed with the tenant\'s own key: another tenant\'s staff cannot verify them', async () => {
+    const member = new ApiClient(server.baseUrl);
+    const enrolled = await member.post(`${B}/enrollments`, enrollmentBody());
+    expect(enrolled.status, enrolled.text).toBe(201);
+    const { memberId } = enrolled.body.data;
+    expect((await tenantBAdmin.post(`/api/members/${memberId}/activate`, { offlinePaymentConfirmed: true })).status).toBe(200);
+
+    const { token } = (await member.get('/api/access/pass')).body.data;
+    const elsewhere = await admin.post('/api/access/verify', { token });
+    expect(elsewhere.status).toBe(403);
+    expect((await tenantBAdmin.post('/api/access/verify', { token })).status).toBe(200);
+    expect(await repos.settings.getAccessPassKey(tenantB)).not.toEqual(await repos.settings.getAccessPassKey(server.ctx));
+  });
+});
+
+describe('member caps', () => {
+  it('count each tenant\'s own members and reservations', async () => {
+    const membersInB = await repos.members.count(tenantB);
+    await setLicense(admin, { maxMembers: membersInB + 1 });
+    try {
+      // Tenant C, with no members, holds a reservation; tenant B's room is not reduced by it.
+      const heldInC = await reserveMemberCapacity(tenantC);
+      expect(heldInC).not.toBeNull();
+      const inB = await reserveMemberCapacity(tenantB);
+      expect(inB).not.toBeNull();
+      // B is now full (its members plus its own reservation), C still has room for nothing more than its one.
+      expect(await reserveMemberCapacity(tenantB)).toBeNull();
+      inB!();
+      heldInC!();
+
+      // Over HTTP: the default tenant, far over this cap, cannot enroll; tenant B can, once.
+      expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(403);
+      expect((await new ApiClient(server.baseUrl).post(`${B}/enrollments`, enrollmentBody())).status).toBe(201);
+      expect((await new ApiClient(server.baseUrl).post(`${B}/enrollments`, enrollmentBody())).status).toBe(403);
+    } finally {
+      await setLicense(admin);
+    }
+  });
+});
