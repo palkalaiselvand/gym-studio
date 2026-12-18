@@ -12,6 +12,7 @@ import {
   reservationKey,
   type ClassBooking,
   type EnrollmentRecord,
+  type LocationRecord,
   type Persistence,
   type Repositories,
   type SessionRecord,
@@ -28,6 +29,7 @@ import type {
   StudioClass,
   StudioDetails
 } from '../../src/types.js';
+import { getStudio, saveStudio } from '../../src/application/studio.js';
 
 export interface ContractAdapter {
   /** A new, empty store. Every adapter holds any number of tenants and rolls back failed units of work. */
@@ -38,9 +40,12 @@ const SEEDS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../
 const seed = <T>(file: string): T => JSON.parse(fs.readFileSync(path.join(SEEDS, file), 'utf-8')) as T;
 const seedMembers = seed<Member[]>('members.json');
 const seedStudio = seed<StudioDetails>('studio.json');
-const seedClasses = seedStudio.classes;
-const seedAssets = seedStudio.facilityAssets as FacilityAsset[];
-const seedTickets = seedStudio.maintenanceTickets as MaintenanceTicket[];
+// Every tenant gets this main location before each test (see beforeEach); the seeded records name it.
+const MAIN = 'LOC-MAIN';
+const atMain = <T extends object>(records: T[]): T[] => records.map((record) => ({ ...record, locationId: MAIN }));
+const seedClasses = atMain(seedStudio.classes);
+const seedAssets = atMain(seedStudio.facilityAssets as FacilityAsset[]);
+const seedTickets = atMain(seedStudio.maintenanceTickets as MaintenanceTicket[]);
 
 const ctx = systemContext('contract');
 const tenantB: TenantContext = { ...ctx, tenantId: '00000000-0000-4000-8000-0000000000b2' };
@@ -124,6 +129,20 @@ function session(tokenHash: string, userId: string, expiresAt: string): SessionR
   return { tokenHash, csrfToken: `csrf-${tokenHash}`, userId, expiresAt };
 }
 
+function location(id: string, tenantId: string, overrides: Partial<LocationRecord> = {}): LocationRecord {
+  return {
+    id,
+    name: `Location ${id} of ${tenantId}`,
+    createdAt: '2026-12-01T10:00:00.000Z',
+    address: '1 Main Street',
+    cityStateZip: 'Anytown, ST 00000',
+    phone: '555-0100',
+    email: 'front-desk@example.test',
+    hours: { weekdays: '6-22', saturday: '8-20', sunday: '8-18' },
+    ...overrides
+  };
+}
+
 function tenant(id: string, slug: string, overrides: Partial<TenantRecord> = {}): TenantRecord {
   return { id, slug, name: `Tenant ${slug}`, status: 'active', createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
 }
@@ -156,6 +175,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
     // A tenant's records can be written only once the tenant exists.
     await repos.tenants.insert(tenant(ctx.tenantId, 'tenant-a'));
     await repos.tenants.insert(tenant(tenantB.tenantId, 'tenant-b'));
+    await repos.locations.insert(ctx, location(MAIN, ctx.tenantId));
+    await repos.locations.insert(tenantB, location(MAIN, tenantB.tenantId));
   });
 
   afterEach(async () => {
@@ -190,7 +211,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       const missing = { ...ctx, tenantId: TENANT_C };
       await expect(repos.members.insert(missing, seedMembers[0])).rejects.toThrow();
       await expect(repos.members.insertMany(missing, [seedMembers[0]])).rejects.toThrow();
-      await expect(repos.studio.insert(missing, seedStudio)).rejects.toThrow();
+      await expect(repos.locations.insert(missing, location('LOC-X', TENANT_C))).rejects.toThrow();
+      await expect(repos.settings.saveStudioProfile(missing, { name: 'Nobody' } as never)).rejects.toThrow();
       await expect(repos.classes.insertMany(missing, [studioClass('CLS-A')])).rejects.toThrow();
       await expect(repos.classBookings.insert(missing, booking('MEM-1', 'CLS-A'))).rejects.toThrow();
       await expect(repos.users.insert(missing, user('USR-1', 'one@example.test'))).rejects.toThrow();
@@ -273,28 +295,79 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
-  describe('studio', () => {
-    it('has no studio until one is inserted', async () => {
-      expect(await repos.studio.get(ctx)).toBeNull();
-      expect(await repos.studio.list(ctx)).toEqual([]);
-      expect(await repos.studio.count(ctx)).toBe(0);
-      await repos.studio.save(ctx, seedStudio);
-      expect(await repos.studio.get(ctx)).toBeNull();
+  describe('locations', () => {
+    it('stores locations whole and lists them in the order they were created, as copies', async () => {
+      const later = location('LOC-B', ctx.tenantId, { createdAt: '2026-12-02T10:00:00.000Z' });
+      const sameTime = location('LOC-A', ctx.tenantId, { createdAt: '2026-12-02T10:00:00.000Z', hours: { weekdays: 'closed', saturday: 'closed', sunday: 'closed' } });
+      await repos.locations.insert(ctx, later);
+      await repos.locations.insert(ctx, sameTime);
+      later.name = 'changed by the caller';
+      expect(await repos.locations.list(ctx)).toEqual([
+        location(MAIN, ctx.tenantId),
+        sameTime,
+        location('LOC-B', ctx.tenantId, { createdAt: '2026-12-02T10:00:00.000Z' })
+      ]);
+      expect(await repos.locations.count(ctx)).toBe(3);
     });
 
-    it('stores the whole studio profile, replaces it on save, and deletes it', async () => {
-      expect(await repos.studio.insert(ctx, seedStudio)).toEqual(seedStudio);
-      expect(await repos.studio.get(ctx)).toEqual(seedStudio);
-      expect(await repos.studio.list(ctx)).toEqual([seedStudio]);
-      expect(await repos.studio.count(ctx)).toBe(1);
+    it('rejects a location whose id is taken, and replaces one on save', async () => {
+      await expect(repos.locations.insert(ctx, location(MAIN, ctx.tenantId, { name: 'Duplicate' }))).rejects.toThrow();
+      const { phone: _removed, ...rest } = location(MAIN, ctx.tenantId);
+      await repos.locations.save(ctx, { ...rest, name: 'Renamed' } as LocationRecord);
+      await repos.locations.save(ctx, location('LOC-MISSING', ctx.tenantId));
+      expect(await repos.locations.list(ctx)).toEqual([{ ...rest, name: 'Renamed' }]);
+    });
 
-      const { tagline: _removed, ...rest } = seedStudio;
-      await repos.studio.save(ctx, { ...rest, name: 'Renamed Studio' } as StudioDetails);
-      expect(await repos.studio.get(ctx)).toEqual({ ...rest, name: 'Renamed Studio' });
-      expect(await repos.studio.count(ctx)).toBe(1);
+    it('refuses classes, assets, and tickets that name no location, or one that is not their tenant\'s', async () => {
+      for (const locationId of [undefined, 'LOC-UNKNOWN']) {
+        await expect(repos.classes.insertMany(ctx, [studioClass('CLS-A', { locationId })])).rejects.toThrow();
+        await expect(repos.facilityAssets.insertMany(ctx, [{ ...seedAssets[0], locationId }])).rejects.toThrow();
+        await expect(repos.maintenanceTickets.insert(ctx, { ...seedTickets[0], locationId })).rejects.toThrow();
+        await expect(repos.maintenanceTickets.insertMany(ctx, [{ ...seedTickets[0], locationId }])).rejects.toThrow();
+      }
+      // A location of tenant B, named by tenant A's record.
+      await repos.locations.insert(tenantB, location('LOC-B-ONLY', tenantB.tenantId));
+      await expect(repos.classes.insertMany(ctx, [studioClass('CLS-A', { locationId: 'LOC-B-ONLY' })])).rejects.toThrow();
+      expect(await repos.classes.count(ctx)).toBe(0);
+      expect(await repos.facilityAssets.count(ctx)).toBe(0);
+      expect(await repos.maintenanceTickets.count(ctx)).toBe(0);
+    });
 
-      await repos.studio.deleteAll(ctx);
-      expect(await repos.studio.get(ctx)).toBeNull();
+    it('deletes the tenant\'s locations only once no class, asset, or ticket names them', async () => {
+      const removeBlocked = async (insert: () => Promise<void>, removeAll: () => Promise<void>) => {
+        await insert();
+        await expect(repos.locations.deleteAll(ctx)).rejects.toThrow();
+        expect(await repos.locations.count(ctx)).toBe(1);
+        await removeAll();
+      };
+      await removeBlocked(() => repos.classes.insertMany(ctx, [studioClass('CLS-A')]), () => repos.classes.deleteAll(ctx));
+      await removeBlocked(() => repos.facilityAssets.insertMany(ctx, [seedAssets[0]]), () => repos.facilityAssets.deleteAll(ctx));
+      await removeBlocked(() => repos.maintenanceTickets.insert(ctx, seedTickets[0]), () => repos.maintenanceTickets.deleteAll(ctx));
+      await repos.locations.deleteAll(ctx);
+      expect(await repos.locations.list(ctx)).toEqual([]);
+      expect(await repos.locations.count(tenantB)).toBe(1);
+    });
+  });
+
+  describe('studio profile', () => {
+    it('has none until one is saved, then stores it whole and replaces it', async () => {
+      expect(await repos.settings.getStudioProfile(ctx)).toBeNull();
+      const { address: _a, cityStateZip: _c, phone: _p, email: _e, hours: _h, ...profile } = seedStudio;
+      await repos.settings.saveStudioProfile(ctx, profile);
+      expect(await repos.settings.getStudioProfile(ctx)).toEqual(profile);
+      const { tagline: _removed, ...rest } = profile;
+      await repos.settings.saveStudioProfile(ctx, { ...rest, name: 'Renamed Studio' } as never);
+      expect(await repos.settings.getStudioProfile(ctx)).toEqual({ ...rest, name: 'Renamed Studio' });
+    });
+
+    it('composes the studio record from the profile and the main location, and splits it on save', async () => {
+      // Through application/studio.ts, which every adapter must support with the ports alone.
+      const id = await persistence.unitOfWork.run(ctx, (tx) => saveStudio(ctx, seedStudio, tx));
+      expect(id).toBe(MAIN);
+      expect(await getStudio(ctx, repos)).toEqual(seedStudio);
+      const [main] = await repos.locations.list(ctx);
+      expect(main).toEqual({ ...location(MAIN, ctx.tenantId), address: seedStudio.address, cityStateZip: seedStudio.cityStateZip, phone: seedStudio.phone, email: seedStudio.email, hours: seedStudio.hours });
+      expect(await repos.settings.getStudioProfile(ctx)).not.toHaveProperty('address');
     });
   });
 
@@ -746,6 +819,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
         await tx.classes.reserveSpot(ctx, 'CLS-A');
         await tx.settings.saveBranding(ctx, { studioName: 'After' } as any);
         await tx.settings.insertAccessPassKey(ctx, 'key-in-failed-work');
+        await tx.settings.saveStudioProfile(ctx, { name: 'After' } as never);
+        await tx.locations.insert(ctx, location('LOC-ADDED', ctx.tenantId));
+        await tx.locations.save(ctx, location(MAIN, ctx.tenantId, { name: 'Changed' }));
         await tx.license.saveLegacyLicense({ sku: 'AFTER' });
         await tx.users.insert(ctx, user('USR-1', 'one@example.test'));
         await tx.users.insert(ctx, user('USR-2', 'one@example.test'));
@@ -755,6 +831,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect((await repos.classes.findById(ctx, 'CLS-A'))!.spotsLeft).toBe(2);
       expect(await repos.settings.getBranding(ctx)).toEqual({ studioName: 'Before' });
       expect(await repos.settings.getAccessPassKey(ctx)).toBeNull();
+      expect(await repos.settings.getStudioProfile(ctx)).toBeNull();
+      expect(await repos.locations.list(ctx)).toEqual([location(MAIN, ctx.tenantId)]);
       expect(await repos.license.getLegacyLicense()).toEqual({ sku: 'BEFORE' });
       expect(await repos.users.count(ctx)).toBe(0);
     });
@@ -764,7 +842,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
     /** One record in every tenant-owned repository. */
     async function fill(tenant: TenantContext): Promise<void> {
       await repos.members.insertMany(tenant, seedMembers);
-      await repos.studio.insert(tenant, seedStudio);
+      await repos.locations.insert(tenant, location('LOC-SECOND', tenant.tenantId));
+      await repos.settings.saveStudioProfile(tenant, { name: `Studio ${tenant.tenantId}` } as never);
       await repos.classes.insertMany(tenant, seedClasses);
       await repos.classBookings.insert(tenant, booking('MEM-1', seedClasses[0].id));
       await repos.classWaitlist.insert(tenant, waitlistEntry('MEM-1', seedClasses[1].id, '2026-12-01T10:00:00.000Z'));
@@ -782,7 +861,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
     async function expectEmpty(tenant: TenantContext): Promise<void> {
       expect(await repos.members.count(tenant)).toBe(0);
       expect(await repos.members.findById(tenant, seedMembers[0].id)).toBeNull();
-      expect(await repos.studio.get(tenant)).toBeNull();
+      // Only its own main location (beforeEach), not the other tenant's.
+      expect(await repos.locations.list(tenant)).toEqual([location(MAIN, tenant.tenantId)]);
+      expect(await repos.settings.getStudioProfile(tenant)).toBeNull();
       expect(await repos.classes.list(tenant)).toEqual([]);
       expect(await repos.classBookings.list(tenant)).toEqual([]);
       expect(await repos.classWaitlist.list(tenant)).toEqual([]);
@@ -819,7 +900,6 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.members.save(tenantB, { ...seedMembers[0], name: 'Tenant B' });
       await repos.classBookings.claimCancellation(tenantB, booking('MEM-1', seedClasses[0].id).id);
       await repos.members.deleteAll(tenantB);
-      await repos.studio.deleteAll(tenantB);
       await repos.classes.deleteAll(tenantB);
       await repos.classBookings.deleteAll(tenantB);
       await repos.classWaitlist.deleteAll(tenantB);
@@ -830,11 +910,13 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.accessPasses.deleteAll(tenantB);
       await repos.facilityAssets.deleteAll(tenantB);
       await repos.maintenanceTickets.deleteAll(tenantB);
+      await repos.locations.deleteAll(tenantB);
       await repos.orientationRequests.deleteAll(tenantB);
 
       expect(byId(await repos.members.list(ctx))).toEqual(byId(seedMembers));
       expect(await repos.classBookings.findForMember(ctx, 'MEM-1', seedClasses[0].id)).toMatchObject({ cancellationStarted: false });
-      expect(await repos.studio.count(ctx)).toBe(1);
+      expect(await repos.locations.count(ctx)).toBe(2);
+      expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: `Studio ${ctx.tenantId}` });
       expect(await repos.classes.count(ctx)).toBe(seedClasses.length);
       expect(await repos.classWaitlist.count(ctx)).toBe(1);
       expect(await repos.enrollments.count(ctx)).toBe(1);

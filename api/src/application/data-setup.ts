@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hashPassword } from '../auth.js';
 import type { Member, StudioDetails } from '../types.js';
+import { saveStudio } from './studio.js';
 import { getPersistence, unitOfWork, type Repositories } from './persistence.js';
 import { DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, systemContext, type TenantContext } from './tenancy.js';
 
@@ -103,24 +104,26 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
   if (fs.existsSync(studioSeedPath)) {
     const studioData: StudioDetails = JSON.parse(fs.readFileSync(studioSeedPath, 'utf-8'));
 
-    await repos.studio.deleteAll(ctx);
-    await repos.studio.insert(ctx, studioData);
-
+    // Records that name a location go before the locations, and come back after the main location.
+    await repos.classes.deleteAll(ctx);
+    await repos.maintenanceTickets.deleteAll(ctx);
     await repos.facilityAssets.deleteAll(ctx);
+    await repos.locations.deleteAll(ctx);
+    const locationId = await saveStudio(ctx, studioData, repos);
+    const atMainLocation = <T extends object>(records: T[]): T[] => records.map((record) => ({ ...record, locationId }));
+
     if (studioData.facilityAssets && studioData.facilityAssets.length > 0) {
-      await repos.facilityAssets.insertMany(ctx, studioData.facilityAssets);
+      await repos.facilityAssets.insertMany(ctx, atMainLocation(studioData.facilityAssets));
       console.log(`🌱 Seeded ${studioData.facilityAssets.length} facility assets.`);
     }
 
-    await repos.maintenanceTickets.deleteAll(ctx);
     if (studioData.maintenanceTickets && studioData.maintenanceTickets.length > 0) {
-      await repos.maintenanceTickets.insertMany(ctx, studioData.maintenanceTickets);
+      await repos.maintenanceTickets.insertMany(ctx, atMainLocation(studioData.maintenanceTickets));
       console.log(`🌱 Seeded ${studioData.maintenanceTickets.length} maintenance tickets.`);
     }
 
-    await repos.classes.deleteAll(ctx);
     if (studioData.classes && studioData.classes.length > 0) {
-      await repos.classes.insertMany(ctx, studioData.classes);
+      await repos.classes.insertMany(ctx, atMainLocation(studioData.classes));
       console.log(`🌱 Seeded ${studioData.classes.length} classes.`);
     }
 

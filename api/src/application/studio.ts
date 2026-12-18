@@ -1,0 +1,49 @@
+// The studio record (GET/PUT /api/studio, the admin export) is stored in two parts since milestone 6.3: the
+// tenant-level profile (tenant settings) and the tenant's main location, which holds the address, contact
+// details, and hours (LOCATION_FIELDS). Callers keep reading and writing StudioDetails as one record.
+import { randomUUID } from 'node:crypto';
+import type { StudioDetails } from '../types.js';
+import { LOCATION_FIELDS, type LocationField, type LocationRecord, type Repositories, type StudioProfile } from './persistence.js';
+import type { TenantContext } from './tenancy.js';
+
+/** The name the main location gets when this module creates it; locations are renamed with location management (6.4). */
+export const MAIN_LOCATION_NAME = 'Main location';
+
+const isLocationField = (key: string): boolean => (LOCATION_FIELDS as readonly string[]).includes(key);
+
+/** The location fields `source` has. */
+function locationFields(source: object): Partial<Pick<StudioDetails, LocationField>> {
+  return Object.fromEntries(Object.entries(source).filter(([key]) => isLocationField(key)));
+}
+
+function profileOf(studio: Partial<StudioDetails>): StudioProfile {
+  return Object.fromEntries(Object.entries(studio).filter(([key]) => !isLocationField(key))) as StudioProfile;
+}
+
+/** The tenant's studio record, or null when it has no profile. */
+export async function getStudio(ctx: TenantContext, repos: Repositories): Promise<StudioDetails | null> {
+  const profile = await repos.settings.getStudioProfile(ctx);
+  if (!profile) return null;
+  const [main] = await repos.locations.list(ctx);
+  return { ...profile, ...locationFields(main ?? {}) } as StudioDetails;
+}
+
+/**
+ * Stores `studio` as the tenant's studio record, replacing the profile and setting the main location's fields
+ * (the main location is created when the tenant has none). Returns the main location's id. Run it in a unit of
+ * work, so the two parts change together.
+ */
+export async function saveStudio(ctx: TenantContext, studio: Partial<StudioDetails>, repos: Repositories): Promise<string> {
+  const [main] = await repos.locations.list(ctx);
+  let mainId: string;
+  if (main) {
+    mainId = main.id;
+    await repos.locations.save(ctx, { ...main, ...locationFields(studio) });
+  } else {
+    mainId = `LOC-${randomUUID()}`;
+    const location = { id: mainId, name: MAIN_LOCATION_NAME, createdAt: new Date().toISOString(), ...locationFields(studio) };
+    await repos.locations.insert(ctx, location as LocationRecord);
+  }
+  await repos.settings.saveStudioProfile(ctx, profileOf(studio));
+  return mainId;
+}

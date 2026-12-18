@@ -30,7 +30,9 @@ import type {
   Repositories,
   SessionRecord,
   SessionRepository,
-  StudioRepository,
+  LocationRecord,
+  LocationRepository,
+  StudioProfile,
   TenantRecord,
   TenantRepository,
   TenantSettingsRepository,
@@ -47,7 +49,6 @@ import type {
   Member,
   OrientationRequest,
   StudioClass,
-  StudioDetails
 } from '../../../types.js';
 
 // ---------------------------------------------------------------------------------------------------
@@ -137,10 +138,6 @@ class Table<T extends object> {
     return this.rows.size;
   }
 
-  keys(): string[] {
-    return [...this.rows.keys()];
-  }
-
   /** Adds a row. Rejects one whose key or unique fields are taken. */
   insert(key: string, row: T, journal: Journal): void {
     if (this.rows.has(key)) throw this.conflict(this.keyName);
@@ -206,7 +203,7 @@ interface Setting {
 function tenantTables(refusal?: string) {
   return {
     members: new Table<Member>('member', 'id', [], refusal),
-    studio: new Table<StudioDetails>('studio', 'key', [], refusal),
+    locations: new Table<LocationRecord>('location', 'id', [], refusal),
     classes: new Table<StudioClass>('class', 'id', [], refusal),
     classBookings: new Table<ClassBooking>('class booking', 'id', [['bookingKey', (row) => row.bookingKey]], refusal),
     classWaitlist: new Table<ClassWaitlistEntry>('waitlist entry', 'id', [['waitlistKey', (row) => row.waitlistKey]], refusal),
@@ -228,8 +225,6 @@ class MemoryState {
   readonly tenantRecords = new Table<TenantRecord>('tenant', 'id', [['slug', (row) => row.slug]]);
   private readonly tenants = new Map<string, TenantTables>();
   readonly license = new Table<Setting>('license', 'key');
-  /** Numbers the studio rows, which have no id of their own. */
-  studioSequence = 0;
 
   /** The tenant's tables; while the tenant does not exist, empty tables that refuse writes. */
   tables(tenantId: string): TenantTables {
@@ -276,22 +271,29 @@ function memberRepository(tables: TablesFor, journal: Journal): MemberRepository
   };
 }
 
-function studioRepository(state: MemoryState, tables: TablesFor, journal: Journal): StudioRepository {
-  const t = (ctx: TenantContext) => tables(ctx).studio;
+/** Records that name a location; it must be one of their tenant's (a foreign key on PostgreSQL). */
+function located(tables: TenantTables, record: { locationId?: string }, label: string): void {
+  if (record.locationId === undefined || !tables.locations.has(record.locationId)) {
+    throw new Error(`Cannot store the ${label}: location ${record.locationId} is not one of the tenant's locations (foreign key)`);
+  }
+}
+
+function locationRepository(tables: TablesFor, journal: Journal): LocationRepository {
+  const t = (ctx: TenantContext) => tables(ctx).locations;
   return {
-    async get(ctx) { return t(ctx).findOne(() => true); },
-    async list(ctx) { return t(ctx).all(); },
+    async list(ctx) {
+      return t(ctx).all().sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
+    },
     async count(ctx) { return t(ctx).count(); },
-    async insert(ctx, studio) {
-      t(ctx).insert(`studio-${++state.studioSequence}`, studio, journal);
-      return copy(studio);
-    },
-    async save(ctx, studio) {
-      const table = t(ctx);
-      const [key] = table.keys();
-      if (key !== undefined) table.update(key, () => studio, journal);
-    },
-    async deleteAll(ctx) { t(ctx).deleteWhere(() => true, journal); }
+    async insert(ctx, location) { t(ctx).insert(location.id, location, journal); },
+    async save(ctx, location) { t(ctx).update(location.id, () => location, journal); },
+    async deleteAll(ctx) {
+      const { classes, facilityAssets, maintenanceTickets, locations } = tables(ctx);
+      if (classes.count() + facilityAssets.count() + maintenanceTickets.count() > 0) {
+        throw new Error('Cannot delete the locations: classes, facility assets, or maintenance tickets name them (foreign key)');
+      }
+      locations.deleteWhere(() => true, journal);
+    }
   };
 }
 
@@ -311,9 +313,12 @@ function classRepository(tables: TablesFor, journal: Journal): ClassRepository {
     },
     async count(ctx) { return t(ctx).count(); },
     async insertMany(ctx, classes) {
-      const table = t(ctx);
+      const all = tables(ctx);
       allOrNothing(journal, (local) => {
-        for (const cls of classes) table.insert(cls.id, cls, local);
+        for (const cls of classes) {
+          located(all, cls, 'class');
+          all.classes.insert(cls.id, cls, local);
+        }
       });
     },
     async deleteAll(ctx) { t(ctx).deleteWhere(() => true, journal); }
@@ -415,6 +420,7 @@ function sessionRepository(tables: TablesFor, journal: Journal): SessionReposito
 
 const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
+const STUDIO_PROFILE_KEY = 'studio-profile';
 const LICENSE_KEY = 'license';
 const SIGNED_LICENSE_KEY = 'signed-license';
 
@@ -429,7 +435,9 @@ function settingsRepository(tables: TablesFor, journal: Journal): TenantSettings
     async saveBranding(ctx, value) { t(ctx).upsert(BRANDING_KEY, { value }, journal); },
     async getAccessPassKey(ctx) { return settingValue(t(ctx), ACCESS_PASS_KEY) as string | null; },
     async insertAccessPassKey(ctx, value) { t(ctx).insert(ACCESS_PASS_KEY, { value }, journal); },
-    async deleteAccessPassKey(ctx) { t(ctx).delete(ACCESS_PASS_KEY, journal); }
+    async deleteAccessPassKey(ctx) { t(ctx).delete(ACCESS_PASS_KEY, journal); },
+    async getStudioProfile(ctx) { return settingValue(t(ctx), STUDIO_PROFILE_KEY) as StudioProfile | null; },
+    async saveStudioProfile(ctx, value) { t(ctx).upsert(STUDIO_PROFILE_KEY, { value }, journal); }
   };
 }
 
@@ -467,9 +475,12 @@ function facilityAssetRepository(tables: TablesFor, journal: Journal): FacilityA
     async findById(ctx, id) { return t(ctx).get(id); },
     async count(ctx) { return t(ctx).count(); },
     async insertMany(ctx, assets) {
-      const table = t(ctx);
+      const all = tables(ctx);
       allOrNothing(journal, (local) => {
-        for (const asset of assets) table.insert(asset.id, asset, local);
+        for (const asset of assets) {
+          located(all, asset, 'facility asset');
+          all.facilityAssets.insert(asset.id, asset, local);
+        }
       });
     },
     async setStatus(ctx, id, status, updatedAt) {
@@ -485,11 +496,18 @@ function maintenanceTicketRepository(tables: TablesFor, journal: Journal): Maint
     async list(ctx) { return t(ctx).all(); },
     async findById(ctx, id) { return t(ctx).get(id); },
     async count(ctx) { return t(ctx).count(); },
-    async insert(ctx, ticket) { t(ctx).insert(ticket.id, ticket, journal); },
+    async insert(ctx, ticket) {
+      const all = tables(ctx);
+      located(all, ticket, 'maintenance ticket');
+      all.maintenanceTickets.insert(ticket.id, ticket, journal);
+    },
     async insertMany(ctx, tickets) {
-      const table = t(ctx);
+      const all = tables(ctx);
       allOrNothing(journal, (local) => {
-        for (const ticket of tickets) table.insert(ticket.id, ticket, local);
+        for (const ticket of tickets) {
+          located(all, ticket, 'maintenance ticket');
+          all.maintenanceTickets.insert(ticket.id, ticket, local);
+        }
       });
     },
     async update(ctx, id, changes) { t(ctx).update(id, (ticket) => ({ ...ticket, ...changes }), journal); },
@@ -530,7 +548,7 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
   return {
     tenants: tenantRepository(state.tenantRecords, journal),
     members: memberRepository(tables, journal),
-    studio: studioRepository(state, tables, journal),
+    locations: locationRepository(tables, journal),
     classes: classRepository(tables, journal),
     classBookings: classBookingRepository(tables, journal),
     classWaitlist: classWaitlistRepository(tables, journal),

@@ -295,23 +295,45 @@ describe('class cancellation races', () => {
 
 describe('studio record', () => {
   it('answers 404 when there is no studio record', async () => {
-    vi.spyOn(repos.studio, 'get').mockResolvedValueOnce(null);
+    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
     expect((await new ApiClient(server.baseUrl).get('/api/studio')).status).toBe(404);
   });
 
   it('creates the studio record when none exists, within the licensed studio limit', async () => {
-    vi.spyOn(repos.studio, 'get').mockResolvedValueOnce(null);
+    const profile = await repos.settings.getStudioProfile(ctx);
+    const [mainBefore] = await repos.locations.list(ctx);
+    // The main location already counts against the cap (one studio on STARTER).
+    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
     const blocked = await admin.put('/api/studio', { name: 'Second Studio' });
     expect(blocked.status).toBe(403);
     expect(blocked.body.error).toBe('The deployment has reached its licensed studio limit.');
 
     await setLicense(admin, { sku: 'GROWTH', maxStudios: 3, features: ['member-directory', 'class-booking', 'facility-ops', 'brand-customization', 'network-roaming'] });
-    vi.spyOn(repos.studio, 'get').mockResolvedValueOnce(null);
-    const created = await admin.put('/api/studio', { name: 'Second Studio' });
+    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
+    const created = await admin.put('/api/studio', { name: 'Second Studio', phone: '555-0199' });
     expect(created.status, created.text).toBe(200);
-    expect(created.body.data.name).toBe('Second Studio');
-    await server.sql(`DELETE FROM studios WHERE data->>'name' = 'Second Studio'`);
+    expect(created.body.data).toMatchObject({ name: 'Second Studio', phone: '555-0199' });
+    // The tenant's main location is reused, not duplicated.
+    expect(await repos.locations.list(ctx)).toEqual([{ ...mainBefore, phone: '555-0199' }]);
+    await repos.settings.saveStudioProfile(ctx, profile!);
+    await repos.locations.save(ctx, mainBefore);
     await setLicense(admin);
+  });
+
+  it('exports no studio record when there is none', async () => {
+    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
+    const response = await admin.get('/api/support/export');
+    expect(response.status).toBe(200);
+    expect(response.body.data.studios).toEqual([]);
+  });
+
+  it('gives tickets the location of their asset', async () => {
+    const [main] = await repos.locations.list(ctx);
+    const staffTicket = await staff.post('/api/facility/tickets', { assetId: 'AST-1001', issueType: 'Noise', description: 'Squeaks' });
+    expect(staffTicket.body.data.locationId).toBe(main.id);
+    const memberReport = await (await activeMember(server, admin)).client.post('/api/facility/assets/AST-1001/report', { issueType: 'Noise', description: 'Still squeaks' });
+    expect(memberReport.status, memberReport.text).toBe(201);
+    expect((await repos.maintenanceTickets.findById(ctx, memberReport.body.data.id))!.locationId).toBe(main.id);
   });
 });
 
@@ -327,9 +349,10 @@ describe('diagnostics and facility ordering', () => {
   });
 
   it('orders assets by tag within a zone and ranks unknown severities last', async () => {
-    await repos.facilityAssets.insertMany(ctx, [{ id: 'AST-T1', tagCode: 'AAA-01', locationZone: 'Main Entrance', status: 'Operational' } as never]);
-    await repos.maintenanceTickets.insert(ctx, { id: 'T-P9', assetId: 'AST-T1', severity: 'P9', status: 'Open', createdAt: new Date(Date.now() - 1000).toISOString() } as never);
-    await repos.maintenanceTickets.insert(ctx, { id: 'T-P8', assetId: 'AST-T1', severity: 'P8', status: 'Open', createdAt: new Date().toISOString() } as never);
+    const [{ id: locationId }] = await repos.locations.list(ctx);
+    await repos.facilityAssets.insertMany(ctx, [{ id: 'AST-T1', locationId, tagCode: 'AAA-01', locationZone: 'Main Entrance', status: 'Operational' } as never]);
+    await repos.maintenanceTickets.insert(ctx, { id: 'T-P9', locationId, assetId: 'AST-T1', severity: 'P9', status: 'Open', createdAt: new Date(Date.now() - 1000).toISOString() } as never);
+    await repos.maintenanceTickets.insert(ctx, { id: 'T-P8', locationId, assetId: 'AST-T1', severity: 'P8', status: 'Open', createdAt: new Date().toISOString() } as never);
 
     const assets = (await new ApiClient(server.baseUrl).get('/api/facility/assets')).body.data.filter((asset: any) => asset.locationZone === 'Main Entrance');
     expect(assets.map((asset: any) => asset.tagCode)).toEqual(['AAA-01', 'GATE-02-ENTRY']);

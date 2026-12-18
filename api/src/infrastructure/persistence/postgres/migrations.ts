@@ -229,8 +229,66 @@ ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON ${table} USING (${IS_CURRENT_TENANT}) WITH CHECK (${IS_CURRENT_TENANT});`).join('\n')}
 `;
 
+// 0004: locations and the studio split (milestone 6.3 step (c)).
+// - locations: the tenant's sites, tenant-owned (grants, RLS, and the policy, as migration 3 requires). The
+//   tenant-owned tables are now those of version 3 without studios, plus locations.
+// - The single studio record of each tenant becomes its main location (the address, contact details, and
+//   hours: LOCATION_FIELDS in persistence.ts) plus a studio profile in tenant_settings (everything else).
+//   A tenant with classes, assets, or tickets but no studio record gets a main location too.
+// - Classes, facility assets, and maintenance tickets name their location (data.locationId, filled with the
+//   main location for existing rows): a NOT NULL column with a foreign key that includes tenant_id, so a row
+//   cannot name another tenant's location.
+// - The studios table is dropped.
+// FORCE would hide every row from a table owner that is not a superuser, so it is lifted while rows move and
+// restored before the migration commits (migrations run in one transaction).
+const LOCATED = ['classes', 'facility_assets', 'maintenance_tickets'];
+const MOVED = ['studios', 'tenant_settings', 'locations', ...LOCATED];
+const LOCATION_FIELD_NAMES = `'address', 'cityStateZip', 'phone', 'email', 'hours'`;
+const LOCATIONS = `
+CREATE TABLE locations (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+GRANT SELECT, INSERT, UPDATE, DELETE ON locations TO ${APP_ROLE};
+ALTER TABLE locations ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON locations USING (${IS_CURRENT_TENANT}) WITH CHECK (${IS_CURRENT_TENANT});
+
+${MOVED.map((table) => `ALTER TABLE ${table} NO FORCE ROW LEVEL SECURITY;`).join('\n')}
+
+INSERT INTO locations (tenant_id, data)
+SELECT owners.tenant_id,
+  jsonb_build_object(
+    'id', 'LOC-' || gen_random_uuid(),
+    'name', 'Main location',
+    'createdAt', to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+  ) || COALESCE((SELECT jsonb_object_agg(field.key, field.value) FROM jsonb_each(studio.data) AS field
+                 WHERE field.key IN (${LOCATION_FIELD_NAMES})), '{}'::jsonb)
+FROM (${['studios', ...LOCATED].map((table) => `SELECT tenant_id FROM ${table}`).join(' UNION ')}) AS owners
+LEFT JOIN LATERAL (
+  SELECT data FROM studios WHERE studios.tenant_id = owners.tenant_id ORDER BY row_id LIMIT 1
+) AS studio ON true;
+
+INSERT INTO tenant_settings (tenant_id, key, value)
+SELECT DISTINCT ON (tenant_id) tenant_id, 'studio-profile', data - ARRAY[${LOCATION_FIELD_NAMES}]
+FROM studios ORDER BY tenant_id, row_id
+ON CONFLICT (tenant_id, key) DO NOTHING;
+
+${LOCATED.map((table) => `UPDATE ${table} SET data = ${table}.data || jsonb_build_object('locationId', locations.id)
+FROM locations WHERE locations.tenant_id = ${table}.tenant_id;
+ALTER TABLE ${table} ADD COLUMN location_id text GENERATED ALWAYS AS (data->>'locationId') STORED NOT NULL;
+ALTER TABLE ${table} ADD CONSTRAINT ${table}_location_fk FOREIGN KEY (tenant_id, location_id) REFERENCES locations (tenant_id, id);
+CREATE INDEX ${table}_location_idx ON ${table} (tenant_id, location_id);`).join('\n')}
+
+DROP TABLE studios;
+
+${MOVED.filter((table) => table !== 'studios').map((table) => `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
-  { version: 3, name: 'row-level security', sql: ROW_LEVEL_SECURITY }
+  { version: 3, name: 'row-level security', sql: ROW_LEVEL_SECURITY },
+  { version: 4, name: 'locations', sql: LOCATIONS }
 ];

@@ -116,8 +116,12 @@ const cases: FailureCase[] = [
   { route: 'GET /api/orientations', as: () => staff, repo: 'orientationRequests', method: 'list' },
   { route: 'PATCH /api/orientations/O/status', as: () => staff, body: () => ({ status: 'confirmed' }), repo: 'orientationRequests', method: 'findPending' },
   { route: 'POST /api/seed/reset', as: () => admin, repo: 'members', method: 'deleteAll' },
-  { route: 'GET /api/studio', as: () => new ApiClient(server.baseUrl), repo: 'studio', method: 'get' },
-  { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'studio', method: 'get' },
+  { route: 'GET /api/studio', as: () => new ApiClient(server.baseUrl), repo: 'settings', method: 'getStudioProfile' },
+  { route: 'GET /api/studio', as: () => new ApiClient(server.baseUrl), repo: 'locations', method: 'list' },
+  { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'settings', method: 'getStudioProfile' },
+  // Saving the studio record inside its unit of work.
+  { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'locations', method: 'save' },
+  { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'settings', method: 'saveStudioProfile' },
   { route: 'GET /api/support/diagnostics', as: () => admin, repo: 'members', method: 'count' },
   { route: 'GET /api/support/export', as: () => admin, repo: 'members', method: 'list' },
   // License verification failures answer 503.
@@ -188,9 +192,17 @@ describe('middleware failures', () => {
   });
 
   it('answers 503 when studio capacity cannot be verified before creating the studio', async () => {
-    vi.spyOn(repos.studio, 'get').mockResolvedValueOnce(null);
+    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
     failNthCall(repos.license, 'getLegacyLicense', 2);
     expect((await admin.put('/api/studio', { name: 'New studio' })).status).toBe(503);
+  });
+
+  it('keeps both parts of the studio record when saving one of them fails', async () => {
+    const before = (await new ApiClient(server.baseUrl).get('/api/studio')).body.data;
+    // The main location is saved first, then the profile, in one unit of work.
+    failWhen(repos.settings, 'saveStudioProfile');
+    expect((await admin.put('/api/studio', { address: '99 Rolled Back Road', tagline: 'Rolled back' })).status).toBe(500);
+    expect((await new ApiClient(server.baseUrl).get('/api/studio')).body.data).toEqual(before);
   });
 
   it('logs a failed background lifecycle run without crashing', async () => {

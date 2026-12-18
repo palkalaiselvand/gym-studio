@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { getPersistence, repositories } from '../application/persistence.js';
+import { getStudio } from '../application/studio.js';
 import { getLicense } from '../license.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 
@@ -13,7 +14,8 @@ router.get('/diagnostics', requireAuth, requireRoles('admin'), async (req: Reque
       await Promise.all([
         getLicense(),
         repos.members.count(ctx),
-        repos.studio.count(ctx),
+        // Each location is a studio site; the license's studio cap counts them.
+        repos.locations.count(ctx),
         repos.classes.count(ctx),
         repos.classBookings.count(ctx),
         repos.classWaitlist.count(ctx),
@@ -73,7 +75,7 @@ router.get('/export', requireAuth, requireRoles('admin'), async (req: Request, r
     const [members, studio, classes, bookings, waitlist, enrollments, assets, tickets, users, branding, orientations] =
       await Promise.all([
         repos.members.list(ctx),
-        repos.studio.list(ctx),
+        getStudio(ctx, repos),
         repos.classes.list(ctx),
         repos.classBookings.list(ctx),
         repos.classWaitlist.list(ctx),
@@ -104,7 +106,8 @@ router.get('/export', requireAuth, requireRoles('admin'), async (req: Request, r
       applicationVersion: process.env.APP_VERSION || '1.0.0',
       data: {
         members,
-        studios: studio,
+        // Export format version 1: the studio record, composed of the profile and the main location.
+        studios: studio === null ? [] : [studio],
         classes,
         classBookings: bookings,
         classWaitlist: waitlist,

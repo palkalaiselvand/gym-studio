@@ -33,7 +33,9 @@ import type {
   Repositories,
   SessionRecord,
   SessionRepository,
-  StudioRepository,
+  LocationRecord,
+  LocationRepository,
+  StudioProfile,
   TenantRecord,
   TenantRepository,
   TenantSettingsRepository,
@@ -47,8 +49,7 @@ import type {
   ClassWaitlistEntry,
   FacilityAsset,
   MaintenanceTicket,
-  OrientationRequest,
-  StudioDetails
+  OrientationRequest
 } from '../../../types.js';
 import { APP_ROLE, MIGRATIONS } from './migrations.js';
 
@@ -143,22 +144,15 @@ function memberRepository(on: TenantScope): MemberRepository {
   };
 }
 
-function studioRepository(on: TenantScope): StudioRepository {
+function locationRepository(on: TenantScope): LocationRepository {
+  const sql = statements('locations');
   return {
-    get: (ctx) => record(on(ctx), 'SELECT data FROM studios WHERE tenant_id = $1 ORDER BY row_id LIMIT 1', []),
-    list: (ctx) => records(on(ctx), 'SELECT data FROM studios WHERE tenant_id = $1 ORDER BY row_id', []),
-    count: (ctx) => count(on(ctx), 'studios'),
-    async insert(ctx, studio) {
-      return (await record<StudioDetails>(on(ctx), 'INSERT INTO studios (tenant_id, data) VALUES ($1, $2::jsonb) RETURNING data', [json(studio)]))!;
-    },
-    async save(ctx, studio) {
-      await on(ctx).query(
-        `UPDATE studios SET data = $2::jsonb
-         WHERE row_id = (SELECT row_id FROM studios WHERE tenant_id = $1 ORDER BY row_id LIMIT 1)`,
-        [json(studio)]
-      );
-    },
-    async deleteAll(ctx) { await on(ctx).query('DELETE FROM studios WHERE tenant_id = $1', []); }
+    list: (ctx) => records<LocationRecord>(on(ctx), `${sql.list} ORDER BY data->>'createdAt', id`, []),
+    count: (ctx) => count(on(ctx), 'locations'),
+    async insert(ctx, location) { await on(ctx).query(sql.insert, [json(location)]); },
+    async save(ctx, location) { await on(ctx).query(sql.replace, [location.id, json(location)]); },
+    // The foreign keys from classes, assets, and tickets refuse it while any of them names a location.
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
 
@@ -283,6 +277,7 @@ function sessionRepository(on: TenantScope): SessionRepository {
 
 const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
+const STUDIO_PROFILE_KEY = 'studio-profile';
 const LICENSE_KEY = 'license';
 const SIGNED_LICENSE_KEY = 'signed-license';
 
@@ -293,22 +288,20 @@ async function value(db: Queryable, sql: string, params: unknown[]): Promise<any
 
 function settingsRepository(on: TenantScope): TenantSettingsRepository {
   const get = 'SELECT value FROM tenant_settings WHERE tenant_id = $1 AND key = $2';
+  const upsert = `INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1, $2, $3::jsonb)
+                  ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value`;
   return {
     getBranding: (ctx) => value(on(ctx), get, [BRANDING_KEY]),
-    async saveBranding(ctx, branding) {
-      await on(ctx).query(
-        `INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1, $2, $3::jsonb)
-         ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value`,
-        [BRANDING_KEY, json(branding)]
-      );
-    },
+    async saveBranding(ctx, branding) { await on(ctx).query(upsert, [BRANDING_KEY, json(branding)]); },
     getAccessPassKey: (ctx) => value(on(ctx), get, [ACCESS_PASS_KEY]),
     async insertAccessPassKey(ctx, key) {
       await on(ctx).query('INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1, $2, $3::jsonb)', [ACCESS_PASS_KEY, json(key)]);
     },
     async deleteAccessPassKey(ctx) {
       await on(ctx).query('DELETE FROM tenant_settings WHERE tenant_id = $1 AND key = $2', [ACCESS_PASS_KEY]);
-    }
+    },
+    getStudioProfile: (ctx) => value(on(ctx), get, [STUDIO_PROFILE_KEY]) as Promise<StudioProfile | null>,
+    async saveStudioProfile(ctx, profile) { await on(ctx).query(upsert, [STUDIO_PROFILE_KEY, json(profile)]); }
   };
 }
 
@@ -420,7 +413,7 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
   return {
     tenants: tenantRepository(platform),
     members: memberRepository(on),
-    studio: studioRepository(on),
+    locations: locationRepository(on),
     classes: classRepository(on),
     classBookings: classBookingRepository(on),
     classWaitlist: classWaitlistRepository(on),

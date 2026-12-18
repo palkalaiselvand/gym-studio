@@ -105,7 +105,7 @@ async function reserveCapacity(
     const repos = repositories();
     const [members, studios] = await Promise.all([
       resource === 'member' ? repos.members.count(ctx) : Promise.resolve(0),
-      resource === 'studio' ? repos.studio.count(ctx) : Promise.resolve(0)
+      resource === 'studio' ? repos.locations.count(ctx) : Promise.resolve(0)
     ]);
     const reserved = resource === 'member' ? reservedMemberSlots : reservedStudioSlots;
     const limit = resource === 'member' ? license.maxMembers : license.maxStudios;
