@@ -148,7 +148,7 @@ CREATE INDEX orientation_requests_member_idx ON orientation_requests (tenant_id,
 // - Every tenant-owned table gets a foreign key to it, so no row can belong to a tenant that does not exist.
 // - Rows written before this migration belong to tenants that were never recorded (in practice only the
 //   default tenant, 00000000-0000-4000-8000-000000000001); each of them gets a tenant row first.
-// The table list is the set of tenant-owned tables at version 2; it must not change.
+// The table list is the set of tenant-owned tables at versions 2 and 3; it must not change.
 const TENANT_OWNED_AT_V2 = [
   'members', 'studios', 'classes', 'class_bookings', 'class_waitlist', 'enrollments', 'tenant_users',
   'tenant_sessions', 'tenant_settings', 'access_passes', 'facility_assets', 'maintenance_tickets', 'orientation_requests'
@@ -178,7 +178,59 @@ ${TENANT_OWNED_AT_V2.map((table) =>
   `ALTER TABLE ${table} ADD CONSTRAINT ${table}_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants (id);`).join('\n')}
 `;
 
+// 0003: row-level security (milestone 6.3 step (b)), a second isolation layer behind the repositories'
+// tenant filters (docs/solution-architecture.md §7.4).
+// - APP_ROLE is a NOLOGIN role that owns no tables and lacks BYPASSRLS. The adapter switches to it at the
+//   start of every transaction (SET LOCAL ROLE), so RLS applies even when DATABASE_URL names a superuser or
+//   the tables' owner. Role names are cluster-wide and schemas share it: it is created only when missing,
+//   and a concurrent creator (another schema migrating at the same moment) is tolerated. A connecting user
+//   that cannot switch to the role yet is granted it; that needs a superuser or CREATEROLE (and, from
+//   PostgreSQL 16, ADMIN on a role someone else created), or a DBA who granted the role beforehand.
+// - Every tenant-owned table gets ENABLE and FORCE ROW LEVEL SECURITY and a policy that admits only the rows
+//   of the tenant in app.tenant_id, which the adapter sets per transaction. With app.tenant_id unset or
+//   empty, no tenant row can be read or written.
+// - The role can read and write the tables the repositories use, and not schema_migrations.
+// From version 3 on, a migration that adds a table grants it to APP_ROLE and, when it is tenant-owned, also
+// enables and forces RLS with the same policy (the adapter tests check every table). Migrations run as the
+// connecting user; FORCE applies RLS to the tables' owner too (superusers excepted), so a later migration
+// that rewrites tenant rows must set app.tenant_id for each tenant or lift FORCE while it runs.
+export const APP_ROLE = 'gym_studio_app';
+const TENANT_OWNED_AT_V3 = TENANT_OWNED_AT_V2;
+const IS_CURRENT_TENANT = `tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid`;
+const ROW_LEVEL_SECURITY = `
+DO $$
+DECLARE
+  can_switch boolean;
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${APP_ROLE}') THEN
+    BEGIN
+      CREATE ROLE ${APP_ROLE} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+    EXCEPTION WHEN duplicate_object OR unique_violation THEN
+      NULL; -- created by another schema's migration in the meantime
+    END;
+  END IF;
+  -- Always true for a superuser. From PostgreSQL 16 on, membership alone does not allow SET ROLE.
+  IF current_setting('server_version_num')::int >= 160000 THEN
+    can_switch := pg_has_role(current_user, '${APP_ROLE}', 'SET');
+  ELSE
+    can_switch := pg_has_role(current_user, '${APP_ROLE}', 'MEMBER');
+  END IF;
+  IF NOT can_switch THEN
+    EXECUTE format('GRANT ${APP_ROLE} TO %I', current_user);
+  END IF;
+  EXECUTE format('GRANT USAGE ON SCHEMA %I TO ${APP_ROLE}', current_schema());
+END $$;
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON ${[...TENANT_OWNED_AT_V3, 'tenants', 'deployment_settings'].join(', ')} TO ${APP_ROLE};
+GRANT USAGE ON SEQUENCE studios_row_id_seq TO ${APP_ROLE};
+
+${TENANT_OWNED_AT_V3.map((table) => `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON ${table} USING (${IS_CURRENT_TENANT}) WITH CHECK (${IS_CURRENT_TENANT});`).join('\n')}
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
-  { version: 2, name: 'tenants', sql: TENANTS }
+  { version: 2, name: 'tenants', sql: TENANTS },
+  { version: 3, name: 'row-level security', sql: ROW_LEVEL_SECURITY }
 ];

@@ -1,5 +1,5 @@
 // The repository contract suite on the PostgreSQL adapter, plus the adapter's own behavior: migrations,
-// configuration checks, and a lost connection.
+// configuration checks, a lost connection, and row-level security.
 //
 // It needs a PostgreSQL server in TEST_DATABASE_URL. scripts/vitest.mjs starts a throwaway one in Docker
 // when the variable is unset; CI provides one as a service container. Every store gets its own schema,
@@ -7,8 +7,8 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_TENANT_ID, systemContext } from '../../src/application/tenancy.js';
-import { MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
+import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
+import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
 import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
 import { dropSchemas } from '../helpers/database.js';
 import { repositoryContract } from './repository-contract.js';
@@ -173,6 +173,167 @@ if (!url) {
       errors.mockRestore();
       // The pool replaces the lost connection.
       expect(await persistence.repositories.members.count(ctx)).toBe(0);
+      await persistence.close();
+    });
+  });
+
+  describe('row-level security', () => {
+    const tenantB: TenantContext = { ...ctx, tenantId: '00000000-0000-4000-8000-0000000000b2' };
+
+    /** A migrated store with tenants A (ctx) and B, each holding one member. */
+    async function storeWithTwoTenants(connectionString = url!) {
+      const schema = newSchema();
+      const persistence = createPostgresPersistence({ connectionString, schema });
+      await persistence.init();
+      const { tenants, members } = persistence.repositories;
+      for (const [tenant, slug] of [[ctx, 'tenant-a'], [tenantB, 'tenant-b']] as const) {
+        await tenants.insert({ id: tenant.tenantId, slug, name: slug, status: 'active', createdAt: '2026-12-18T10:00:00.000Z' });
+      }
+      await members.insert(ctx, { id: 'MEM-A' } as never);
+      await members.insert(tenantB, { id: 'MEM-B' } as never);
+      return { schema, persistence };
+    }
+
+    /** Runs one statement as the runtime role, with app.tenant_id set to `tenantId` (or unset), and rolls it back. */
+    async function asRuntimeRole(schema: string, tenantId: string | null, sql: string) {
+      const client = new pg.Client({ connectionString: url, options: `-c search_path=${schema}` });
+      await client.connect();
+      try {
+        await client.query(`BEGIN; SET LOCAL ROLE ${APP_ROLE}`);
+        if (tenantId) await client.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+        return await client.query(sql);
+      } finally {
+        await client.query('ROLLBACK');
+        await client.end();
+      }
+    }
+
+    it('forces it on every tenant-owned table, and grants the runtime role only the tables it uses', async () => {
+      const schema = newSchema();
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      const tables = await admin<{ name: string; tenant_owned: boolean; enabled: boolean; forced: boolean; granted: boolean[] }>(
+        `SELECT c.relname AS name, c.relrowsecurity AS enabled, c.relforcerowsecurity AS forced,
+           EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'tenant_id' AND NOT a.attisdropped) AS tenant_owned,
+           ARRAY[has_table_privilege($2, c.oid, 'SELECT'), has_table_privilege($2, c.oid, 'INSERT'),
+                 has_table_privilege($2, c.oid, 'UPDATE'), has_table_privilege($2, c.oid, 'DELETE')] AS granted
+         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND c.relkind = 'r' ORDER BY c.relname`,
+        [schema, APP_ROLE]
+      );
+      const tenantOwned = tables.filter((table) => table.tenant_owned);
+      expect(tenantOwned.map((table) => table.name)).toEqual([
+        'access_passes', 'class_bookings', 'class_waitlist', 'classes', 'enrollments', 'facility_assets', 'maintenance_tickets',
+        'members', 'orientation_requests', 'studios', 'tenant_sessions', 'tenant_settings', 'tenant_users'
+      ]);
+      // Every table the repositories use, including any a later migration adds, follows the rules.
+      for (const table of tables) {
+        const used = table.name !== 'schema_migrations';
+        expect(table, table.name).toMatchObject({
+          enabled: table.tenant_owned,
+          forced: table.tenant_owned,
+          granted: [used, used, used, used]
+        });
+      }
+      const policies = await admin<{ tablename: string; qual: string; with_check: string }>(
+        'SELECT tablename, qual, with_check FROM pg_policies WHERE schemaname = $1', [schema]);
+      expect(policies.map((policy) => policy.tablename).sort()).toEqual(tenantOwned.map((table) => table.name));
+      for (const policy of policies) {
+        expect(policy.qual).toBe("(tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)");
+        expect(policy.with_check).toBe(policy.qual);
+      }
+      await persistence.close();
+    });
+
+    it('runs as a role that cannot sign in, owns nothing, and cannot bypass it', async () => {
+      const schema = newSchema();
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      expect(await admin('SELECT rolcanlogin, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = $1', [APP_ROLE]))
+        .toEqual([{ rolcanlogin: false, rolsuper: false, rolbypassrls: false }]);
+      expect(await admin(
+        `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = $1 AND pg_get_userbyid(c.relowner) = $2`, [schema, APP_ROLE])).toEqual([]);
+      await persistence.close();
+    });
+
+    it('lets a session see and change only the rows of the tenant in app.tenant_id', async () => {
+      const { schema, persistence } = await storeWithTwoTenants();
+      const ids = async (tenantId: string | null) =>
+        (await asRuntimeRole(schema, tenantId, "SELECT data->>'id' AS id FROM members")).rows.map((row) => row.id);
+      expect(await ids(tenantB.tenantId)).toEqual(['MEM-B']);
+      expect(await ids(ctx.tenantId)).toEqual(['MEM-A']);
+      // Without a tenant, no tenant's rows.
+      expect(await ids(null)).toEqual([]);
+
+      // Tenant B's session can neither change nor remove tenant A's rows, even when the statement names them...
+      expect((await asRuntimeRole(schema, tenantB.tenantId, `UPDATE members SET data = data || '{"name": "x"}' WHERE id = 'MEM-A'`)).rowCount).toBe(0);
+      expect((await asRuntimeRole(schema, tenantB.tenantId, `DELETE FROM members WHERE tenant_id = '${ctx.tenantId}'`)).rowCount).toBe(0);
+      // ...nor write rows for tenant A, or move its own rows to tenant A.
+      await expect(asRuntimeRole(schema, tenantB.tenantId, `INSERT INTO members (tenant_id, data) VALUES ('${ctx.tenantId}', '{"id": "MEM-X"}')`))
+        .rejects.toThrow(/row-level security/);
+      await expect(asRuntimeRole(schema, tenantB.tenantId, `UPDATE members SET tenant_id = '${ctx.tenantId}' WHERE id = 'MEM-B'`))
+        .rejects.toThrow(/row-level security/);
+      // The migration record is off limits.
+      await expect(asRuntimeRole(schema, tenantB.tenantId, 'SELECT * FROM schema_migrations')).rejects.toThrow(/permission denied/);
+
+      expect(await admin(`SELECT data->>'id' AS id FROM ${schema}.members ORDER BY 1`)).toEqual([{ id: 'MEM-A' }, { id: 'MEM-B' }]);
+      await persistence.close();
+    });
+
+    it('applies to the adapter\'s own statements, inside and outside units of work', async () => {
+      const { schema, persistence } = await storeWithTwoTenants();
+      const { members } = persistence.repositories;
+      // A policy that admits nothing: only row-level security can now hide rows the tenant filter would return.
+      await admin(`ALTER POLICY tenant_isolation ON ${schema}.members USING (false) WITH CHECK (false)`);
+      expect(await members.list(ctx)).toEqual([]);
+      expect(await members.findById(ctx, 'MEM-A')).toBeNull();
+      expect(await persistence.unitOfWork.run(ctx, (tx) => tx.members.count(ctx))).toBe(0);
+      await expect(members.insert(ctx, { id: 'MEM-NEW' } as never)).rejects.toThrow(/row-level security/);
+      await expect(persistence.unitOfWork.run(ctx, (tx) => tx.members.insert(ctx, { id: 'MEM-NEW' } as never)))
+        .rejects.toThrow(/row-level security/);
+      // Platform tables have no tenant policy and stay usable.
+      expect(await persistence.repositories.tenants.list()).toHaveLength(2);
+      expect(await admin(`SELECT count(*)::int AS count FROM ${schema}.members`)).toEqual([{ count: 2 }]);
+      await persistence.close();
+    });
+
+    it('works, and binds the tables\' owner too, when the connecting user is not a superuser', async () => {
+      // A superuser start first, so the shared role exists (as it would after the first deployment).
+      const setup = createPostgresPersistence({ connectionString: url, schema: newSchema() });
+      await setup.init();
+      await setup.close();
+
+      const owner = `test_owner_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+      const ownerUrl = new URL(url);
+      ownerUrl.username = owner;
+      ownerUrl.password = 'owner-password';
+      const database = ownerUrl.pathname.slice(1);
+      // As a DBA would set it up: a login that may create schemas and is granted the runtime role.
+      await admin(`CREATE ROLE ${owner} LOGIN PASSWORD 'owner-password'; GRANT CREATE ON DATABASE ${database} TO ${owner}; GRANT ${APP_ROLE} TO ${owner}`);
+      try {
+        const { schema, persistence } = await storeWithTwoTenants(ownerUrl.toString());
+        expect(await persistence.repositories.members.list(tenantB)).toEqual([{ id: 'MEM-B' }]);
+        expect(await admin(`SELECT DISTINCT pg_get_userbyid(c.relowner) AS owner FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+          WHERE n.nspname = $1 AND c.relkind = 'r'`, [schema])).toEqual([{ owner }]);
+        // The owner itself, without switching roles and without a tenant, sees no tenant's rows (FORCE).
+        const client = new pg.Client({ connectionString: ownerUrl.toString(), options: `-c search_path=${schema}` });
+        await client.connect();
+        expect((await client.query('SELECT count(*)::int AS count FROM members')).rows).toEqual([{ count: 0 }]);
+        await client.end();
+        await persistence.close();
+        await dropSchemas([schema]);
+      } finally {
+        await admin(`DROP OWNED BY ${owner}; DROP ROLE ${owner}`);
+      }
+    });
+
+    it('refuses a tenant id that is not a UUID before it reaches SQL', async () => {
+      const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
+      await persistence.init();
+      const injected = { ...ctx, tenantId: "x'; RESET ROLE; SELECT '" };
+      await expect(persistence.repositories.members.list(injected)).rejects.toThrow('Tenant id must be a uuid');
+      await expect(persistence.unitOfWork.run(injected, async () => 'never')).rejects.toThrow('Tenant id must be a uuid');
       await persistence.close();
     });
   });
