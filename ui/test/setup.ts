@@ -8,4 +8,6 @@ afterEach(() => {
   localStorage.clear();
   document.documentElement.removeAttribute('style');
   document.documentElement.removeAttribute('data-theme');
+  // Tests that move to a studio address (/t/{slug}) start the next test back at /.
+  window.history.replaceState(null, '', '/');
 });

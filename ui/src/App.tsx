@@ -7,6 +7,7 @@ import { MemberPortal } from './components/member/MemberPortal';
 import { EnrollmentWizard } from './components/member/EnrollmentWizard';
 import { LoginScreen } from './components/LoginScreen';
 import { Toast } from './components/Toast';
+import { isJoinAddress, showJoinAddress, tenantSlug } from './services/tenantAddress';
 import type { EnrollmentResult } from './types';
 
 export const App: React.FC = () => {
@@ -16,7 +17,9 @@ export const App: React.FC = () => {
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [isApiOnline, setIsApiOnline] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
-  const [isEnrollmentOpen, setIsEnrollmentOpen] = useState(false);
+  // /t/{slug}/join opens enrollment; the address follows the wizard (see openEnrollment).
+  const [isEnrollmentOpen, setIsEnrollmentOpen] = useState(isJoinAddress);
+  const [isStudioMissing, setIsStudioMissing] = useState(false);
   const toastIdSequence = useRef(0);
 
   const loadUserData = useCallback(async (authenticatedUser: AuthenticatedUser) => {
@@ -35,11 +38,17 @@ export const App: React.FC = () => {
       setIsLoading(true);
       const online = await apiService.checkHealth();
       setIsApiOnline(online);
+      if (!await apiService.tenantExists()) {
+        setIsStudioMissing(true);
+        setIsLoading(false);
+        return;
+      }
       try {
         const session = await apiService.getCurrentUser();
         const loadedStudio = await apiService.getStudioDetails();
         setStudio(loadedStudio);
-        if (session) {
+        // A session of another studio is not used at this studio's address: its visitor signs in here.
+        if (session && session.tenantSlug === tenantSlug()) {
           setUser(session.user);
           await loadUserData(session.user);
         }
@@ -69,6 +78,11 @@ export const App: React.FC = () => {
     } catch (error) {
       addToast('Sign-out failed', error instanceof Error ? error.message : 'Unable to end the session.', 'error');
     }
+  };
+
+  const openEnrollment = (open: boolean) => {
+    setIsEnrollmentOpen(open);
+    showJoinAddress(open);
   };
 
   // Toast Helper
@@ -194,14 +208,19 @@ export const App: React.FC = () => {
         onLogout={() => { void handleLogout(); }}
         onResetData={handleResetData}
         isApiOnline={isApiOnline}
-        onStartEnrollment={() => setIsEnrollmentOpen(true)}
+        onStartEnrollment={() => openEnrollment(true)}
         enrollmentOpen={isEnrollmentOpen}
       />
 
       <main className="main-content">
-        {isEnrollmentOpen ? (
+        {isStudioMissing ? (
+          <div className="empty-state">
+            <h3>Studio not found</h3>
+            <p>No studio is registered at this address. Check the link your studio gave you.</p>
+          </div>
+        ) : isEnrollmentOpen ? (
           <EnrollmentWizard
-            onClose={() => setIsEnrollmentOpen(false)}
+            onClose={() => openEnrollment(false)}
             onCompleted={handleEnrollmentCompleted}
           />
         ) : isLoading ? (
@@ -212,7 +231,7 @@ export const App: React.FC = () => {
             </p>
           </div>
         ) : !user ? (
-          <LoginScreen onLogin={handleLogin} onJoin={() => setIsEnrollmentOpen(true)} />
+          <LoginScreen onLogin={handleLogin} onJoin={() => openEnrollment(true)} />
         ) : user.role === 'admin' || user.role === 'staff' || user.role === 'franchise-owner' ? (
           <AdminDashboard
             members={members}
@@ -221,7 +240,7 @@ export const App: React.FC = () => {
             canRenewMemberships={user.role === 'admin' || user.role === 'staff'}
             canActivateMembers={user.role === 'admin' || user.role === 'staff'}
             canManageTeam={user.role === 'admin'}
-            onStartEnrollment={() => setIsEnrollmentOpen(true)}
+            onStartEnrollment={() => openEnrollment(true)}
             onUpdateMember={handleUpdateMember}
             onDeleteMember={handleDeleteMember}
             onQuickRenew={handleQuickRenew}
