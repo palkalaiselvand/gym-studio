@@ -204,6 +204,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       third.name = 'changed by the caller';
       expect(await repos.tenants.findById(TENANT_C)).toEqual(tenant(TENANT_C, 'tenant-c', { status: 'suspended' }));
       expect(await repos.tenants.findById('00000000-0000-4000-8000-0000000000ff')).toBeNull();
+      expect(await repos.tenants.findBySlug('tenant-c')).toEqual(tenant(TENANT_C, 'tenant-c', { status: 'suspended' }));
+      expect(await repos.tenants.findBySlug('no-such-tenant')).toBeNull();
       expect((await repos.tenants.list()).map((row) => row.slug).sort()).toEqual(['tenant-a', 'tenant-b', 'tenant-c']);
     });
 

@@ -249,6 +249,7 @@ function tenantRepository(table: Table<TenantRecord>, journal: Journal): TenantR
   return {
     async list() { return table.all(); },
     async findById(id) { return table.get(id); },
+    async findBySlug(slug) { return table.findOne((tenant) => tenant.slug === slug); },
     async insert(tenant) { table.insert(tenant.id, tenant, journal); }
   };
 }

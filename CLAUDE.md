@@ -139,7 +139,7 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
 - ESM with `NodeNext` resolution: relative imports **must** use `.js` extensions.
 - Response envelope everywhere: `{ success: true, data }` or `{ success: false, error }`.
 - `auth.ts` is the security core:
-  - Login uses scrypt password hashes. Sessions are opaque tokens stored by hash in HttpOnly cookies.
+  - Login uses scrypt password hashes. Sessions are opaque tokens stored by hash in HttpOnly cookies. The cookie is `<tenant id>.<token>` (since 6.3, #13): `requireAuth` looks the session up in that tenant and sets `req.tenantId`, so `tenantContext(req)` acts for the session's tenant. Sign-in is per tenant: `POST /api/public/t/{slug}/auth/login` (`routes/public.ts` resolves the slug), with `POST /api/auth/login` as the default tenant's alias.
   - `requireAuth` enforces CSRF on every non-GET request.
   - `requireRoles(...)` checks the four roles: `admin`, `staff`, `franchise-owner`, `member`.
   - `canAccessMember` limits members to their own record.

@@ -120,6 +120,8 @@ export function reservationKey(memberId: string, classId: string): string {
 export interface TenantRepository {
   list(): Promise<TenantRecord[]>;
   findById(id: string): Promise<TenantRecord | null>;
+  /** The tenant a public URL names (/api/public/t/{slug}/…). */
+  findBySlug(slug: string): Promise<TenantRecord | null>;
   /** Rejects a tenant whose id or slug is taken. */
   insert(tenant: TenantRecord): Promise<void>;
 }

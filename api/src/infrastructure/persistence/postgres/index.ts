@@ -125,6 +125,7 @@ function tenantRepository(db: Queryable): TenantRepository {
   return {
     list: () => records<TenantRecord>(db, 'SELECT data FROM tenants', []),
     findById: (id) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE id = $1', [id]),
+    findBySlug: (slug) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE slug = $1', [slug]),
     async insert(tenant) { await db.query('INSERT INTO tenants (data) VALUES ($1::jsonb)', [json(tenant)]); }
   };
 }

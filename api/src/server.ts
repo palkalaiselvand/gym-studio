@@ -16,6 +16,7 @@ import accessRouter from './routes/access.js';
 import facilityRouter from './routes/facility.js';
 import supportRouter from './routes/support.js';
 import orientationsRouter from './routes/orientations.js';
+import publicRouter from './routes/public.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
 // Composition root: this module chooses the persistence adapter and registers it before startup.
@@ -76,6 +77,7 @@ app.use('/api/access', accessRouter);
 app.use('/api/facility', facilityRouter);
 app.use('/api/support', supportRouter);
 app.use('/api/orientations', orientationsRouter);
+app.use('/api/public/t/:slug', publicRouter);
 
 // 404 Handler
 app.use((_req, res) => {
