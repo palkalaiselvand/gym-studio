@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { hasStudioAccess } from '../membership.js';
 import { repositories, reservationKey, unitOfWork, type ClassBooking, type Repositories } from '../application/persistence.js';
+import { renumberWaitlist } from '../application/waitlist.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type { ClassWaitlistEntry } from '../types.js';
 import { requireAuth, requireLicenseFeature, requireRoles, tenantContext } from '../auth.js';
@@ -24,27 +25,16 @@ function refuse(res: Response, error: unknown): boolean {
   return true;
 }
 
-/** Renumbers the class's waiting entries 1, 2, 3, ... in the order they joined. */
-async function renumberWaitlist(ctx: TenantContext, { classWaitlist }: Repositories, classId: string): Promise<void> {
-  const remaining = await classWaitlist.listWaiting(ctx, classId);
-  for (let index = 0; index < remaining.length; index += 1) {
-    const entry = remaining[index];
-    if (entry.position !== index + 1) {
-      await classWaitlist.setPosition(ctx, entry.id, index + 1);
-    }
-  }
-}
-
 /** Books the next waiting member into a freed spot. Runs inside the cancellation's unit of work. */
 async function promoteNextWaitlistedMember(ctx: TenantContext, repos: Repositories, classId: string): Promise<string | null> {
-  const { classBookings, classWaitlist, classes, members } = repos;
+  const { classBookings, classWaitlist, classes } = repos;
   const [next] = await classWaitlist.listWaiting(ctx, classId);
   if (!next) {
     return null;
   }
 
-  const member = await members.findById(ctx, next.memberId);
-  if (!member || await classBookings.findForMember(ctx, member.id, classId)) {
+  // The waiting member exists: deleting a member removes its waitlist entries (a foreign key guarantees it).
+  if (await classBookings.findForMember(ctx, next.memberId, classId)) {
     await classWaitlist.markCancelled(ctx, next.id, new Date().toISOString());
     return null;
   }
@@ -56,16 +46,16 @@ async function promoteNextWaitlistedMember(ctx: TenantContext, repos: Repositori
 
   await classBookings.insert(ctx, {
     id: randomUUID(),
-    bookingKey: reservationKey(member.id, classId),
+    bookingKey: reservationKey(next.memberId, classId),
     classId,
-    memberId: member.id,
+    memberId: next.memberId,
     cancellationStarted: false,
     createdAt: new Date().toISOString()
   });
   await classWaitlist.markPromoted(ctx, next.id, new Date().toISOString());
   await renumberWaitlist(ctx, repos, classId);
 
-  return member.id;
+  return next.memberId;
 }
 
 // GET /api/classes - List all classes

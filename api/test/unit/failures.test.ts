@@ -110,6 +110,8 @@ const cases: FailureCase[] = [
   { route: 'PATCH /api/members/:member/duplicate-review', as: () => admin, body: () => ({ status: 'reviewed' }), repo: 'members', method: 'findById' },
   { route: 'PUT /api/members/:member', as: () => admin, body: () => ({ name: 'x' }), repo: 'members', method: 'findById' },
   { route: 'DELETE /api/members/:member', as: () => admin, repo: 'members', method: 'delete' },
+  { route: 'DELETE /api/members/:member', as: () => admin, repo: 'classWaitlist', method: 'deleteForMember' },
+  { route: 'DELETE /api/members/:member', as: () => admin, repo: 'accessPasses', method: 'deleteForMember' },
   { route: 'GET /api/orientations/me', as: () => member.client, repo: 'orientationRequests', method: 'listForMember' },
   { route: 'POST /api/orientations', as: () => member.client, body: () => ({ preferredDate: '2099-01-01', preferredTime: '10:00' }), repo: 'members', method: 'findById' },
   { route: 'DELETE /api/orientations/O', as: () => member.client, repo: 'orientationRequests', method: 'findPending' },

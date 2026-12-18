@@ -225,19 +225,34 @@ describe('waitlist promotion edge cases', () => {
     });
   }
 
-  it('skips and cancels a waitlist entry whose member was deleted, naming it "Member" meanwhile', async () => {
-    const booker = await activeMember(server, admin);
+  it('names a waiting member "Member" when the member is deleted while the list loads', async () => {
+    const [booker, waiting] = await Promise.all([activeMember(server, admin), activeMember(server, admin)]);
     await setSpots('CLS-1', 1);
     expect((await booker.client.post('/api/classes/CLS-1/book')).status).toBe(200);
-    await waitlist('CLS-1', 'MEM-GHOST');
-
+    expect((await waiting.client.post('/api/classes/CLS-1/waitlist')).status).toBe(200);
+    // The list is read outside a unit of work: the member can be gone by the time the names are looked up.
+    vi.spyOn(repos.members, 'findByIds').mockResolvedValueOnce([]);
     const list = await admin.get('/api/classes/CLS-1/waitlist');
-    expect(list.body.data).toEqual([expect.objectContaining({ memberId: 'MEM-GHOST', memberName: 'Member' })]);
+    expect(list.body.data).toEqual([expect.objectContaining({ memberId: waiting.memberId, memberName: 'Member' })]);
+    expect((await waiting.client.delete('/api/classes/CLS-1/waitlist')).status).toBe(200);
+    expect((await booker.client.post('/api/classes/CLS-1/cancel')).status).toBe(200);
+  });
 
-    const cancelled = await booker.client.post('/api/classes/CLS-1/cancel');
-    expect(cancelled.body.data.promotedMemberId).toBeNull();
-    expect((await repos.classWaitlist.findForMember(ctx, 'MEM-GHOST', 'CLS-1'))!.status).toBe('cancelled');
-    expect((await repos.classes.findById(ctx, 'CLS-1'))!.spotsLeft).toBe(1);
+  it('removes a deleted member\'s waitlist entries and access pass, moving the members behind up', async () => {
+    const [booker, leaving, staying] = await Promise.all([activeMember(server, admin), activeMember(server, admin), activeMember(server, admin)]);
+    await setSpots('CLS-2', 1);
+    expect((await booker.client.post('/api/classes/CLS-2/book')).status).toBe(200);
+    expect((await leaving.client.post('/api/classes/CLS-2/waitlist')).body.data.position).toBe(1);
+    expect((await staying.client.post('/api/classes/CLS-2/waitlist')).body.data.position).toBe(2);
+    expect((await leaving.client.get('/api/access/pass')).status).toBe(200);
+    const passes = await repos.accessPasses.count(ctx);
+
+    expect((await admin.delete(`/api/members/${leaving.memberId}`)).status).toBe(200);
+    expect((await admin.get('/api/classes/CLS-2/waitlist')).body.data).toEqual([expect.objectContaining({ memberId: staying.memberId, position: 1 })]);
+    expect(await repos.classWaitlist.findForMember(ctx, leaving.memberId, 'CLS-2')).toBeNull();
+    expect(await repos.accessPasses.count(ctx)).toBe(passes - 1);
+    // The freed spot goes to the member who moved up.
+    expect((await booker.client.post('/api/classes/CLS-2/cancel')).body.data.promotedMemberId).toBe(staying.memberId);
   });
 
   it('skips and cancels a waitlist entry for a member who already holds a booking', async () => {

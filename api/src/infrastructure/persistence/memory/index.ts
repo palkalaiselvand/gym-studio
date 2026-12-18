@@ -59,9 +59,6 @@ interface Journal {
   record(undo: () => void): void;
 }
 
-/** Writes outside a unit of work are final. */
-const AUTOCOMMIT: Journal = { record() {} };
-
 class UndoLog implements Journal {
   private readonly undos: Array<() => void> = [];
 
@@ -123,6 +120,11 @@ class Table<T extends object> {
 
   findOne(match: (row: T) => boolean): T | null {
     return this.find(match)[0] ?? null;
+  }
+
+  /** One value of every row, read without copying the rows. */
+  column(valueOf: (row: T) => unknown): unknown[] {
+    return [...this.rows.values()].map(valueOf);
   }
 
   has(key: string): boolean {
@@ -368,6 +370,7 @@ function classWaitlistRepository(tables: TablesFor, journal: Journal): ClassWait
     async markPromoted(ctx, id, promotedAt) {
       t(ctx).update(id, (entry) => ({ ...entry, status: 'promoted', position: 0, promotedAt }), journal);
     },
+    async deleteForMember(ctx, memberId) { t(ctx).deleteWhere((entry) => entry.memberId === memberId, journal); },
     async setPosition(ctx, id, position) {
       t(ctx).update(id, (entry) => ({ ...entry, position }), journal);
     },
@@ -464,6 +467,7 @@ function accessPassRepository(tables: TablesFor, journal: Journal): AccessPassRe
       const match = unconsumed(memberId, tokenHash);
       return t(ctx).update(memberId, (pass) => (match(pass) ? { ...pass, consumed: true } : null), journal);
     },
+    async deleteForMember(ctx, memberId) { t(ctx).delete(memberId, journal); },
     async deleteAll(ctx) { t(ctx).deleteWhere(() => true, journal); }
   };
 }
@@ -534,6 +538,84 @@ function orientationRequestRepository(tables: TablesFor, journal: Journal): Orie
   };
 }
 
+// ---------------------------------------------------------------------------------------------------
+// References between a tenant's records (the foreign keys of migration 5 on PostgreSQL)
+
+/** Each is checked when a write's transaction ends: after a write outside a unit of work, or at the unit of work's end. */
+const REFERENCES = [
+  ['classBookings', 'memberId', 'members'],
+  ['classBookings', 'classId', 'classes'],
+  ['classWaitlist', 'memberId', 'members'],
+  ['classWaitlist', 'classId', 'classes'],
+  ['accessPasses', 'memberId', 'members'],
+  ['orientationRequests', 'memberId', 'members'],
+  ['maintenanceTickets', 'assetId', 'facilityAssets']
+] as const;
+
+/** The tenant's broken references, one "<table>.<field> <value>" per referring row. */
+function brokenReferences(tables: TenantTables): string[] {
+  return REFERENCES.flatMap(([child, field, parent]) =>
+    (tables[child] as Table<object>).column((row) => (row as Record<string, unknown>)[field])
+      .filter((value) => !tables[parent].has(value as string))
+      .map((value) => `${child}.${field} ${value}`));
+}
+
+function referenceError(broken: readonly string[]): Error {
+  return new Error(`Cannot store the change: ${broken.join(', ')} names a record that does not exist (foreign key)`);
+}
+
+/** The references in `after` that `before` did not already have (as many times). */
+function addedReferences(before: readonly string[], after: readonly string[]): string[] {
+  const remaining = [...before];
+  return after.filter((reference) => {
+    const index = remaining.indexOf(reference);
+    if (index === -1) return true;
+    remaining.splice(index, 1);
+    return false;
+  });
+}
+
+/** The journal of the repository call outside a unit of work that is running now, if any. */
+class StatementJournal implements Journal {
+  current: UndoLog | null = null;
+
+  record(undo: () => void): void {
+    this.current?.record(undo);
+  }
+}
+
+/**
+ * The repositories outside units of work: each call is a transaction of its own. Its writes are recorded and
+ * undone when it leaves a reference broken that was not broken before (another tenant's unit of work, or this
+ * tenant's, may be half done). Repository bodies run synchronously, so no other call's writes interleave.
+ */
+function autocommitRepositories(state: MemoryState): Repositories {
+  const statement = new StatementJournal();
+  const repos = createRepositories(state, statement);
+  const platform = new Set(['tenants', 'license']);
+  const wrapped: Record<string, Record<string, unknown>> = {};
+  for (const [name, repository] of Object.entries(repos)) {
+    if (platform.has(name)) {
+      wrapped[name] = repository;
+      continue;
+    }
+    wrapped[name] = Object.fromEntries(Object.entries(repository).map(([method, call]) => [method, (ctx: TenantContext, ...rest: unknown[]) => {
+      const before = brokenReferences(state.tables(ctx.tenantId));
+      const log = new UndoLog();
+      statement.current = log;
+      const result = (call as (...args: unknown[]) => Promise<unknown>)(ctx, ...rest);
+      statement.current = null;
+      const added = addedReferences(before, brokenReferences(state.tables(ctx.tenantId)));
+      if (added.length > 0) {
+        log.rollback();
+        return Promise.reject(referenceError(added));
+      }
+      return result;
+    }]));
+  }
+  return wrapped as unknown as Repositories;
+}
+
 /**
  * The repositories over the state. `journal` records their writes for a rollback. With `boundTenant`
  * (inside a unit of work), they serve only that tenant.
@@ -580,7 +662,11 @@ function transactionalUnitOfWork(state: MemoryState): UnitOfWork {
       await previous;
       const log = new UndoLog();
       try {
-        return await inUnitOfWork.run(true, () => work(createRepositories(state, log, ctx.tenantId)));
+        const result = await inUnitOfWork.run(true, () => work(createRepositories(state, log, ctx.tenantId)));
+        // The end of the transaction: its references must hold now, whatever order its steps came in.
+        const broken = brokenReferences(state.tables(ctx.tenantId));
+        if (broken.length > 0) throw referenceError(broken);
+        return result;
       } catch (error) {
         log.rollback();
         throw error;
@@ -597,7 +683,7 @@ export function createMemoryPersistence(): Persistence {
     name: 'In-memory',
     description: 'In-memory store (data is lost when the process exits)',
     location: 'process memory',
-    repositories: createRepositories(state, AUTOCOMMIT),
+    repositories: autocommitRepositories(state),
     unitOfWork: transactionalUnitOfWork(state),
     async init() {},
     async close() {}

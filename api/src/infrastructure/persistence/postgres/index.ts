@@ -217,6 +217,7 @@ function classWaitlistRepository(on: TenantScope): ClassWaitlistRepository {
       await on(ctx).query(sql.merge, [id, json({ status: 'promoted', position: 0, promotedAt })]);
     },
     async setPosition(ctx, id, position) { await on(ctx).query(sql.merge, [id, json({ position })]); },
+    async deleteForMember(ctx, memberId) { await on(ctx).query('DELETE FROM class_waitlist WHERE tenant_id = $1 AND member_id = $2', [memberId]); },
     async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
@@ -333,6 +334,7 @@ function accessPassRepository(on: TenantScope): AccessPassRepository {
       record<AccessPassRecord>(on(ctx), `SELECT data FROM access_passes WHERE ${unconsumed}`, [memberId, tokenHash]),
     consume: (ctx, memberId, tokenHash) =>
       changed(on(ctx), `UPDATE access_passes SET data = jsonb_set(data, '{consumed}', 'true') WHERE ${unconsumed}`, [memberId, tokenHash]),
+    async deleteForMember(ctx, memberId) { await on(ctx).query('DELETE FROM access_passes WHERE tenant_id = $1 AND member_id = $2', [memberId]); },
     async deleteAll(ctx) { await on(ctx).query('DELETE FROM access_passes WHERE tenant_id = $1', []); }
   };
 }

@@ -14,6 +14,11 @@
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
 // - `insertMany` is all or nothing: when one record is rejected, none is stored.
 // - A record that names a location (`locationId`) must name one of its own tenant's locations.
+// - Records that name another record of their tenant must name one that exists: a booking or waitlist entry its
+//   member and class, an access pass or orientation request its member, a maintenance ticket its asset. The
+//   check runs when the write's transaction ends: at once for a write outside a unit of work, and when the unit
+//   of work ends otherwise, so its steps may come in any order. A broken reference rejects the write, or the
+//   whole unit of work. (Enrollments and member accounts keep the id of a deleted member on purpose.)
 // - A guarantee a caller relies on is stated on the method, and every adapter must provide it. The shared
 //   repository contract suite (api/test/contract/) tests these guarantees on every adapter.
 import type { Branding } from '../branding.js';
@@ -192,6 +197,8 @@ export interface ClassWaitlistRepository {
   markCancelled(ctx: TenantContext, id: string, cancelledAt: string): Promise<void>;
   markPromoted(ctx: TenantContext, id: string, promotedAt: string): Promise<void>;
   setPosition(ctx: TenantContext, id: string, position: number): Promise<void>;
+  /** Removes all of the member's entries, whatever their status. */
+  deleteForMember(ctx: TenantContext, memberId: string): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
@@ -265,6 +272,7 @@ export interface AccessPassRepository {
   findUnconsumed(ctx: TenantContext, memberId: string, tokenHash: string): Promise<AccessPassRecord | null>;
   /** Atomically consumes the pass. False when it was already consumed (or replaced). */
   consume(ctx: TenantContext, memberId: string, tokenHash: string): Promise<boolean>;
+  deleteForMember(ctx: TenantContext, memberId: string): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 

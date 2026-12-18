@@ -126,6 +126,70 @@ if (!url) {
       await persistence.close();
     });
 
+    /** A version 4 database in a new schema, with `sql` run after the migrations (as the superuser: RLS does not bind it). */
+    async function version4(sql: string): Promise<string> {
+      const schema = newSchema();
+      await admin(`CREATE SCHEMA ${schema}; SET search_path TO ${schema};
+        ${MIGRATIONS.slice(0, 4).map((migration) => migration.sql).join('\n')}
+        CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+        INSERT INTO schema_migrations (version, name) VALUES (1, 'initial schema'), (2, 'tenants'), (3, 'row-level security'), (4, 'locations');
+        INSERT INTO tenants (data) VALUES ('{"id": "${DEFAULT_TENANT_ID}", "slug": "studio", "name": "Studio", "status": "active", "createdAt": "2026-12-01T10:00:00.000Z"}');
+        INSERT INTO locations (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '{"id": "LOC-1", "name": "Main", "createdAt": "2026-12-01T10:00:00.000Z"}');
+        INSERT INTO members (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '{"id": "MEM-KEPT"}');
+        INSERT INTO classes (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '{"id": "CLS-KEPT", "locationId": "LOC-1"}');
+        INSERT INTO facility_assets (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '{"id": "AST-KEPT", "tagCode": "T-1", "locationId": "LOC-1"}');
+        ${sql}`);
+      return schema;
+    }
+
+    it('removes records of deleted members or classes before linking records to them', async () => {
+      const row = (table: string, data: object) => `INSERT INTO ${table} (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '${JSON.stringify(data)}');`;
+      const schema = await version4([
+        row('class_bookings', { id: 'BKG-KEPT', bookingKey: 'k1', memberId: 'MEM-KEPT', classId: 'CLS-KEPT' }),
+        row('class_bookings', { id: 'BKG-GONE-MEMBER', bookingKey: 'k2', memberId: 'MEM-GONE', classId: 'CLS-KEPT' }),
+        row('class_bookings', { id: 'BKG-GONE-CLASS', bookingKey: 'k3', memberId: 'MEM-KEPT', classId: 'CLS-GONE' }),
+        row('class_waitlist', { id: 'WL-KEPT', waitlistKey: 'w1', memberId: 'MEM-KEPT', classId: 'CLS-KEPT' }),
+        row('class_waitlist', { id: 'WL-GONE', waitlistKey: 'w2', memberId: 'MEM-GONE', classId: 'CLS-KEPT' }),
+        row('access_passes', { memberId: 'MEM-KEPT', tokenHash: 'p1' }),
+        row('access_passes', { memberId: 'MEM-GONE', tokenHash: 'p2' }),
+        row('orientation_requests', { id: 'ORI-KEPT', memberId: 'MEM-KEPT' }),
+        row('orientation_requests', { id: 'ORI-GONE', memberId: 'MEM-GONE' }),
+        row('maintenance_tickets', { id: 'TKT-KEPT', assetId: 'AST-KEPT', locationId: 'LOC-1' })
+      ].join('\n'));
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      const kept = async (table: string, key = "data->>'id'") =>
+        (await admin<{ key: string }>(`SELECT ${key} AS key FROM ${schema}.${table} ORDER BY 1`)).map((found) => found.key);
+      expect(await kept('class_bookings')).toEqual(['BKG-KEPT']);
+      expect(await kept('class_waitlist')).toEqual(['WL-KEPT']);
+      expect(await kept('access_passes', "data->>'memberId'")).toEqual(['MEM-KEPT']);
+      expect(await kept('orientation_requests')).toEqual(['ORI-KEPT']);
+      expect(await kept('maintenance_tickets')).toEqual(['TKT-KEPT']);
+      // Every reference is a deferred foreign key that includes tenant_id.
+      const keys = await admin<{ name: string; deferred: boolean; columns: string }>(
+        `SELECT conname AS name, condeferred AS deferred, pg_get_constraintdef(oid) AS columns FROM pg_constraint
+         WHERE connamespace = $1::regnamespace AND contype = 'f' AND condeferrable ORDER BY 1`, [schema]);
+      expect(keys.map((key) => key.name)).toEqual([
+        'access_passes_member_fk', 'class_bookings_class_fk', 'class_bookings_member_fk', 'class_waitlist_class_fk',
+        'class_waitlist_member_fk', 'maintenance_tickets_asset_fk', 'orientation_requests_member_fk'
+      ]);
+      for (const key of keys) {
+        expect(key.deferred).toBe(true);
+        expect(key.columns).toMatch(/^FOREIGN KEY \(tenant_id, \w+\) REFERENCES (\w+\.)?\w+\(tenant_id, id\) DEFERRABLE INITIALLY DEFERRED$/);
+      }
+      await persistence.close();
+    });
+
+    it('stops, applying nothing, when a maintenance ticket names an asset that does not exist', async () => {
+      const schema = await version4(
+        `INSERT INTO maintenance_tickets (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '{"id": "TKT-ORPHAN", "assetId": "AST-GONE", "locationId": "LOC-1"}');`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await expect(persistence.init()).rejects.toThrow(/maintenance_tickets_asset_fk/);
+      expect(await admin(`SELECT max(version) AS version FROM ${schema}.schema_migrations`)).toEqual([{ version: 4 }]);
+      expect(await admin(`SELECT count(*)::int AS count FROM ${schema}.maintenance_tickets`)).toEqual([{ count: 1 }]);
+      await persistence.close();
+    });
+
     it('lets repository calls inside a unit of work join its transaction', async () => {
       const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
       await persistence.init();

@@ -286,9 +286,46 @@ DROP TABLE studios;
 ${MOVED.filter((table) => table !== 'studios').map((table) => `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
 `;
 
+// 0005: references between tenant-owned records (milestone 6.3, issue #12). Each foreign key includes
+// tenant_id, so a record can only name a record of its own tenant:
+// - class_bookings → members and classes (a new generated class_id column); class_waitlist → members and
+//   classes; access_passes and orientation_requests → members; maintenance_tickets → facility_assets.
+// - DEFERRABLE INITIALLY DEFERRED: checked when the transaction commits, so a unit of work may delete a member
+//   before its bookings, or a demo reset may replace classes before clearing their bookings.
+// - Rows that already name a missing member or class (left behind by member deletions before this version)
+//   are deleted first: bookings, waitlist entries, access passes, and orientation requests of members that no
+//   longer exist cannot be used. Tickets are maintenance history and are never deleted here; one that names
+//   a missing asset makes the migration fail.
+// - Enrollments and member accounts get no foreign key to members: member deletion keeps them on purpose.
+// FORCE is lifted on the tables rows are deleted from while that runs, as in migration 4.
+const REFERENCES: ReadonlyArray<readonly [table: string, column: string, parent: string]> = [
+  ['class_bookings', 'member_id', 'members'],
+  ['class_bookings', 'class_id', 'classes'],
+  ['class_waitlist', 'member_id', 'members'],
+  ['class_waitlist', 'class_id', 'classes'],
+  ['access_passes', 'member_id', 'members'],
+  ['orientation_requests', 'member_id', 'members'],
+  ['maintenance_tickets', 'asset_id', 'facility_assets']
+];
+const PRUNED = ['class_bookings', 'class_waitlist', 'access_passes', 'orientation_requests'];
+const references = (table: string) => REFERENCES.filter(([child, , parent]) => child === table && parent !== 'facility_assets');
+const RECORD_REFERENCES = `
+ALTER TABLE class_bookings ADD COLUMN class_id text GENERATED ALWAYS AS (data->>'classId') STORED;
+CREATE INDEX class_bookings_class_idx ON class_bookings (tenant_id, class_id);
+
+${PRUNED.map((table) => `ALTER TABLE ${table} NO FORCE ROW LEVEL SECURITY;`).join('\n')}
+${PRUNED.map((table) => `DELETE FROM ${table} AS child WHERE ${references(table).map(([, column, parent]) =>
+  `NOT EXISTS (SELECT FROM ${parent} WHERE ${parent}.tenant_id = child.tenant_id AND ${parent}.id = child.${column})`).join(' OR ')};`).join('\n')}
+${PRUNED.map((table) => `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+
+${REFERENCES.map(([table, column, parent]) => `ALTER TABLE ${table} ADD CONSTRAINT ${table}_${column.replace('_id', '')}_fk
+  FOREIGN KEY (tenant_id, ${column}) REFERENCES ${parent} (tenant_id, id) DEFERRABLE INITIALLY DEFERRED;`).join('\n')}
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
   { version: 3, name: 'row-level security', sql: ROW_LEVEL_SECURITY },
-  { version: 4, name: 'locations', sql: LOCATIONS }
+  { version: 4, name: 'locations', sql: LOCATIONS },
+  { version: 5, name: 'record references', sql: RECORD_REFERENCES }
 ];

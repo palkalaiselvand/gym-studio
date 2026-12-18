@@ -187,6 +187,9 @@ describe('resetDemoData', () => {
   it('restores seed data and removes member accounts and member activity, keeping staff and branding', async () => {
     const now = new Date().toISOString();
     const account = { passwordHash: 'x', studioId: 'apex-main', createdAt: now, active: true };
+    // The records below name member M1 and the seeded classes CLS-1 and CLS-2.
+    await setup.seedDefaultData(ctx, repos);
+    await repos.members.insert(ctx, { id: 'M1' } as never);
     await repos.enrollments.insert(ctx, { id: 'E1', memberId: 'M1', studioId: 'apex-main', channel: 'WEB', planId: 'Gold', status: 'PENDING_PAYMENT', identityReview: {}, payment: {}, createdAt: now });
     await repos.classBookings.insert(ctx, { id: 'B1', bookingKey: 'M1:CLS-1', classId: 'CLS-1', memberId: 'M1', cancellationStarted: false, createdAt: now });
     await repos.classWaitlist.insert(ctx, { id: 'W1', waitlistKey: 'M1:CLS-2', classId: 'CLS-2', memberId: 'M1', status: 'waiting', position: 1, createdAt: now });
