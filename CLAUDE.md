@@ -12,7 +12,7 @@ A phased gym/studio membership management app: an Express + TypeScript REST API 
 - Each tenant gets a set number of staff seats.
 - Sales can create unlimited, expiring demo tenants.
 
-The earlier self-hosted, licensed model is retired. Today's code is behind repository ports (milestone 6.1) and on PostgreSQL (milestone 6.2). Tenants are stored and PostgreSQL row-level security isolates their rows, but HTTP requests still act for the one default tenant (milestone 6.3 in progress). The migration is Phase 6 milestones 6.0–6.6.
+The earlier self-hosted, licensed model is retired. Today's code is behind repository ports (milestone 6.1) and on PostgreSQL (milestone 6.2). Since milestone 6.3 (done 2026-12-18) the code is multi-tenant: every request acts for its session's tenant or its URL's (`/api/public/t/{slug}`, UI `/t/{slug}`), PostgreSQL row-level security backs the repositories' tenant filters, and the cross-tenant isolation suite covers every route. Platform users, plans, and tenant onboarding come next (6.4). The migration is Phase 6 milestones 6.0–6.6.
 
 Before starting new feature work, read these in order:
 1. `PROGRESS.md`: current phase status, decisions made, known gaps, and **"Next session: start here"**. Update it at the end of a working session.
@@ -115,13 +115,13 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
 
 ## Architecture: current vs. target
 
-- **The runtime database is PostgreSQL** (since milestone 6.2). It stores tenants (`tenants` table, since 6.3 step (a)) and enforces row-level security on every tenant-owned table (since 6.3 step (b)); each tenant has locations (since 6.3 step (c)), and startup creates the default tenant (`studio`) that all HTTP requests still use. The API needs `DATABASE_URL` (and optionally `DATABASE_SCHEMA`, default `public`) and refuses to start without it; it applies pending migrations on startup. All data access goes through repository ports, and only the PostgreSQL adapter imports the driver (`pg`). `docs/solution-architecture.md` is the **target** design (multi-tenant PostgreSQL behind repository ports) and is the active migration target.
+- **The runtime database is PostgreSQL** (since milestone 6.2). It stores tenants (`tenants` table, since 6.3 step (a)) and enforces row-level security on every tenant-owned table (since 6.3 step (b)); each tenant has locations (since 6.3 step (c)), and startup creates the default tenant (`studio`), which the unprefixed public routes serve until 6.5. The API needs `DATABASE_URL` (and optionally `DATABASE_SCHEMA`, default `public`) and refuses to start without it; it applies pending migrations on startup. All data access goes through repository ports, and only the PostgreSQL adapter imports the driver (`pg`). `docs/solution-architecture.md` is the **target** design (multi-tenant PostgreSQL behind repository ports) and is the active migration target.
 - **Migration rules (Phase 6):**
   - Follow the milestone order: 6.0 tests → 6.1 ports → 6.2 PostgreSQL → 6.3 tenancy → 6.4 platform console and seats → 6.5 demo tenants → 6.6 ops and retirement.
   - Code written from 6.1 onward accesses data **only through repository ports**. No driver or SQL imports outside `infrastructure/persistence/<adapter>/`.
   - Tenant-owned repository methods take a `TenantContext` first.
   - The tenant comes from the server session or the URL slug, never from the request body.
-  - Every tenant-scoped endpoint needs a cross-tenant isolation test (from 6.3).
+  - Every tenant-scoped endpoint needs a cross-tenant isolation test: `api/test/unit/isolation.test.ts` lists every mounted route in `ROUTES` with how it is covered, and fails when a route is added without an entry. B's users must get 404 (never 403) for A's records, and the cases run with RLS on and with application filtering only.
 - **Persistence layout (6.1):**
   - `application/persistence.ts` holds the ports: the record types, one repository interface per collection, the `UnitOfWork`, and the registry (`repositories()`, `unitOfWork()`, `getPersistence()`). Routes, services, and jobs import only this.
   - `application/tenancy.ts` holds `TenantContext`, `TenantStatus`, and the default tenant's id, slug, and name. Routes get the request's context from `tenantContext(req)` (`auth.ts`); jobs use `systemContext(process, tenantId)` and run once per tenant (`repositories().tenants.list()`).
