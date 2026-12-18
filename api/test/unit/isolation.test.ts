@@ -1,0 +1,361 @@
+/// <reference types="vite/client" />
+// The cross-tenant isolation suite (milestone 6.3 step (e), Pillar 8 Epic 8.1 item 8). Tenant A is the default
+// tenant with its seeded and created records; tenant B has its own admin, staff, member, and records. For every
+// tenant-scoped endpoint, B's users cannot list, read, update, or delete A's records: lists hold none of them, and
+// a request naming one of them answers 404, never 403. The cases run twice: with row-level security on, and with
+// it disabled, so the application's own tenant filtering is proven on its own (RLS alone is proven by the
+// adapter tests in test/contract/postgres.test.ts).
+//
+// ROUTES lists every route the API mounts, with how it is covered; the first test fails when a route is added
+// without an entry here, or an entry outlives its route.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Router } from 'express';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { unitOfWork, type Repositories } from '../../src/application/persistence.js';
+import { saveStudio } from '../../src/application/studio.js';
+import { systemContext, type TenantContext } from '../../src/application/tenancy.js';
+import { hashPassword } from '../../src/auth.js';
+import type { FacilityAsset, StudioDetails } from '../../src/types.js';
+import { ApiClient } from '../helpers/client.js';
+import { activeMember, createStaff, enrollmentBody, signInAdmin, STAFF_PASSWORD, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
+import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const seedStudio = JSON.parse(fs.readFileSync(path.resolve(HERE, '../../../database/seeds/demo/studio.json'), 'utf-8')) as StudioDetails;
+const TENANT_B = '00000000-0000-4000-8000-0000000000b2';
+const B = '/api/public/t/tenant-b';
+const B_ADMIN = { email: 'owner@tenant-b.test', password: 'tenant-b-owner-password-1' };
+
+/** Every route the API mounts, and how this suite (or another file) covers it. */
+const ROUTES: Record<string, string> = {
+  'GET /api/members': 'list holds none of A\'s members',
+  'GET /api/members/:id': '404 for A\'s member',
+  'PUT /api/members/:id': '404 for A\'s member',
+  'DELETE /api/members/:id': '404 for A\'s member',
+  'PATCH /api/members/:id/duplicate-review': '404 for A\'s member',
+  'POST /api/members/:id/freeze': '404 for A\'s member',
+  'POST /api/members/:id/resume': '404 for A\'s member',
+  'POST /api/members/:id/upgrade': '404 for A\'s member',
+  'POST /api/members/:id/downgrade': '404 for A\'s member',
+  'POST /api/members/:id/cancel-plan-change': '404 for A\'s member',
+  'POST /api/members/:id/cancel': '404 for A\'s member',
+  'POST /api/members/:id/activate': '404 for A\'s member',
+  'POST /api/members/:id/renew': '404 for A\'s member',
+  'POST /api/members/:id/check-in': '404 for A\'s member',
+  'GET /api/auth/users': 'list holds none of A\'s accounts',
+  'POST /api/auth/users': 'creates in B only, even with an email A uses',
+  'PATCH /api/auth/users/:id': '404 for A\'s staff account',
+  'POST /api/auth/login': 'session: the default tenant\'s sign-in (session-tenant.test.ts)',
+  'GET /api/auth/me': 'session: answers for the session\'s own tenant (session-tenant.test.ts)',
+  'POST /api/auth/logout': 'session: ends the session in its own tenant (session-tenant.test.ts)',
+  'GET /api/classes': 'public alias of the default tenant: holds none of B\'s classes',
+  'GET /api/classes/bookings/me': 'holds only the member\'s own bookings',
+  'GET /api/classes/waitlist/me': 'holds only the member\'s own waitlist entries',
+  'GET /api/classes/:id/waitlist': '404 for A\'s class',
+  'POST /api/classes/:id/waitlist': '404 for A\'s class',
+  'DELETE /api/classes/:id/waitlist': '404 for A\'s class',
+  'POST /api/classes/:id/book': '404 for A\'s class',
+  'POST /api/classes/:id/cancel': '404 for A\'s class',
+  'GET /api/facility/assets': 'public alias of the default tenant: holds none of B\'s assets',
+  'GET /api/facility/tickets': 'public alias of the default tenant: holds none of B\'s tickets',
+  'GET /api/facility/summary': 'public alias of the default tenant (public-endpoints.test.ts)',
+  'POST /api/facility/tickets': '404 for A\'s asset',
+  'PATCH /api/facility/tickets/:id/status': '404 for A\'s ticket',
+  'POST /api/facility/assets/:id/report': '404 for A\'s asset',
+  'GET /api/orientations/me': 'holds only the member\'s own requests',
+  'POST /api/orientations': 'creates for the member\'s own tenant',
+  'DELETE /api/orientations/:id': '404 for A\'s request',
+  'GET /api/orientations': 'list holds none of A\'s requests',
+  'PATCH /api/orientations/:id/status': '404 for A\'s request',
+  'GET /api/access/pass': 'issues for the member\'s own tenant',
+  'POST /api/access/verify': 'refuses A\'s pass: it is signed with A\'s key (403, as for any invalid pass)',
+  'GET /api/branding': 'public alias of the default tenant: B\'s branding never shows there',
+  'PUT /api/branding': 'changes B\'s branding only',
+  'GET /api/studio': 'public alias of the default tenant: B\'s studio never shows there',
+  'PUT /api/studio': 'changes B\'s studio only',
+  'GET /api/enrollments/plans': 'public: the same catalog for every tenant until 6.4',
+  'GET /api/enrollments/waiver': 'public: the same waiver for every tenant until 6.4',
+  'POST /api/enrollments': 'a B staff session enrolls into B, not A',
+  'GET /api/support/diagnostics': 'counts B\'s records only',
+  'GET /api/support/export': 'exports B\'s records only',
+  'POST /api/seed/reset': 'resets B only; A is unchanged',
+  'GET /api/license': 'deployment-wide license of the retired model: no tenant data (removed in 6.6)',
+  'PUT /api/license': 'deployment-wide license of the retired model: no tenant data (removed in 6.6)',
+  'POST /api/license/import': 'deployment-wide license of the retired model: no tenant data (removed in 6.6)',
+  'POST /api/public/t/:slug/auth/login': 'session: signs in to the URL\'s tenant (session-tenant.test.ts)',
+  'GET /api/public/t/:slug/branding': 'B\'s address: B\'s branding, not A\'s',
+  'GET /api/public/t/:slug/studio': 'B\'s address: B\'s studio, not A\'s',
+  'GET /api/public/t/:slug/classes': 'B\'s address: none of A\'s classes',
+  'GET /api/public/t/:slug/facility/assets': 'B\'s address: none of A\'s assets',
+  'GET /api/public/t/:slug/facility/tickets': 'B\'s address: none of A\'s tickets',
+  'GET /api/public/t/:slug/facility/summary': 'B\'s address: B\'s counts (public-endpoints.test.ts)',
+  'GET /api/public/t/:slug/enrollments/plans': 'public: the same catalog for every tenant until 6.4',
+  'GET /api/public/t/:slug/enrollments/waiver': 'public: the same waiver for every tenant until 6.4',
+  'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)'
+};
+
+let server: InProcessServer;
+let repos: Repositories;
+let tenantB: TenantContext;
+
+// Tenant A (default): its admin, a staff account, an active member with a booking, a pass, and an orientation
+// request, and a maintenance ticket.
+let aAdmin: ApiClient;
+let aStaff: { id: string; email: string; client: ApiClient };
+let aMember: EnrolledMember;
+let aOrientationId: string;
+let aTicketId: string;
+let aPassToken: string;
+const A_CLASS = 'CLS-3';
+const A_ASSET = 'AST-1001';
+
+// Tenant B: its admin, staff, and an active member, and a studio with one class and one asset.
+let bAdmin: ApiClient;
+let bStaff: ApiClient;
+let bMember: ApiClient;
+let bMemberId: string;
+
+async function signInAtB(email: string, password: string): Promise<ApiClient> {
+  const client = new ApiClient(server.baseUrl);
+  const response = await client.post(`${B}/auth/login`, { email, password });
+  expect(response.status, response.text).toBe(200);
+  return client;
+}
+
+beforeAll(async () => {
+  silenceConsole();
+  server = await startInProcessServer();
+  repos = server.repos;
+
+  aAdmin = await signInAdmin(server);
+  aStaff = await createStaff(server, aAdmin);
+  aMember = await activeMember(server, aAdmin);
+  expect((await aMember.client.post(`/api/classes/${A_CLASS}/book`)).status).toBe(200);
+  aOrientationId = (await aMember.client.post('/api/orientations', { preferredDate: '2099-01-01', preferredTime: '10:00' })).body.data.id;
+  aTicketId = (await aStaff.client.post('/api/facility/tickets', { assetId: A_ASSET, issueType: 'Noise', description: 'Squeaks' })).body.data.id;
+  aPassToken = (await aMember.client.get('/api/access/pass')).body.data.token;
+
+  await repos.tenants.insert({ id: TENANT_B, slug: 'tenant-b', name: 'Tenant B', status: 'active', createdAt: new Date().toISOString() });
+  tenantB = systemContext('test', TENANT_B);
+  const locationId = await unitOfWork().run(tenantB, (tx) => saveStudio(tenantB, { ...seedStudio, name: 'Tenant B Studio' }, tx));
+  await repos.classes.insertMany(tenantB, [{ ...seedStudio.classes[0], id: 'CLS-B1', locationId }]);
+  await repos.facilityAssets.insertMany(tenantB, [{ ...(seedStudio.facilityAssets as FacilityAsset[])[0], id: 'AST-B1', tagCode: 'B-1', locationId }]);
+  await repos.users.insert(tenantB, {
+    id: 'USR-B-ADMIN', email: B_ADMIN.email, passwordHash: await hashPassword(B_ADMIN.password), role: 'admin',
+    memberId: null, studioId: 'apex-main', createdAt: new Date().toISOString(), active: true
+  });
+  bAdmin = await signInAtB(B_ADMIN.email, B_ADMIN.password);
+  const bStaffEmail = uniqueEmail('b-staff');
+  expect((await bAdmin.post('/api/auth/users', { email: bStaffEmail, password: STAFF_PASSWORD, role: 'staff' })).status).toBe(201);
+  bStaff = await signInAtB(bStaffEmail, STAFF_PASSWORD);
+  bMember = new ApiClient(server.baseUrl);
+  const enrolled = await bMember.post(`${B}/enrollments`, enrollmentBody());
+  expect(enrolled.status, enrolled.text).toBe(201);
+  bMemberId = enrolled.body.data.memberId;
+  expect((await bAdmin.post(`/api/members/${bMemberId}/activate`, { offlinePaymentConfirmed: true })).status).toBe(200);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  silenceConsole();
+});
+
+describe('route coverage', () => {
+  it('has an isolation entry for every route the API mounts, and none for routes that are gone', async () => {
+    // The mounts as server.ts declares them, so a new router is found without editing this suite.
+    const source = fs.readFileSync(path.resolve(HERE, '../../src/server.ts'), 'utf-8');
+    const files = new Map([...source.matchAll(/import (\w+) from '\.\/routes\/(\w+)\.js'/g)].map(([, name, file]) => [name, file]));
+    const routers = import.meta.glob<{ default: Router }>('../../src/routes/*.ts', { eager: true });
+    const mounted: string[] = [];
+    for (const [, mount, name] of source.matchAll(/app\.use\('([^']+)', (\w+)\)/g)) {
+      const file = files.get(name);
+      if (!file) continue;
+      const module = routers[`../../src/routes/${file}.ts`];
+      expect(module, `router ${file}`).toBeDefined();
+      const router = module.default;
+      for (const layer of router.stack) {
+        if (!layer.route) continue;
+        const routePath = layer.route.path === '/' ? '' : layer.route.path;
+        for (const method of Object.keys((layer.route as unknown as { methods: Record<string, boolean> }).methods)) {
+          mounted.push(`${method.toUpperCase()} ${mount}${routePath}`);
+        }
+      }
+    }
+    expect(mounted.length).toBeGreaterThan(60);
+    expect(mounted.sort()).toEqual(Object.keys(ROUTES).sort());
+  });
+});
+
+/** The ids of tenant A's members, accounts, and requests, read straight from A. */
+async function aIds() {
+  const ctx = server.ctx;
+  return {
+    members: new Set((await repos.members.list(ctx)).map((member) => member.id)),
+    users: new Set((await repos.users.list(ctx)).map((user) => user.id)),
+    orientations: new Set((await repos.orientationRequests.list(ctx)).map((request) => request.id)),
+    classes: new Set((await repos.classes.list(ctx)).map((cls) => cls.id)),
+    assets: new Set((await repos.facilityAssets.list(ctx)).map((asset) => asset.id)),
+    tickets: new Set((await repos.maintenanceTickets.list(ctx)).map((ticket) => ticket.id))
+  };
+}
+
+const noneOf = (found: Array<{ id: string }>, forbidden: Set<string>) => found.filter((record) => forbidden.has(record.id));
+
+function isolationCases(): void {
+  it('lists none of A\'s records to B\'s staff and members', async () => {
+    const a = await aIds();
+    expect(noneOf((await bAdmin.get('/api/members')).body.data, a.members)).toEqual([]);
+    expect(noneOf((await bAdmin.get('/api/auth/users')).body.data, a.users)).toEqual([]);
+    expect(noneOf((await bStaff.get('/api/orientations')).body.data, a.orientations)).toEqual([]);
+    expect((await bMember.get('/api/orientations/me')).body.data.every((request: { memberId: string }) => request.memberId === bMemberId)).toBe(true);
+    expect((await bMember.get('/api/classes/bookings/me')).body.data).toEqual([]);
+    expect((await bMember.get('/api/classes/waitlist/me')).body.data).toEqual([]);
+    for (const [route, forbidden] of [['/classes', a.classes], ['/facility/assets', a.assets], ['/facility/tickets', a.tickets]] as const) {
+      expect(noneOf((await bMember.get(`${B}${route}`)).body.data, forbidden), route).toEqual([]);
+    }
+    expect((await new ApiClient(server.baseUrl).get(`${B}/studio`)).body.data.name).toBe('Tenant B Studio');
+  });
+
+  it('answers 404 to B\'s admin for every request that names A\'s member', async () => {
+    const id = aMember.memberId;
+    const requests: Array<[string, string, unknown?]> = [
+      ['GET', `/api/members/${id}`],
+      ['PUT', `/api/members/${id}`, { phone: '555-0000' }],
+      ['PATCH', `/api/members/${id}/duplicate-review`, { status: 'reviewed' }],
+      ['POST', `/api/members/${id}/freeze`, {}],
+      ['POST', `/api/members/${id}/resume`, {}],
+      ['POST', `/api/members/${id}/upgrade`, {}],
+      ['POST', `/api/members/${id}/downgrade`, {}],
+      ['POST', `/api/members/${id}/cancel-plan-change`, {}],
+      ['POST', `/api/members/${id}/cancel`, {}],
+      ['POST', `/api/members/${id}/activate`, { offlinePaymentConfirmed: true }],
+      ['POST', `/api/members/${id}/renew`, { offlinePaymentConfirmed: true, months: 1 }],
+      ['POST', `/api/members/${id}/check-in`, {}],
+      ['DELETE', `/api/members/${id}`]
+    ];
+    for (const [method, route, body] of requests) {
+      const response = await bAdmin.request(method, route, body);
+      expect(response.status, `${method} ${route}: ${response.text}`).toBe(404);
+    }
+    expect(await repos.members.findById(server.ctx, id)).toMatchObject({ id });
+  });
+
+  it('answers 404 to B\'s users for A\'s staff account, classes, assets, tickets, and requests', async () => {
+    const cases: Array<[ApiClient, string, string, unknown?]> = [
+      [bAdmin, 'PATCH', `/api/auth/users/${aStaff.id}`, { active: false }],
+      [bStaff, 'GET', `/api/classes/${A_CLASS}/waitlist`],
+      [bMember, 'POST', `/api/classes/${A_CLASS}/waitlist`],
+      [bMember, 'DELETE', `/api/classes/${A_CLASS}/waitlist`],
+      [bMember, 'POST', `/api/classes/${A_CLASS}/book`],
+      [bMember, 'POST', `/api/classes/${A_CLASS}/cancel`],
+      [bStaff, 'POST', '/api/facility/tickets', { assetId: A_ASSET, issueType: 'Noise', description: 'From B' }],
+      [bStaff, 'PATCH', `/api/facility/tickets/${aTicketId}/status`, { status: 'Closed' }],
+      [bMember, 'POST', `/api/facility/assets/${A_ASSET}/report`, { issueType: 'Noise', description: 'From B' }],
+      [bStaff, 'PATCH', `/api/orientations/${aOrientationId}/status`, { status: 'confirmed' }],
+      [bMember, 'DELETE', `/api/orientations/${aOrientationId}`]
+    ];
+    for (const [client, method, route, body] of cases) {
+      const response = await client.request(method, route, body);
+      expect(response.status, `${method} ${route}: ${response.text}`).toBe(404);
+    }
+    expect((await repos.users.findById(server.ctx, aStaff.id))!.active).toBe(true);
+    expect((await repos.maintenanceTickets.findById(server.ctx, aTicketId))!.status).toBe('Open');
+    expect((await repos.orientationRequests.findPending(server.ctx, aOrientationId))).not.toBeNull();
+    expect(await repos.classBookings.findForMember(server.ctx, aMember.memberId, A_CLASS)).not.toBeNull();
+  });
+
+  it('refuses A\'s access pass to B\'s staff', async () => {
+    const response = await bStaff.post('/api/access/verify', { token: aPassToken });
+    expect(response.status).toBe(403);
+    expect(response.body.error).toBe('Access pass is invalid');
+  });
+
+  it('keeps B\'s writes in B: accounts, enrollments, orientation requests, passes, branding, and the studio', async () => {
+    const before = { branding: (await new ApiClient(server.baseUrl).get('/api/branding')).body.data, studio: (await new ApiClient(server.baseUrl).get('/api/studio')).body.data };
+    // An email A uses can hold a separate account in B (created by the first run of these cases).
+    if (!await repos.users.findByEmail(tenantB, aStaff.email)) {
+      const shared = await bAdmin.post('/api/auth/users', { email: aStaff.email, password: STAFF_PASSWORD, role: 'staff' });
+      expect(shared.status, shared.text).toBe(201);
+      await bAdmin.patch(`/api/auth/users/${shared.body.data.id}`, { active: false });
+    }
+    expect((await repos.users.findByEmail(tenantB, aStaff.email))!.id).not.toBe(aStaff.id);
+    expect((await repos.users.findByEmail(server.ctx, aStaff.email))!.id).toBe(aStaff.id);
+
+    const enrolled = await bStaff.post('/api/enrollments', enrollmentBody());
+    expect(enrolled.status, enrolled.text).toBe(201);
+    expect(await repos.members.findById(server.ctx, enrolled.body.data.memberId)).toBeNull();
+    expect(await repos.members.findById(tenantB, enrolled.body.data.memberId)).not.toBeNull();
+
+    const request = await bMember.post('/api/orientations', { preferredDate: '2099-02-01', preferredTime: '11:00' });
+    if (request.status === 201) {
+      expect(await repos.orientationRequests.findPending(server.ctx, request.body.data.id)).toBeNull();
+      expect((await bMember.delete(`/api/orientations/${request.body.data.id}`)).status).toBe(200);
+    } else {
+      expect(request.status).toBe(409);
+    }
+    expect((await bMember.get('/api/access/pass')).status).toBe(200);
+    expect(await repos.accessPasses.findUnconsumed(server.ctx, bMemberId, 'x')).toBeNull();
+
+    expect((await bAdmin.put('/api/branding', { name: 'Tenant B Brand', tagline: 'B', primaryColor: '#123ABC', theme: 'light', fontFamily: 'system', countryCode: 'DE' })).status).toBe(200);
+    expect((await bAdmin.put('/api/studio', { tagline: 'Edited in B' })).status).toBe(200);
+    expect((await new ApiClient(server.baseUrl).get('/api/branding')).body.data).toEqual(before.branding);
+    expect((await new ApiClient(server.baseUrl).get('/api/studio')).body.data).toEqual(before.studio);
+    expect((await new ApiClient(server.baseUrl).get(`${B}/branding`)).body.data.name).toBe('Tenant B Brand');
+  });
+
+  it('shows none of B\'s records on the default tenant\'s public aliases', async () => {
+    const anonymous = new ApiClient(server.baseUrl);
+    expect((await anonymous.get('/api/classes')).body.data.map((cls: { id: string }) => cls.id)).not.toContain('CLS-B1');
+    expect((await anonymous.get('/api/facility/assets')).body.data.map((asset: { id: string }) => asset.id)).not.toContain('AST-B1');
+    expect((await anonymous.get('/api/facility/tickets')).body.data.every((ticket: { assetId: string }) => ticket.assetId !== 'AST-B1')).toBe(true);
+    expect((await anonymous.get('/api/studio')).body.data.name).not.toBe('Tenant B Studio');
+  });
+
+  it('exports and counts only B\'s records for B\'s admin', async () => {
+    const a = await aIds();
+    const exported = (await bAdmin.get('/api/support/export')).body.data;
+    expect(noneOf(exported.members, a.members)).toEqual([]);
+    expect(noneOf(exported.orientationRequests, a.orientations)).toEqual([]);
+    expect(noneOf(exported.maintenanceTickets, a.tickets)).toEqual([]);
+    expect(exported.classes.map((cls: { id: string }) => cls.id)).toEqual(['CLS-B1']);
+    const counts = (await bAdmin.get('/api/support/diagnostics')).body.data.recordCounts;
+    expect(counts.members).toBe(await repos.members.count(tenantB));
+    expect(counts.classes).toBe(1);
+  });
+}
+
+describe('with row-level security on', () => {
+  isolationCases();
+});
+
+describe('with application filtering only (row-level security disabled)', () => {
+  const setRowLevelSecurity = (on: boolean) => server.sql(`DO $$ DECLARE t text; BEGIN
+    FOR t IN SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = current_schema() AND c.relkind = 'r' AND c.relrowsecurity = ${!on} AND EXISTS (
+        SELECT FROM pg_policies p WHERE p.schemaname = n.nspname AND p.tablename = c.relname)
+    LOOP EXECUTE format('ALTER TABLE %I ${on ? 'ENABLE' : 'DISABLE'} ROW LEVEL SECURITY', t); END LOOP; END $$`);
+
+  beforeAll(async () => {
+    await setRowLevelSecurity(false);
+    expect(await server.sql(`SELECT count(*)::int AS count FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+      WHERE n.nspname = current_schema() AND c.relrowsecurity`)).toEqual([{ count: 0 }]);
+  });
+
+  afterAll(async () => {
+    await setRowLevelSecurity(true);
+  });
+
+  isolationCases();
+});
+
+describe('resetting demo data', () => {
+  it('resets B\'s data only', async () => {
+    const before = { members: await repos.members.count(server.ctx), member: await repos.members.findById(server.ctx, aMember.memberId) };
+    expect((await bAdmin.post('/api/seed/reset')).status).toBe(200);
+    expect(await repos.members.count(server.ctx)).toBe(before.members);
+    expect(await repos.members.findById(server.ctx, aMember.memberId)).toEqual(before.member);
+    expect(await repos.classBookings.findForMember(server.ctx, aMember.memberId, A_CLASS)).not.toBeNull();
+  });
+});
