@@ -9,7 +9,7 @@ const router = Router();
 const NETWORK_FIELDS = ['partnerGyms', 'merchantPerks', 'loyaltySummary'] as const;
 
 // GET /api/studio - Get studio information, facilities, hours and trainers
-router.get('/', async (req: Request, res: Response) => {
+export async function getStudioDetails(req: Request, res: Response) {
   try {
     const studio = await getStudio(tenantContext(req), repositories());
 
@@ -21,7 +21,9 @@ router.get('/', async (req: Request, res: Response) => {
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
-});
+}
+
+router.get('/', getStudioDetails);
 
 // PUT /api/studio - Update studio information
 router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {

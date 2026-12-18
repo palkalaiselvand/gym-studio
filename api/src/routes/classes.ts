@@ -59,7 +59,7 @@ async function promoteNextWaitlistedMember(ctx: TenantContext, repos: Repositori
 }
 
 // GET /api/classes - List all classes
-router.get('/', async (req: Request, res: Response) => {
+export async function listClasses(req: Request, res: Response) {
   try {
     const { category } = req.query;
     const filter = category && category !== 'ALL' ? { category: String(category) } : undefined;
@@ -69,7 +69,9 @@ router.get('/', async (req: Request, res: Response) => {
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
-});
+}
+
+router.get('/', listClasses);
 
 router.get('/bookings/me', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
   try {

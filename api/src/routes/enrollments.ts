@@ -81,18 +81,22 @@ function normalizedPhone(value: string): string {
   return value.replace(/\D/g, '');
 }
 
-router.get('/plans', (_req: Request, res: Response) => {
+export function listPlans(_req: Request, res: Response) {
   res.json({ success: true, data: PLANS });
-});
+}
 
-router.get('/waiver', (_req: Request, res: Response) => {
+router.get('/plans', listPlans);
+
+export function getWaiver(_req: Request, res: Response) {
   res.json({
     success: true,
     data: { version: WAIVER_VERSION, text: WAIVER_TEXT, legalReviewRequired: true }
   });
-});
+}
 
-router.post('/', optionalAuth, async (req: Request, res: Response) => {
+router.get('/waiver', getWaiver);
+
+export async function enroll(req: Request, res: Response) {
   try {
     if (req.authUser && req.authUser.role !== 'admin' && req.authUser.role !== 'staff') {
       return res.status(403).json({ success: false, error: 'Only staff can create an enrollment for another person' });
@@ -340,6 +344,8 @@ router.post('/', optionalAuth, async (req: Request, res: Response) => {
     console.error('Failed to save enrollment', error);
     return res.status(500).json({ success: false, error: 'Enrollment could not be saved' });
   }
-});
+}
+
+router.post('/', optionalAuth, enroll);
 
 export default router;

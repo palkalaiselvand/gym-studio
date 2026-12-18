@@ -6,13 +6,15 @@ import { getBranding, validateBranding } from '../branding.js';
 const router = Router();
 
 // Public: the login and enrollment screens need branding before sign-in
-router.get('/', async (req: Request, res: Response) => {
+export async function getPublicBranding(req: Request, res: Response) {
   try {
     res.json({ success: true, data: await getBranding(tenantContext(req)) });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
-});
+}
+
+router.get('/', getPublicBranding);
 
 router.put('/', requireAuth, requireRoles('admin'), requireLicenseFeature('brand-customization'), async (req: Request, res: Response) => {
   try {
