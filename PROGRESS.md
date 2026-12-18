@@ -6,13 +6,13 @@ Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./p
 
 Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), PostgreSQL behind repository ports (milestones 6.1–6.2; `DATABASE_URL`). Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration, unit, and repository contract tests in `api/test/`, 100% coverage gate; the API tests need PostgreSQL: Docker, or `TEST_DATABASE_URL`) and `npm run typecheck:test --prefix api`. CI pipeline: `.github/workflows/` (see "CI pipeline" in `CLAUDE.md`).
 
-Last updated: 2026-12-18 (milestone 6.3 step (d): per-tenant configuration, caps, export, diagnostics, #16)
+Last updated: 2026-12-18 (milestone 6.3 step (d): the UI at /t/{slug}, #15)
 
 **Work tracking:** pending work is on the GitHub Project [Gym Studio SaaS Roadmap](https://github.com/users/palkalaiselvand/projects/2): milestones #1–#8 and one issue per pull request (#10–#85). Order: 6.3 (#10–#17) → 6.4 (#18–#28) → 6.5 (#29–#36) → 6.6 (#37–#45) → Phase 6 exit gate (#46–#55). Quality items (#56–#68) ship as small PRs in between; post-Phase 6 depth (#69–#78) and Phase 7 (#79–#85) are in Backlog. Move an issue to In Progress when starting it and put `Closes #<issue>` in its pull request. Migration-adding PRs land one at a time, because migration versions are sequential.
 
 ## Next session: start here
 
-1. Continue **6.3 (multi-tenancy)** step **(d)** with the UI at `/t/{slug}` ([#15](https://github.com/palkalaiselvand/gym-studio/issues/15)): client routing for `/t/{slug}` (member portal, `/t/{slug}/join`, sign-in), `apiService` calling the `/api/public/t/{slug}/…` endpoints and `/api/public/t/{slug}/auth/login`, `/` redirecting to `/t/studio`, the studio-details localStorage cache keyed by slug (or removed), nginx and Vite serving deep links, and UI tests at 100%. Then the isolation suite (#17). Begin with the git workflow in `CLAUDE.md`; work follows the [GitHub Project](https://github.com/users/palkalaiselvand/projects/2) board order.
+1. Finish **6.3 (multi-tenancy)** with step **(e), the cross-tenant isolation suite** ([#17](https://github.com/palkalaiselvand/gym-studio/issues/17)): for every tenant-scoped endpoint, two tenants, and tenant B gets 404 (never 403) for tenant A's records on list, read, update, and delete; run with RLS on and with application filtering only; repository-level isolation is already in the contract suite. Add a check that fails when a route has no isolation test. Begin with the git workflow in `CLAUDE.md`; work follows the [GitHub Project](https://github.com/users/palkalaiselvand/projects/2) board order. Milestone 6.3 is then done; pause for review before 6.4.
 2. 100% coverage (API and UI) must hold throughout. Failure tests spy on the live repositories (`server.repos`); because the PostgreSQL unit of work passes the same repository objects, spies also catch calls made inside transactions. States the ports cannot express are set with `server.sql(...)` (records are in each table's `data` JSONB column).
 3. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline.** After 6.2 they pass on PostgreSQL with one intended change: the diagnostics test expects `storage: "PostgreSQL"`. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
 4. Open known defects (item 9 under "Known gaps") are good small follow-ups, each through its own PR. The slow UI tests (see the 2026-12-18 verification) are worth fixing first: they time out more often under load.
@@ -111,6 +111,21 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - (`ui/test/admin-forms.test.tsx`) **The member editor's duration presets land a day early across daylight saving in US time zones.** `MemberModal.handleDurationPreset` parses the start date as UTC midnight and adds months in local time: in `America/New_York`, "+3 Months" from 2027-01-15 gives 2027-04-14. CI runs in UTC and never saw it.
    - (`ui/test/admin-dashboard.test.tsx`) **Mis-encoded separator in the member directory:** the phone/ID separator renders as `â€¢` instead of `•` (`AdminDashboard.tsx`).
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-18, milestone 6.3 step (d): the UI at /t/{slug}, #15)
+
+- **Address** (`ui/src/services/tenantAddress.ts`): the studio is the slug in `/t/{slug}`; `/t/{slug}/join` opens enrollment, and the address follows the wizard (`replaceState`, no history entries). An address that names no studio, such as `/`, moves to `/t/studio` (`VITE_DEFAULT_TENANT_SLUG` overrides it) before anything loads (`main.tsx`), until the platform console exists (decision 2026-12-18). No router library was added.
+- **API calls** (`apiService`): branding, studio, facility reads, plans, waiver, enrollment, and sign-in go to `/public/t/{slug}/…`; everything authenticated is unchanged (the session decides). New `tenantExists()`: false when the address's public API answers 404, true otherwise (also when offline).
+- **App:** an unknown studio shows "Studio not found" instead of the app; a session of another studio is not restored at this address (the visitor signs in here; that sign-in replaces the other session, as there is one session cookie).
+- **API:** `POST …/auth/login` and `GET /api/auth/me` now include `tenantSlug` (the session's tenant); `/auth/me` answers 500 if the tenant cannot be loaded.
+- **Cache** (`storageService`): the members and studio localStorage keys include the slug (`apex_gym_studio_v1:<slug>`), so one studio's cached details never show at another's address (#68 tracks removing the fallback itself).
+- **Deep links:** nginx (`try_files … /index.html`), `vite preview`, and the Vite dev server serve the app at any `/t/…` address; assets use absolute paths.
+- **Tests:** UI: new `tenantAddress.test.ts` (slug from the address, the join address, `/` moving to the default, the env override); `apiService` public calls follow the address's slug and `tenantExists`; `App` shows "Studio not found", ignores another studio's session, opens enrollment at `/join` and keeps the address in step; existing fetch routes moved to `/public/t/studio/…`; `setup.ts` resets the address after each test. API: `tenantSlug` in login and `/auth/me` for both tenants, and `/auth/me` failing when the tenant lookup fails. The integration suite is unchanged.
+
+## Verification (2026-12-18, milestone 6.3, #15)
+
+- `npm run test:coverage` (API): 24 files, 565 passed + 3 expected failures, 100% on all four metrics. UI (`--maxWorkers=2`, as the default worker count still times out the known slow tests on this machine, #56): 11 files, 193 passed + 2 expected failures, **100% lines, statements, functions, and branches**. `npm run build`, UI lint (exit 0), and both test type-checks pass. `api/test/integration/` unchanged.
+- `vite preview` of the production build: `/`, `/t/studio`, `/t/studio/join`, and `/t/tenant-b` all served the app shell, its script loaded, and the bundle contains the `/public/t/` calls. Not run: the app in a real browser against the API, and the Docker image.
 
 ## Scope note (2026-12-18, milestone 6.3 step (d): per-tenant configuration, #16)
 

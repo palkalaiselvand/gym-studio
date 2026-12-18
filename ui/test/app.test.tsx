@@ -13,7 +13,7 @@ const anna = makeMember({ id: 'M-ANNA', name: 'Anna Admin-View' });
 const ben = makeMember({ id: 'M-BEN', name: 'Ben Pending', duplicateReview: { status: 'review_required', candidateMemberIds: [] } }, { status: 'pending', paymentStatus: 'pending' });
 
 function session(user: AuthenticatedUser | null) {
-  vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue(user ? { user, csrfToken: 'c' } : null);
+  vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue(user ? { user, csrfToken: 'c', tenantSlug: 'studio' } : null);
 }
 
 beforeEach(() => {
@@ -88,7 +88,7 @@ describe('restoring the session', () => {
 describe('signing in and out', () => {
   it('signs in and loads the dashboard, then signs out', async () => {
     session(null);
-    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c' });
+    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio' });
     const logout = vi.spyOn(apiService, 'logout').mockResolvedValue(undefined);
     render(<App />);
     await userEvent.type(await screen.findByLabelText('Email address'), 'staff@example.com');
@@ -238,6 +238,33 @@ describe('member actions', () => {
     expect(apiService.getMembers).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: 'Resume early' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Resume early' })).not.toBeInTheDocument());
+  });
+});
+
+describe('the studio address', () => {
+  it('shows "studio not found" when no studio is registered at the address', async () => {
+    vi.spyOn(apiService, 'tenantExists').mockResolvedValue(false);
+    const current = vi.spyOn(apiService, 'getCurrentUser');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Studio not found' })).toBeInTheDocument();
+    expect(current).not.toHaveBeenCalled();
+  });
+
+  it('does not use a session of another studio at this address', async () => {
+    vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'another-studio' });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('opens enrollment at /t/{slug}/join, and the address follows the wizard', async () => {
+    session(null);
+    window.history.replaceState(null, '', '/t/studio/join');
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Start your membership' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /back to studio/i }));
+    expect(window.location.pathname).toBe('/t/studio');
+    await userEvent.click((await screen.findAllByRole('button', { name: /join the studio/i }))[0]);
+    expect(window.location.pathname).toBe('/t/studio/join');
   });
 });
 

@@ -148,6 +148,7 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
 
 ### UI (`ui/src`)
 - `App.tsx` owns global state (session user, members, studio) and orchestration. It routes to `components/admin/AdminDashboard` or `components/member/MemberPortal` based on role.
+- **Studio address (6.3, #15):** `services/tenantAddress.ts` takes the studio from `/t/{slug}` (`/` moves to `/t/studio`, `/t/{slug}/join` opens enrollment). `apiService` sends public calls (branding, studio, facility reads, plans, waiver, enrollment, sign-in) to `/public/t/{slug}/…`; authenticated calls go to the unprefixed API and act for the session's studio. UI tests start at `/` (`test/setup.ts` resets the address).
 - All network access goes through `services/apiService.ts`. It sends cookies, attaches the CSRF token on mutations, and unwraps the envelope. The base URL is `VITE_API_URL`, else `http://localhost:5000/api` in dev or same-origin `/api` in prod. `services/storageService.ts` is the only place localStorage is touched. Member PII and writes must not fall back to localStorage. Don't put fetch or localStorage calls in components.
 - `branding/BrandingProvider.tsx` applies the admin-configured name, logo, color, theme, font, and currency to the whole UI. Branding comes from public `GET /api/branding` and is stored in `config.db`, which survives demo resets. Changing currency changes formatting only and never converts prices.
 

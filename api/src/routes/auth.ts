@@ -147,10 +147,13 @@ export async function login(req: Request, res: Response) {
     attempts.delete(clientKey);
     await repositories().sessions.deleteExpiredForUser(ctx, user.id, new Date().toISOString());
     const csrfToken = await startSession(ctx, user.id, res);
+    // The tenant exists: its user was just found in it.
+    const tenant = (await repositories().tenants.findById(ctx.tenantId))!;
     return res.json({
       success: true,
       data: {
         csrfToken,
+        tenantSlug: tenant.slug,
         user: {
           id: user.id,
           email: user.email,
@@ -168,8 +171,15 @@ export async function login(req: Request, res: Response) {
 
 router.post('/login', login);
 
-router.get('/me', requireAuth, (req: Request, res: Response) => {
-  res.json({ success: true, data: { user: req.authUser, csrfToken: req.authSession?.csrfToken } });
+router.get('/me', requireAuth, async (req: Request, res: Response) => {
+  try {
+    // The session's tenant, so the UI can tell whether the session belongs to the address it is showing.
+    const tenant = (await repositories().tenants.findById(req.tenantId!))!;
+    res.json({ success: true, data: { user: req.authUser, csrfToken: req.authSession?.csrfToken, tenantSlug: tenant.slug } });
+  } catch (error) {
+    console.error('Failed to load the session', error);
+    res.status(500).json({ success: false, error: 'Session could not be loaded' });
+  }
 });
 
 router.post('/logout', requireAuth, async (req: Request, res: Response) => {

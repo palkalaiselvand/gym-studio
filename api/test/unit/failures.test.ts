@@ -85,6 +85,7 @@ const cases: FailureCase[] = [
   { route: 'PATCH /api/auth/users/:staff', as: () => admin, body: () => ({ role: 'staff' }), repo: 'users', method: 'save' },
   { route: 'POST /api/auth/login', as: () => new ApiClient(server.baseUrl), body: () => ({ email: ADMIN.email, password: ADMIN.password }), repo: 'users', method: 'findActiveByEmail' },
   { route: 'GET /api/branding', as: () => new ApiClient(server.baseUrl), repo: 'settings', method: 'getBranding' },
+  { route: 'GET /api/auth/me', as: () => admin, repo: 'tenants', method: 'findById' },
   { route: 'PUT /api/branding', as: () => admin, body: () => ({ name: 'Suite', primaryColor: '#000000', countryCode: 'US' }), repo: 'settings', method: 'saveBranding' },
   { route: 'GET /api/classes', as: () => new ApiClient(server.baseUrl), repo: 'classes', method: 'list' },
   { route: 'GET /api/classes/bookings/me', as: () => member.client, repo: 'classBookings', method: 'listForMember' },

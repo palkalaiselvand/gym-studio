@@ -17,6 +17,7 @@ import type {
   SignedLicenseFile
 } from '../types';
 import { storageService } from './storageService';
+import { tenantSlug } from './tenantAddress';
 import { TIER_CONFIG } from '../data/mockData';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api');
@@ -36,6 +37,11 @@ const enrollmentWaiverFallback: EnrollmentWaiver = {
 };
 
 let csrfToken: string | null = null;
+
+/** A public endpoint of the studio the address names: /public/t/{slug}/... (the session decides the rest). */
+function publicPath(path: string): string {
+  return `/public/t/${encodeURIComponent(tenantSlug())}${path}`;
+}
 
 async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
@@ -67,7 +73,7 @@ export const apiService = {
 
   async getBranding(): Promise<Branding | null> {
     try {
-      const response = await apiFetch('/branding', { signal: AbortSignal.timeout(3000) });
+      const response = await apiFetch(publicPath('/branding'), { signal: AbortSignal.timeout(3000) });
       return await readResponse<Branding>(response);
     } catch {
       return null;
@@ -83,22 +89,34 @@ export const apiService = {
     return readResponse<Branding>(response);
   },
 
-  async getCurrentUser(): Promise<{ user: AuthenticatedUser; csrfToken: string } | null> {
+  /** False when no studio is registered at the address (the public API answers 404); true when offline. */
+  async tenantExists(): Promise<boolean> {
+    try {
+      const response = await apiFetch(publicPath('/branding'), { signal: AbortSignal.timeout(3000) });
+      return response.status !== 404;
+    } catch {
+      return true;
+    }
+  },
+
+  /** The signed-in user, and the slug of the studio the session belongs to. */
+  async getCurrentUser(): Promise<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string } | null> {
     const response = await apiFetch('/auth/me');
     if (response.status === 401) return null;
-    const data = await readResponse<{ user: AuthenticatedUser; csrfToken: string }>(response);
+    const data = await readResponse<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }>(response);
     csrfToken = data.csrfToken;
     this.isApiOnline = true;
     return data;
   },
 
-  async login(email: string, password: string): Promise<{ user: AuthenticatedUser; csrfToken: string }> {
-    const response = await apiFetch('/auth/login', {
+  /** Signs in to the studio the address names. */
+  async login(email: string, password: string): Promise<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }> {
+    const response = await apiFetch(publicPath('/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
     });
-    const data = await readResponse<{ user: AuthenticatedUser; csrfToken: string }>(response);
+    const data = await readResponse<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }>(response);
     csrfToken = data.csrfToken;
     this.isApiOnline = true;
     return data;
@@ -316,7 +334,7 @@ export const apiService = {
 
   async getStudioDetails(): Promise<StudioDetails> {
     try {
-      const res = await apiFetch('/studio', { signal: AbortSignal.timeout(3000) });
+      const res = await apiFetch(publicPath('/studio'), { signal: AbortSignal.timeout(3000) });
       if (res.ok) {
         const json = await res.json();
         this.isApiOnline = true;
@@ -335,9 +353,9 @@ export const apiService = {
 
   async getFacilitySummary(): Promise<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[]; summary?: Record<string, unknown> }> {
     try {
-      const assetsResponse = await apiFetch('/facility/assets', { signal: AbortSignal.timeout(3000) });
-      const ticketsResponse = await apiFetch('/facility/tickets', { signal: AbortSignal.timeout(3000) });
-      const summaryResponse = await apiFetch('/facility/summary', { signal: AbortSignal.timeout(3000) });
+      const assetsResponse = await apiFetch(publicPath('/facility/assets'), { signal: AbortSignal.timeout(3000) });
+      const ticketsResponse = await apiFetch(publicPath('/facility/tickets'), { signal: AbortSignal.timeout(3000) });
+      const summaryResponse = await apiFetch(publicPath('/facility/summary'), { signal: AbortSignal.timeout(3000) });
       const [assetsJson, ticketsJson, summaryJson] = await Promise.all([
         assetsResponse.json(),
         ticketsResponse.json(),
@@ -404,7 +422,7 @@ export const apiService = {
 
   async getEnrollmentPlans(): Promise<EnrollmentPlan[]> {
     try {
-      const res = await apiFetch('/enrollments/plans', { signal: AbortSignal.timeout(3000) });
+      const res = await apiFetch(publicPath('/enrollments/plans'), { signal: AbortSignal.timeout(3000) });
       if (!res.ok) throw new Error(`Plan catalog request failed (${res.status})`);
       const json = await res.json();
       if (!Array.isArray(json.data)) throw new Error('Plan catalog response is invalid');
@@ -418,7 +436,7 @@ export const apiService = {
 
   async getEnrollmentWaiver(): Promise<EnrollmentWaiver> {
     try {
-      const res = await apiFetch('/enrollments/waiver', { signal: AbortSignal.timeout(3000) });
+      const res = await apiFetch(publicPath('/enrollments/waiver'), { signal: AbortSignal.timeout(3000) });
       if (!res.ok) throw new Error(`Waiver request failed (${res.status})`);
       const json = await res.json();
       if (typeof json.data?.text !== 'string' || typeof json.data?.version !== 'string') {
@@ -432,7 +450,7 @@ export const apiService = {
   },
 
   async submitEnrollment(submission: EnrollmentSubmission): Promise<EnrollmentResult> {
-    const res = await apiFetch('/enrollments', {
+    const res = await apiFetch(publicPath('/enrollments'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(submission),

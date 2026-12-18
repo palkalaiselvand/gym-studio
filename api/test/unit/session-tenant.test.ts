@@ -52,6 +52,7 @@ async function signInToTenantB(): Promise<ApiClient> {
   const client = new ApiClient(server.baseUrl);
   const response = await client.post('/api/public/t/tenant-b/auth/login', TENANT_B_ADMIN);
   expect(response.status, response.text).toBe(200);
+  expect(response.body.data.tenantSlug).toBe('tenant-b');
   return client;
 }
 
@@ -59,7 +60,9 @@ describe('signing in to a tenant', () => {
   it('signs in at the tenant\'s public address, and acts for that tenant only', async () => {
     const client = await signInToTenantB();
     expect(client.sessionCookie).toMatch(new RegExp(`^${TENANT_B}\\.`));
-    expect((await client.get('/api/auth/me')).body.data.user).toMatchObject({ id: 'USR-B-ADMIN', email: ADMIN.email });
+    const me = (await client.get('/api/auth/me')).body.data;
+    expect(me.user).toMatchObject({ id: 'USR-B-ADMIN', email: ADMIN.email });
+    expect(me.tenantSlug).toBe('tenant-b');
     const members = await client.get('/api/members');
     expect(members.body.data.map((member: Member) => member.id)).toEqual(['MEM-B-1']);
     // The session is stored in tenant B, where the cookie says to look, and nowhere else.
@@ -72,6 +75,7 @@ describe('signing in to a tenant', () => {
     const client = new ApiClient(server.baseUrl);
     expect((await client.login(ADMIN.email, ADMIN.password)).status).toBe(200);
     expect(client.sessionCookie).toMatch(new RegExp(`^${DEFAULT_TENANT_ID}\\.`));
+    expect((await client.get('/api/auth/me')).body.data.tenantSlug).toBe('studio');
     const members = await client.get('/api/members');
     expect(members.body.data.map((member: Member) => member.id)).not.toContain('MEM-B-1');
     expect(members.body.data.length).toBeGreaterThan(1);

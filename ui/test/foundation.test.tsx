@@ -80,7 +80,7 @@ describe('BrandingProvider', () => {
   }
 
   it('loads branding from the API, applies it, and lets children change it', async () => {
-    mockFetch({ 'GET /branding': ok({ ...DEFAULT_BRANDING, name: 'Loaded Studio', primaryColor: '#123456' }) });
+    mockFetch({ 'GET /public/t/studio/branding': ok({ ...DEFAULT_BRANDING, name: 'Loaded Studio', primaryColor: '#123456' }) });
     render(<BrandingProvider><Probe /></BrandingProvider>);
     expect(await screen.findByText('Loaded Studio')).toBeInTheDocument();
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#123456');
@@ -91,7 +91,7 @@ describe('BrandingProvider', () => {
   });
 
   it('keeps the defaults when the API has no branding', async () => {
-    const fetch = mockFetch({ 'GET /branding': { networkError: true } });
+    const fetch = mockFetch({ 'GET /public/t/studio/branding': { networkError: true } });
     render(<BrandingProvider><Probe /></BrandingProvider>);
     await waitFor(() => expect(fetch).toHaveBeenCalled());
     expect(screen.getByTestId('name')).toHaveTextContent('Gym Studio');
@@ -121,8 +121,8 @@ describe('storageService (offline fallback store)', () => {
 
   it('recovers from unreadable stored data', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    localStorage.setItem('apex_gym_members_v1', '{not json');
-    localStorage.setItem('apex_gym_studio_v1', '{not json');
+    localStorage.setItem('apex_gym_members_v1:studio', '{not json');
+    localStorage.setItem('apex_gym_studio_v1:studio', '{not json');
     expect(storageService.getMembers()).toEqual(INITIAL_MEMBERS);
     expect(storageService.getStudioDetails()).toEqual(INITIAL_STUDIO_DETAILS);
     expect(error).toHaveBeenCalledTimes(2);
@@ -232,7 +232,7 @@ describe('Header', () => {
   });
 
   it('shows the studio logo when branding has one', async () => {
-    mockFetch({ 'GET /branding': ok({ ...DEFAULT_BRANDING, name: 'Logo Gym', logo: 'data:image/png;base64,AAAA' }) });
+    mockFetch({ 'GET /public/t/studio/branding': ok({ ...DEFAULT_BRANDING, name: 'Logo Gym', logo: 'data:image/png;base64,AAAA' }) });
     render(<BrandingProvider><Header user={null} enrollmentOpen={false} {...handlers()} /></BrandingProvider>);
     expect(await screen.findByAltText('Logo Gym logo')).toHaveAttribute('src', 'data:image/png;base64,AAAA');
     document.querySelector('link[rel~="icon"]')?.remove();
@@ -285,9 +285,9 @@ describe('entry point', () => {
   it('mounts the app inside the branding provider', async () => {
     mockFetch({
       'GET /health': { status: 200, body: { status: 'online' } },
-      'GET /branding': ok(DEFAULT_BRANDING),
+      'GET /public/t/studio/branding': ok(DEFAULT_BRANDING),
       'GET /auth/me': { status: 401, body: { success: false, error: 'Authentication required' } },
-      'GET /studio': ok(INITIAL_STUDIO_DETAILS)
+      'GET /public/t/studio/studio': ok(INITIAL_STUDIO_DETAILS)
     });
     document.body.innerHTML = '<div id="root"></div>';
     await act(async () => { await import('../src/main'); });

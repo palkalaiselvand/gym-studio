@@ -17,6 +17,25 @@ afterEach(() => {
   apiService.setCsrfToken(null);
 });
 
+describe('the studio address', () => {
+  it('sends public calls to the studio the address names', async () => {
+    window.history.replaceState(null, '', '/t/tenant-b');
+    const fetch = mockFetch({ 'GET /public/t/tenant-b/branding': ok(DEFAULT_BRANDING) });
+    expect(await apiService.getBranding()).toEqual(DEFAULT_BRANDING);
+    expect(String(fetch.mock.calls[0][0])).toMatch(/\/public\/t\/tenant-b\/branding$/);
+  });
+
+  it('tells whether a studio is registered at the address', async () => {
+    mockFetch({ 'GET /public/t/studio/branding': ok(DEFAULT_BRANDING) });
+    expect(await apiService.tenantExists()).toBe(true);
+    mockFetch({ 'GET /public/t/studio/branding': fail('Studio not found', 404) });
+    expect(await apiService.tenantExists()).toBe(false);
+    // Offline: the address may be right; the app shows its offline state instead.
+    mockFetch({ 'GET /public/t/studio/branding': { networkError: true } });
+    expect(await apiService.tenantExists()).toBe(true);
+  });
+});
+
 describe('base URL', () => {
   async function loadWith(env: Record<string, string | boolean>) {
     vi.resetModules();
@@ -54,9 +73,9 @@ describe('requests and the response envelope', () => {
 describe('session', () => {
   it('signs in, stores the CSRF token, and signs out', async () => {
     const fetch = mockFetch({
-      'POST /auth/login': ok({ user: makeUser('admin'), csrfToken: 'csrf-login' }),
+      'POST /public/t/studio/auth/login': ok({ user: makeUser('admin'), csrfToken: 'csrf-login', tenantSlug: 'studio' }),
       'POST /auth/logout': ok(undefined),
-      'GET /auth/me': ok({ user: makeUser('admin'), csrfToken: 'csrf-me' })
+      'GET /auth/me': ok({ user: makeUser('admin'), csrfToken: 'csrf-me', tenantSlug: 'studio' })
     });
     const session = await apiService.login('a@b.co', 'pw');
     expect(session.user.role).toBe('admin');
@@ -76,9 +95,9 @@ describe('session', () => {
 
 describe('branding', () => {
   it('loads branding, or returns null when it cannot', async () => {
-    mockFetch({ 'GET /branding': ok(DEFAULT_BRANDING) });
+    mockFetch({ 'GET /public/t/studio/branding': ok(DEFAULT_BRANDING) });
     expect(await apiService.getBranding()).toEqual(DEFAULT_BRANDING);
-    mockFetch({ 'GET /branding': { networkError: true } });
+    mockFetch({ 'GET /public/t/studio/branding': { networkError: true } });
     expect(await apiService.getBranding()).toBeNull();
   });
 
@@ -153,30 +172,30 @@ describe('members', () => {
 
 describe('studio and facility', () => {
   it('loads studio details from the API and caches them locally', async () => {
-    mockFetch({ 'GET /studio': ok({ ...INITIAL_STUDIO_DETAILS, name: 'Live Studio' }) });
+    mockFetch({ 'GET /public/t/studio/studio': ok({ ...INITIAL_STUDIO_DETAILS, name: 'Live Studio' }) });
     expect((await apiService.getStudioDetails()).name).toBe('Live Studio');
     expect(storageService.getStudioDetails().name).toBe('Live Studio');
   });
 
   it('falls back to the local copy when the API fails, errors, or returns no data', async () => {
-    mockFetch({ 'GET /studio': { networkError: true } });
+    mockFetch({ 'GET /public/t/studio/studio': { networkError: true } });
     expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
     expect(apiService.isApiOnline).toBe(false);
-    mockFetch({ 'GET /studio': fail('Studio information not found', 404) });
+    mockFetch({ 'GET /public/t/studio/studio': fail('Studio information not found', 404) });
     expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
-    mockFetch({ 'GET /studio': { status: 200, body: { success: true } } });
+    mockFetch({ 'GET /public/t/studio/studio': { status: 200, body: { success: true } } });
     expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
   });
 
   it('loads facility data, tolerating missing lists and summary', async () => {
-    mockFetch({ 'GET /facility/assets': ok([{ id: 'A' }]), 'GET /facility/tickets': ok([{ id: 'T' }]), 'GET /facility/summary': ok({ totalAssets: 1 }) });
+    mockFetch({ 'GET /public/t/studio/facility/assets': ok([{ id: 'A' }]), 'GET /public/t/studio/facility/tickets': ok([{ id: 'T' }]), 'GET /public/t/studio/facility/summary': ok({ totalAssets: 1 }) });
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A' }], tickets: [{ id: 'T' }], summary: { totalAssets: 1 } });
-    mockFetch({ 'GET /facility/assets': ok(null), 'GET /facility/tickets': ok('x'), 'GET /facility/summary': { status: 200, body: {} } });
+    mockFetch({ 'GET /public/t/studio/facility/assets': ok(null), 'GET /public/t/studio/facility/tickets': ok('x'), 'GET /public/t/studio/facility/summary': { status: 200, body: {} } });
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: {} });
   });
 
   it('falls back to the cached studio facility data when a request fails', async () => {
-    mockFetch({ 'GET /facility/assets': ok([]), 'GET /facility/tickets': fail('down', 500), 'GET /facility/summary': ok({}) });
+    mockFetch({ 'GET /public/t/studio/facility/assets': ok([]), 'GET /public/t/studio/facility/tickets': fail('down', 500), 'GET /public/t/studio/facility/summary': ok({}) });
     storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: [{ id: 'A1' }], maintenanceTickets: [{ id: 'T1' }] } as never);
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A1' }], tickets: [{ id: 'T1' }], summary: {} });
     storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: undefined, maintenanceTickets: undefined } as never);
@@ -204,16 +223,16 @@ describe('license and admin downloads', () => {
 
 describe('enrollment', () => {
   it('loads plans and waiver from the API', async () => {
-    mockFetch({ 'GET /enrollments/plans': ok([{ id: 'Gold' }]), 'GET /enrollments/waiver': ok({ version: 'v2', text: 'Waiver text', legalReviewRequired: true }) });
+    mockFetch({ 'GET /public/t/studio/enrollments/plans': ok([{ id: 'Gold' }]), 'GET /public/t/studio/enrollments/waiver': ok({ version: 'v2', text: 'Waiver text', legalReviewRequired: true }) });
     expect(await apiService.getEnrollmentPlans()).toEqual([{ id: 'Gold' }]);
     expect((await apiService.getEnrollmentWaiver()).version).toBe('v2');
   });
 
   it.each([
-    ['an error status', { 'GET /enrollments/plans': fail('x', 500), 'GET /enrollments/waiver': fail('x', 500) }],
-    ['an invalid payload', { 'GET /enrollments/plans': ok({}), 'GET /enrollments/waiver': ok({ text: 1 }) }],
-    ['a waiver without a version', { 'GET /enrollments/plans': ok({}), 'GET /enrollments/waiver': ok({ text: 'only text' }) }],
-    ['a missing waiver', { 'GET /enrollments/plans': ok({}), 'GET /enrollments/waiver': { status: 200, body: {} } }]
+    ['an error status', { 'GET /public/t/studio/enrollments/plans': fail('x', 500), 'GET /public/t/studio/enrollments/waiver': fail('x', 500) }],
+    ['an invalid payload', { 'GET /public/t/studio/enrollments/plans': ok({}), 'GET /public/t/studio/enrollments/waiver': ok({ text: 1 }) }],
+    ['a waiver without a version', { 'GET /public/t/studio/enrollments/plans': ok({}), 'GET /public/t/studio/enrollments/waiver': ok({ text: 'only text' }) }],
+    ['a missing waiver', { 'GET /public/t/studio/enrollments/plans': ok({}), 'GET /public/t/studio/enrollments/waiver': { status: 200, body: {} } }]
   ])('falls back to the local plan catalog and sample waiver on %s', async (_label, routes) => {
     mockFetch(routes);
     const plans = await apiService.getEnrollmentPlans();
@@ -222,7 +241,7 @@ describe('enrollment', () => {
   });
 
   it('submits an enrollment and adopts the new session token', async () => {
-    const fetch = mockFetch({ 'POST /enrollments': ok({ csrfToken: 'csrf-enrolled', member, user: makeUser('member') }, 201), 'POST /auth/logout': ok(undefined) });
+    const fetch = mockFetch({ 'POST /public/t/studio/enrollments': ok({ csrfToken: 'csrf-enrolled', member, user: makeUser('member') }, 201), 'POST /auth/logout': ok(undefined) });
     const result = await apiService.submitEnrollment({ name: 'x' } as never);
     expect(result.csrfToken).toBe('csrf-enrolled');
     await apiService.logout();
@@ -270,7 +289,7 @@ describe('classes, waitlist, orientations, staff, access, and reset', () => {
   });
 
   it('resets the demo data and reloads members and studio', async () => {
-    mockFetch({ 'POST /seed/reset': ok(undefined), 'GET /members': ok([member]), 'GET /studio': ok(INITIAL_STUDIO_DETAILS) });
+    mockFetch({ 'POST /seed/reset': ok(undefined), 'GET /members': ok([member]), 'GET /public/t/studio/studio': ok(INITIAL_STUDIO_DETAILS) });
     expect(await apiService.resetData()).toEqual({ members: [member], studio: INITIAL_STUDIO_DETAILS });
   });
 });

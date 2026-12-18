@@ -1,13 +1,15 @@
 import type { Member, StudioDetails } from '../types';
 import { INITIAL_MEMBERS, INITIAL_STUDIO_DETAILS } from '../data/mockData';
+import { tenantSlug } from './tenantAddress';
 
-const MEMBERS_STORAGE_KEY = 'apex_gym_members_v1';
-const STUDIO_STORAGE_KEY = 'apex_gym_studio_v1';
+// Each studio's cached data is kept under its own key, so one studio's details never show at another's address.
+const membersStorageKey = (): string => `apex_gym_members_v1:${tenantSlug()}`;
+const studioStorageKey = (): string => `apex_gym_studio_v1:${tenantSlug()}`;
 
 export const storageService = {
   getMembers(): Member[] {
     try {
-      const data = localStorage.getItem(MEMBERS_STORAGE_KEY);
+      const data = localStorage.getItem(membersStorageKey());
       if (data) {
         return JSON.parse(data);
       }
@@ -21,7 +23,7 @@ export const storageService = {
 
   saveMembers(members: Member[]): void {
     try {
-      localStorage.setItem(MEMBERS_STORAGE_KEY, JSON.stringify(members));
+      localStorage.setItem(membersStorageKey(), JSON.stringify(members));
     } catch (err) {
       console.error('Failed to save members to localStorage', err);
     }
@@ -87,7 +89,7 @@ export const storageService = {
 
   getStudioDetails(): StudioDetails {
     try {
-      const data = localStorage.getItem(STUDIO_STORAGE_KEY);
+      const data = localStorage.getItem(studioStorageKey());
       if (data) {
         return JSON.parse(data);
       }
@@ -100,15 +102,15 @@ export const storageService = {
 
   saveStudioDetails(details: StudioDetails): void {
     try {
-      localStorage.setItem(STUDIO_STORAGE_KEY, JSON.stringify(details));
+      localStorage.setItem(studioStorageKey(), JSON.stringify(details));
     } catch (err) {
       console.error('Failed to save studio details', err);
     }
   },
 
   resetToDefaults(): { members: Member[]; studio: StudioDetails } {
-    localStorage.removeItem(MEMBERS_STORAGE_KEY);
-    localStorage.removeItem(STUDIO_STORAGE_KEY);
+    localStorage.removeItem(membersStorageKey());
+    localStorage.removeItem(studioStorageKey());
     this.saveMembers(INITIAL_MEMBERS);
     this.saveStudioDetails(INITIAL_STUDIO_DETAILS);
     return {
