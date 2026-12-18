@@ -2,12 +2,14 @@
 // its migrations are the only code that knows SQL or imports the driver.
 //
 // - Multi-tenant: every tenant-owned row carries tenant_id, a foreign key to the tenants table, and every
-//   query filters by the context's tenant. Milestone 6.3 adds row-level security as a second layer.
+//   query filters by the context's tenant. Row-level security is a second layer: every transaction runs as
+//   a role that cannot bypass it, with app.tenant_id set to its tenant (see scopeTo and migration 3).
 // - Each record is stored whole as JSONB; key columns are generated from it (see migrations.ts).
 // - Atomic guarantees (spots, cancellation claims, pass consumption) are single guarded UPDATEs, which
 //   PostgreSQL re-checks after taking the row lock, so concurrent requests cannot both succeed.
 // - A unit of work is a transaction. Units of work for one tenant are serialized by a transaction-level
-//   advisory lock, so they never interleave, even across API processes.
+//   advisory lock, so they never interleave, even across API processes. A statement outside a unit of work
+//   runs in a short transaction of its own.
 // - The repositories find the current transaction through AsyncLocalStorage: a unit of work passes the
 //   same repository objects to its work, and any repository call made inside the work joins the
 //   transaction instead of waiting for it on another connection.
@@ -48,7 +50,7 @@ import type {
   OrientationRequest,
   StudioDetails
 } from '../../../types.js';
-import { MIGRATIONS } from './migrations.js';
+import { APP_ROLE, MIGRATIONS } from './migrations.js';
 
 export interface PostgresOptions {
   /** A postgres:// URL. */
@@ -59,7 +61,7 @@ export interface PostgresOptions {
   maxConnections?: number;
 }
 
-/** Runs a query: on the current transaction's connection, or on the pool (each query commits on its own). */
+/** Runs a query: inside the current unit of work, or in a transaction of its own. */
 interface Queryable {
   query<R extends pg.QueryResultRow = any>(sql: string, params?: unknown[]): Promise<pg.QueryResult<R>>;
 }
@@ -86,8 +88,8 @@ async function record<T>(db: Queryable, sql: string, params: unknown[]): Promise
   return first ?? null;
 }
 
-async function count(db: Queryable, table: string, tenantId: string): Promise<number> {
-  const result = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM ${table} WHERE tenant_id = $1`, [tenantId]);
+async function count(db: Queryable, table: string): Promise<number> {
+  const result = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM ${table} WHERE tenant_id = $1`, []);
   return result.rows[0].count;
 }
 
@@ -112,7 +114,11 @@ function statements(table: string) {
   };
 }
 
-type TenantOf = (ctx: TenantContext) => string;
+/**
+ * Runs statements for one tenant. `$1` is always the tenant id, put before the caller's parameters, so every
+ * statement filters by the tenant itself (the first isolation layer); row-level security is the second.
+ */
+type TenantScope = (ctx: TenantContext) => Queryable;
 
 function tenantRepository(db: Queryable): TenantRepository {
   return {
@@ -122,154 +128,154 @@ function tenantRepository(db: Queryable): TenantRepository {
   };
 }
 
-function memberRepository(db: Queryable, tenant: TenantOf): MemberRepository {
+function memberRepository(on: TenantScope): MemberRepository {
   const sql = statements('members');
   return {
-    list: (ctx) => records(db, sql.list, [tenant(ctx)]),
-    findById: (ctx, id) => record(db, sql.byId, [tenant(ctx), id]),
-    findByIds: (ctx, ids) => records(db, 'SELECT data FROM members WHERE tenant_id = $1 AND id = ANY($2::text[])', [tenant(ctx), [...ids]]),
-    count: (ctx) => count(db, 'members', tenant(ctx)),
-    async insert(ctx, member) { await db.query(sql.insert, [tenant(ctx), json(member)]); },
-    async insertMany(ctx, members) { await db.query(sql.insertMany, [tenant(ctx), json(members)]); },
-    async save(ctx, member) { await db.query(sql.replace, [tenant(ctx), member.id, json(member)]); },
-    delete: (ctx, id) => changed(db, sql.delete, [tenant(ctx), id]),
-    async deleteAll(ctx) { await db.query(sql.deleteAll, [tenant(ctx)]); }
+    list: (ctx) => records(on(ctx), sql.list, []),
+    findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
+    findByIds: (ctx, ids) => records(on(ctx), 'SELECT data FROM members WHERE tenant_id = $1 AND id = ANY($2::text[])', [[...ids]]),
+    count: (ctx) => count(on(ctx), 'members'),
+    async insert(ctx, member) { await on(ctx).query(sql.insert, [json(member)]); },
+    async insertMany(ctx, members) { await on(ctx).query(sql.insertMany, [json(members)]); },
+    async save(ctx, member) { await on(ctx).query(sql.replace, [member.id, json(member)]); },
+    delete: (ctx, id) => changed(on(ctx), sql.delete, [id]),
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
 
-function studioRepository(db: Queryable, tenant: TenantOf): StudioRepository {
+function studioRepository(on: TenantScope): StudioRepository {
   return {
-    get: (ctx) => record(db, 'SELECT data FROM studios WHERE tenant_id = $1 ORDER BY row_id LIMIT 1', [tenant(ctx)]),
-    list: (ctx) => records(db, 'SELECT data FROM studios WHERE tenant_id = $1 ORDER BY row_id', [tenant(ctx)]),
-    count: (ctx) => count(db, 'studios', tenant(ctx)),
+    get: (ctx) => record(on(ctx), 'SELECT data FROM studios WHERE tenant_id = $1 ORDER BY row_id LIMIT 1', []),
+    list: (ctx) => records(on(ctx), 'SELECT data FROM studios WHERE tenant_id = $1 ORDER BY row_id', []),
+    count: (ctx) => count(on(ctx), 'studios'),
     async insert(ctx, studio) {
-      return (await record<StudioDetails>(db, 'INSERT INTO studios (tenant_id, data) VALUES ($1, $2::jsonb) RETURNING data', [tenant(ctx), json(studio)]))!;
+      return (await record<StudioDetails>(on(ctx), 'INSERT INTO studios (tenant_id, data) VALUES ($1, $2::jsonb) RETURNING data', [json(studio)]))!;
     },
     async save(ctx, studio) {
-      await db.query(
+      await on(ctx).query(
         `UPDATE studios SET data = $2::jsonb
          WHERE row_id = (SELECT row_id FROM studios WHERE tenant_id = $1 ORDER BY row_id LIMIT 1)`,
-        [tenant(ctx), json(studio)]
+        [json(studio)]
       );
     },
-    async deleteAll(ctx) { await db.query('DELETE FROM studios WHERE tenant_id = $1', [tenant(ctx)]); }
+    async deleteAll(ctx) { await on(ctx).query('DELETE FROM studios WHERE tenant_id = $1', []); }
   };
 }
 
-function classRepository(db: Queryable, tenant: TenantOf): ClassRepository {
+function classRepository(on: TenantScope): ClassRepository {
   const sql = statements('classes');
   return {
     list(ctx, filter) {
       const category = filter?.category;
       return category
-        ? records(db, `${sql.list} AND data->>'category' = $2`, [tenant(ctx), category])
-        : records(db, sql.list, [tenant(ctx)]);
+        ? records(on(ctx), `${sql.list} AND data->>'category' = $2`, [category])
+        : records(on(ctx), sql.list, []);
     },
-    findById: (ctx, id) => record(db, sql.byId, [tenant(ctx), id]),
-    reserveSpot: (ctx, id) => changed(db,
+    findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
+    reserveSpot: (ctx, id) => changed(on(ctx),
       `UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb((data->>'spotsLeft')::numeric - 1))
        WHERE tenant_id = $1 AND id = $2 AND (data->>'spotsLeft')::numeric > 0`,
-      [tenant(ctx), id]),
-    releaseSpot: (ctx, id) => changed(db,
+      [id]),
+    releaseSpot: (ctx, id) => changed(on(ctx),
       `UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb((data->>'spotsLeft')::numeric + 1))
        WHERE tenant_id = $1 AND id = $2 AND (data->>'spotsLeft')::numeric < (data->>'capacity')::numeric`,
-      [tenant(ctx), id]),
-    count: (ctx) => count(db, 'classes', tenant(ctx)),
-    async insertMany(ctx, classes) { await db.query(sql.insertMany, [tenant(ctx), json(classes)]); },
-    async deleteAll(ctx) { await db.query(sql.deleteAll, [tenant(ctx)]); }
+      [id]),
+    count: (ctx) => count(on(ctx), 'classes'),
+    async insertMany(ctx, classes) { await on(ctx).query(sql.insertMany, [json(classes)]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
 
-function classBookingRepository(db: Queryable, tenant: TenantOf): ClassBookingRepository {
+function classBookingRepository(on: TenantScope): ClassBookingRepository {
   const sql = statements('class_bookings');
   return {
-    list: (ctx) => records(db, sql.list, [tenant(ctx)]),
-    listForMember: (ctx, memberId) => records(db, `${sql.list} AND member_id = $2`, [tenant(ctx), memberId]),
+    list: (ctx) => records(on(ctx), sql.list, []),
+    listForMember: (ctx, memberId) => records(on(ctx), `${sql.list} AND member_id = $2`, [memberId]),
     findForMember: (ctx, memberId, classId) =>
-      record<ClassBooking>(db, `${sql.list} AND booking_key = $2`, [tenant(ctx), reservationKey(memberId, classId)]),
-    count: (ctx) => count(db, 'class_bookings', tenant(ctx)),
-    async insert(ctx, booking) { await db.query(sql.insert, [tenant(ctx), json(booking)]); },
-    async delete(ctx, id) { await db.query(sql.delete, [tenant(ctx), id]); },
-    claimCancellation: (ctx, id) => changed(db,
+      record<ClassBooking>(on(ctx), `${sql.list} AND booking_key = $2`, [reservationKey(memberId, classId)]),
+    count: (ctx) => count(on(ctx), 'class_bookings'),
+    async insert(ctx, booking) { await on(ctx).query(sql.insert, [json(booking)]); },
+    async delete(ctx, id) { await on(ctx).query(sql.delete, [id]); },
+    claimCancellation: (ctx, id) => changed(on(ctx),
       `UPDATE class_bookings SET data = jsonb_set(data, '{cancellationStarted}', 'true')
        WHERE tenant_id = $1 AND id = $2 AND data @> '{"cancellationStarted": false}'`,
-      [tenant(ctx), id]),
-    async deleteAll(ctx) { await db.query(sql.deleteAll, [tenant(ctx)]); }
+      [id]),
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
 
-function classWaitlistRepository(db: Queryable, tenant: TenantOf): ClassWaitlistRepository {
+function classWaitlistRepository(on: TenantScope): ClassWaitlistRepository {
   const sql = statements('class_waitlist');
   const waiting = `${sql.list} AND data->>'status' = 'waiting'`;
   return {
-    list: (ctx) => records(db, sql.list, [tenant(ctx)]),
+    list: (ctx) => records(on(ctx), sql.list, []),
     listWaiting: (ctx, classId) =>
-      records(db, `${waiting} AND class_id = $2 ORDER BY (data->>'createdAt')::timestamptz`, [tenant(ctx), classId]),
-    listWaitingForMember: (ctx, memberId) => records(db, `${waiting} AND member_id = $2`, [tenant(ctx), memberId]),
+      records(on(ctx), `${waiting} AND class_id = $2 ORDER BY (data->>'createdAt')::timestamptz`, [classId]),
+    listWaitingForMember: (ctx, memberId) => records(on(ctx), `${waiting} AND member_id = $2`, [memberId]),
     findForMember: (ctx, memberId, classId) =>
-      record<ClassWaitlistEntry>(db, `${sql.list} AND waitlist_key = $2`, [tenant(ctx), reservationKey(memberId, classId)]),
-    count: (ctx) => count(db, 'class_waitlist', tenant(ctx)),
-    async insert(ctx, entry) { await db.query(sql.insert, [tenant(ctx), json(entry)]); },
+      record<ClassWaitlistEntry>(on(ctx), `${sql.list} AND waitlist_key = $2`, [reservationKey(memberId, classId)]),
+    count: (ctx) => count(on(ctx), 'class_waitlist'),
+    async insert(ctx, entry) { await on(ctx).query(sql.insert, [json(entry)]); },
     async markCancelled(ctx, id, cancelledAt) {
-      await db.query(sql.merge, [tenant(ctx), id, json({ status: 'cancelled', cancelledAt })]);
+      await on(ctx).query(sql.merge, [id, json({ status: 'cancelled', cancelledAt })]);
     },
     async markPromoted(ctx, id, promotedAt) {
-      await db.query(sql.merge, [tenant(ctx), id, json({ status: 'promoted', position: 0, promotedAt })]);
+      await on(ctx).query(sql.merge, [id, json({ status: 'promoted', position: 0, promotedAt })]);
     },
-    async setPosition(ctx, id, position) { await db.query(sql.merge, [tenant(ctx), id, json({ position })]); },
-    async deleteAll(ctx) { await db.query(sql.deleteAll, [tenant(ctx)]); }
+    async setPosition(ctx, id, position) { await on(ctx).query(sql.merge, [id, json({ position })]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
 
-function enrollmentRepository(db: Queryable, tenant: TenantOf): EnrollmentRepository {
+function enrollmentRepository(on: TenantScope): EnrollmentRepository {
   const sql = statements('enrollments');
   return {
-    list: (ctx) => records(db, sql.list, [tenant(ctx)]),
-    findByMember: (ctx, memberId) => record<EnrollmentRecord>(db, `${sql.list} AND member_id = $2`, [tenant(ctx), memberId]),
-    count: (ctx) => count(db, 'enrollments', tenant(ctx)),
-    async insert(ctx, enrollment) { await db.query(sql.insert, [tenant(ctx), json(enrollment)]); },
-    async save(ctx, enrollment) { await db.query(sql.replace, [tenant(ctx), enrollment.id, json(enrollment)]); },
-    async delete(ctx, id) { await db.query(sql.delete, [tenant(ctx), id]); },
-    async deleteAll(ctx) { await db.query(sql.deleteAll, [tenant(ctx)]); }
+    list: (ctx) => records(on(ctx), sql.list, []),
+    findByMember: (ctx, memberId) => record<EnrollmentRecord>(on(ctx), `${sql.list} AND member_id = $2`, [memberId]),
+    count: (ctx) => count(on(ctx), 'enrollments'),
+    async insert(ctx, enrollment) { await on(ctx).query(sql.insert, [json(enrollment)]); },
+    async save(ctx, enrollment) { await on(ctx).query(sql.replace, [enrollment.id, json(enrollment)]); },
+    async delete(ctx, id) { await on(ctx).query(sql.delete, [id]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
 
-function userRepository(db: Queryable, tenant: TenantOf): UserRepository {
+function userRepository(on: TenantScope): UserRepository {
   const sql = statements('tenant_users');
   const active = `AND data @> '{"active": true}'`;
   return {
-    list: (ctx) => records(db, sql.list, [tenant(ctx)]),
-    listByRoles: (ctx, roles) => records(db, `${sql.list} AND data->>'role' = ANY($2::text[])`, [tenant(ctx), [...roles]]),
-    findById: (ctx, id) => record(db, sql.byId, [tenant(ctx), id]),
-    findActiveById: (ctx, id) => record(db, `${sql.byId} ${active}`, [tenant(ctx), id]),
-    findByEmail: (ctx, email) => record<UserAccount>(db, `${sql.list} AND email = $2`, [tenant(ctx), email]),
-    findActiveByEmail: (ctx, email) => record<UserAccount>(db, `${sql.list} AND email = $2 ${active}`, [tenant(ctx), email]),
-    findByMemberId: (ctx, memberId) => record<UserAccount>(db, `${sql.list} AND member_id = $2 LIMIT 1`, [tenant(ctx), memberId]),
-    count: (ctx) => count(db, 'tenant_users', tenant(ctx)),
-    async insert(ctx, user) { await db.query(sql.insert, [tenant(ctx), json(user)]); },
-    async save(ctx, user) { await db.query(sql.replace, [tenant(ctx), user.id, json(user)]); },
-    async delete(ctx, id) { await db.query(sql.delete, [tenant(ctx), id]); }
+    list: (ctx) => records(on(ctx), sql.list, []),
+    listByRoles: (ctx, roles) => records(on(ctx), `${sql.list} AND data->>'role' = ANY($2::text[])`, [[...roles]]),
+    findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
+    findActiveById: (ctx, id) => record(on(ctx), `${sql.byId} ${active}`, [id]),
+    findByEmail: (ctx, email) => record<UserAccount>(on(ctx), `${sql.list} AND email = $2`, [email]),
+    findActiveByEmail: (ctx, email) => record<UserAccount>(on(ctx), `${sql.list} AND email = $2 ${active}`, [email]),
+    findByMemberId: (ctx, memberId) => record<UserAccount>(on(ctx), `${sql.list} AND member_id = $2 LIMIT 1`, [memberId]),
+    count: (ctx) => count(on(ctx), 'tenant_users'),
+    async insert(ctx, user) { await on(ctx).query(sql.insert, [json(user)]); },
+    async save(ctx, user) { await on(ctx).query(sql.replace, [user.id, json(user)]); },
+    async delete(ctx, id) { await on(ctx).query(sql.delete, [id]); }
   };
 }
 
-function sessionRepository(db: Queryable, tenant: TenantOf): SessionRepository {
+function sessionRepository(on: TenantScope): SessionRepository {
   return {
     async insert(ctx, session) {
-      await db.query('INSERT INTO tenant_sessions (tenant_id, data) VALUES ($1, $2::jsonb)', [tenant(ctx), json(session)]);
+      await on(ctx).query('INSERT INTO tenant_sessions (tenant_id, data) VALUES ($1, $2::jsonb)', [json(session)]);
     },
     findByTokenHash: (ctx, tokenHash) =>
-      record<SessionRecord>(db, 'SELECT data FROM tenant_sessions WHERE tenant_id = $1 AND token_hash = $2', [tenant(ctx), tokenHash]),
+      record<SessionRecord>(on(ctx), 'SELECT data FROM tenant_sessions WHERE tenant_id = $1 AND token_hash = $2', [tokenHash]),
     async deleteByTokenHash(ctx, tokenHash) {
-      await db.query('DELETE FROM tenant_sessions WHERE tenant_id = $1 AND token_hash = $2', [tenant(ctx), tokenHash]);
+      await on(ctx).query('DELETE FROM tenant_sessions WHERE tenant_id = $1 AND token_hash = $2', [tokenHash]);
     },
     async deleteForUser(ctx, userId) {
-      await db.query('DELETE FROM tenant_sessions WHERE tenant_id = $1 AND user_id = $2', [tenant(ctx), userId]);
+      await on(ctx).query('DELETE FROM tenant_sessions WHERE tenant_id = $1 AND user_id = $2', [userId]);
     },
     async deleteExpiredForUser(ctx, userId, now) {
-      await db.query(
+      await on(ctx).query(
         `DELETE FROM tenant_sessions
          WHERE tenant_id = $1 AND user_id = $2 AND (data->>'expiresAt')::timestamptz < $3::timestamptz`,
-        [tenant(ctx), userId, now]
+        [userId, now]
       );
     }
   };
@@ -285,23 +291,23 @@ async function value(db: Queryable, sql: string, params: unknown[]): Promise<any
   return result.rows[0]?.value ?? null;
 }
 
-function settingsRepository(db: Queryable, tenant: TenantOf): TenantSettingsRepository {
+function settingsRepository(on: TenantScope): TenantSettingsRepository {
   const get = 'SELECT value FROM tenant_settings WHERE tenant_id = $1 AND key = $2';
   return {
-    getBranding: (ctx) => value(db, get, [tenant(ctx), BRANDING_KEY]),
+    getBranding: (ctx) => value(on(ctx), get, [BRANDING_KEY]),
     async saveBranding(ctx, branding) {
-      await db.query(
+      await on(ctx).query(
         `INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1, $2, $3::jsonb)
          ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value`,
-        [tenant(ctx), BRANDING_KEY, json(branding)]
+        [BRANDING_KEY, json(branding)]
       );
     },
-    getAccessPassKey: (ctx) => value(db, get, [tenant(ctx), ACCESS_PASS_KEY]),
+    getAccessPassKey: (ctx) => value(on(ctx), get, [ACCESS_PASS_KEY]),
     async insertAccessPassKey(ctx, key) {
-      await db.query('INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1, $2, $3::jsonb)', [tenant(ctx), ACCESS_PASS_KEY, json(key)]);
+      await on(ctx).query('INSERT INTO tenant_settings (tenant_id, key, value) VALUES ($1, $2, $3::jsonb)', [ACCESS_PASS_KEY, json(key)]);
     },
     async deleteAccessPassKey(ctx) {
-      await db.query('DELETE FROM tenant_settings WHERE tenant_id = $1 AND key = $2', [tenant(ctx), ACCESS_PASS_KEY]);
+      await on(ctx).query('DELETE FROM tenant_settings WHERE tenant_id = $1 AND key = $2', [ACCESS_PASS_KEY]);
     }
   };
 }
@@ -318,106 +324,126 @@ function licenseRepository(db: Queryable): LicenseRepository {
   };
 }
 
-function accessPassRepository(db: Queryable, tenant: TenantOf): AccessPassRepository {
+function accessPassRepository(on: TenantScope): AccessPassRepository {
   const unconsumed = `tenant_id = $1 AND member_id = $2 AND data->>'tokenHash' = $3 AND data @> '{"consumed": false}'`;
   return {
-    count: (ctx) => count(db, 'access_passes', tenant(ctx)),
+    count: (ctx) => count(on(ctx), 'access_passes'),
     async issue(ctx, { memberId, tokenHash, expiresAt }) {
       const pass: AccessPassRecord = { memberId, tokenHash, expiresAt, consumed: false };
-      await db.query(
+      await on(ctx).query(
         `INSERT INTO access_passes (tenant_id, data) VALUES ($1, $2::jsonb)
          ON CONFLICT (tenant_id, member_id) DO UPDATE SET data = EXCLUDED.data`,
-        [tenant(ctx), json(pass)]
+        [json(pass)]
       );
     },
     findUnconsumed: (ctx, memberId, tokenHash) =>
-      record<AccessPassRecord>(db, `SELECT data FROM access_passes WHERE ${unconsumed}`, [tenant(ctx), memberId, tokenHash]),
+      record<AccessPassRecord>(on(ctx), `SELECT data FROM access_passes WHERE ${unconsumed}`, [memberId, tokenHash]),
     consume: (ctx, memberId, tokenHash) =>
-      changed(db, `UPDATE access_passes SET data = jsonb_set(data, '{consumed}', 'true') WHERE ${unconsumed}`, [tenant(ctx), memberId, tokenHash]),
-    async deleteAll(ctx) { await db.query('DELETE FROM access_passes WHERE tenant_id = $1', [tenant(ctx)]); }
+      changed(on(ctx), `UPDATE access_passes SET data = jsonb_set(data, '{consumed}', 'true') WHERE ${unconsumed}`, [memberId, tokenHash]),
+    async deleteAll(ctx) { await on(ctx).query('DELETE FROM access_passes WHERE tenant_id = $1', []); }
   };
 }
 
-function facilityAssetRepository(db: Queryable, tenant: TenantOf): FacilityAssetRepository {
+function facilityAssetRepository(on: TenantScope): FacilityAssetRepository {
   const sql = statements('facility_assets');
   return {
-    list: (ctx) => records<FacilityAsset>(db, sql.list, [tenant(ctx)]),
-    findById: (ctx, id) => record<FacilityAsset>(db, sql.byId, [tenant(ctx), id]),
-    count: (ctx) => count(db, 'facility_assets', tenant(ctx)),
-    async insertMany(ctx, assets) { await db.query(sql.insertMany, [tenant(ctx), json(assets)]); },
-    async setStatus(ctx, id, status, updatedAt) { await db.query(sql.merge, [tenant(ctx), id, json({ status, updatedAt })]); },
-    async deleteAll(ctx) { await db.query(sql.deleteAll, [tenant(ctx)]); }
+    list: (ctx) => records<FacilityAsset>(on(ctx), sql.list, []),
+    findById: (ctx, id) => record<FacilityAsset>(on(ctx), sql.byId, [id]),
+    count: (ctx) => count(on(ctx), 'facility_assets'),
+    async insertMany(ctx, assets) { await on(ctx).query(sql.insertMany, [json(assets)]); },
+    async setStatus(ctx, id, status, updatedAt) { await on(ctx).query(sql.merge, [id, json({ status, updatedAt })]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
 
-function maintenanceTicketRepository(db: Queryable, tenant: TenantOf): MaintenanceTicketRepository {
+function maintenanceTicketRepository(on: TenantScope): MaintenanceTicketRepository {
   const sql = statements('maintenance_tickets');
   return {
-    list: (ctx) => records<MaintenanceTicket>(db, sql.list, [tenant(ctx)]),
-    findById: (ctx, id) => record<MaintenanceTicket>(db, sql.byId, [tenant(ctx), id]),
-    count: (ctx) => count(db, 'maintenance_tickets', tenant(ctx)),
-    async insert(ctx, ticket) { await db.query(sql.insert, [tenant(ctx), json(ticket)]); },
-    async insertMany(ctx, tickets) { await db.query(sql.insertMany, [tenant(ctx), json(tickets)]); },
-    async update(ctx, id, changes) { await db.query(sql.merge, [tenant(ctx), id, json(changes)]); },
-    async deleteAll(ctx) { await db.query(sql.deleteAll, [tenant(ctx)]); }
+    list: (ctx) => records<MaintenanceTicket>(on(ctx), sql.list, []),
+    findById: (ctx, id) => record<MaintenanceTicket>(on(ctx), sql.byId, [id]),
+    count: (ctx) => count(on(ctx), 'maintenance_tickets'),
+    async insert(ctx, ticket) { await on(ctx).query(sql.insert, [json(ticket)]); },
+    async insertMany(ctx, tickets) { await on(ctx).query(sql.insertMany, [json(tickets)]); },
+    async update(ctx, id, changes) { await on(ctx).query(sql.merge, [id, json(changes)]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
 
-function orientationRequestRepository(db: Queryable, tenant: TenantOf): OrientationRequestRepository {
+function orientationRequestRepository(on: TenantScope): OrientationRequestRepository {
   const sql = statements('orientation_requests');
   const pending = `AND data->>'status' = 'pending'`;
   return {
-    list: (ctx) => records<OrientationRequest>(db, sql.list, [tenant(ctx)]),
-    listForMember: (ctx, memberId) => records<OrientationRequest>(db, `${sql.list} AND member_id = $2`, [tenant(ctx), memberId]),
+    list: (ctx) => records<OrientationRequest>(on(ctx), sql.list, []),
+    listForMember: (ctx, memberId) => records<OrientationRequest>(on(ctx), `${sql.list} AND member_id = $2`, [memberId]),
     findPendingForMember: (ctx, memberId) =>
-      record<OrientationRequest>(db, `${sql.list} AND member_id = $2 ${pending} LIMIT 1`, [tenant(ctx), memberId]),
+      record<OrientationRequest>(on(ctx), `${sql.list} AND member_id = $2 ${pending} LIMIT 1`, [memberId]),
     findPending: (ctx, id, memberId) =>
-      record<OrientationRequest>(db, `${sql.byId} ${pending} AND ($3::text IS NULL OR member_id = $3)`, [tenant(ctx), id, memberId ?? null]),
-    async insert(ctx, request) { await db.query(sql.insert, [tenant(ctx), json(request)]); },
-    async save(ctx, request) { await db.query(sql.replace, [tenant(ctx), request.id, json(request)]); },
+      record<OrientationRequest>(on(ctx), `${sql.byId} ${pending} AND ($3::text IS NULL OR member_id = $3)`, [id, memberId ?? null]),
+    async insert(ctx, request) { await on(ctx).query(sql.insert, [json(request)]); },
+    async save(ctx, request) { await on(ctx).query(sql.replace, [request.id, json(request)]); },
     async deleteForMember(ctx, memberId) {
-      await db.query('DELETE FROM orientation_requests WHERE tenant_id = $1 AND member_id = $2', [tenant(ctx), memberId]);
+      await on(ctx).query('DELETE FROM orientation_requests WHERE tenant_id = $1 AND member_id = $2', [memberId]);
     },
-    async deleteAll(ctx) { await db.query(sql.deleteAll, [tenant(ctx)]); }
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The statements that open every runtime transaction: switch to the role row-level security binds, and name
+ * the tenant whose rows the transaction may see. SET LOCAL lasts until the transaction ends, so neither
+ * lingers on the pooled connection. Without a tenant (platform repositories), no tenant row is visible.
+ */
+function scopeTo(tenantId: string | null): string {
+  if (tenantId === null) return `BEGIN; SET LOCAL ROLE ${APP_ROLE}`;
+  // SET takes no parameters, so the id goes into the SQL text: only a UUID is accepted.
+  if (!UUID.test(tenantId)) throw new Error(`Tenant id must be a uuid: ${tenantId}`);
+  return `BEGIN; SET LOCAL ROLE ${APP_ROLE}; SET LOCAL app.tenant_id = '${tenantId}'`;
 }
 
 /** The repositories. Inside a unit of work they use its transaction and serve only its tenant. */
 function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Transaction>): Repositories {
-  const db: Queryable = {
-    query: (sql, params) => (transactions.getStore()?.client ?? pool).query(sql, params)
-  };
-  const tenant: TenantOf = (ctx) => {
+  async function run(tenantId: string | null, sql: string, params: unknown[]): Promise<pg.QueryResult> {
     const transaction = transactions.getStore();
-    if (transaction && ctx.tenantId !== transaction.tenantId) {
-      throw new Error(`This unit of work belongs to tenant ${transaction.tenantId}; tenant ${ctx.tenantId} cannot use it`);
+    if (transaction) {
+      if (tenantId !== null && tenantId !== transaction.tenantId) {
+        throw new Error(`This unit of work belongs to tenant ${transaction.tenantId}; tenant ${tenantId} cannot use it`);
+      }
+      return transaction.client.query(sql, params);
     }
-    return ctx.tenantId;
-  };
+    // Outside a unit of work each statement runs in a short transaction of its own, scoped to its tenant.
+    return inTransaction(pool, scopeTo(tenantId), (client) => client.query(sql, params));
+  }
+  const platform: Queryable = { query: (sql, params = []) => run(null, sql, params) };
+  const on: TenantScope = (ctx) => ({ query: (sql, params = []) => run(ctx.tenantId, sql, [ctx.tenantId, ...params]) });
   return {
-    tenants: tenantRepository(db),
-    members: memberRepository(db, tenant),
-    studio: studioRepository(db, tenant),
-    classes: classRepository(db, tenant),
-    classBookings: classBookingRepository(db, tenant),
-    classWaitlist: classWaitlistRepository(db, tenant),
-    enrollments: enrollmentRepository(db, tenant),
-    users: userRepository(db, tenant),
-    sessions: sessionRepository(db, tenant),
-    settings: settingsRepository(db, tenant),
-    license: licenseRepository(db),
-    accessPasses: accessPassRepository(db, tenant),
-    facilityAssets: facilityAssetRepository(db, tenant),
-    maintenanceTickets: maintenanceTicketRepository(db, tenant),
-    orientationRequests: orientationRequestRepository(db, tenant)
+    tenants: tenantRepository(platform),
+    members: memberRepository(on),
+    studio: studioRepository(on),
+    classes: classRepository(on),
+    classBookings: classBookingRepository(on),
+    classWaitlist: classWaitlistRepository(on),
+    enrollments: enrollmentRepository(on),
+    users: userRepository(on),
+    sessions: sessionRepository(on),
+    settings: settingsRepository(on),
+    license: licenseRepository(platform),
+    accessPasses: accessPassRepository(on),
+    facilityAssets: facilityAssetRepository(on),
+    maintenanceTickets: maintenanceTicketRepository(on),
+    orientationRequests: orientationRequestRepository(on)
   };
 }
 
-/** Runs `work` in a transaction on one pooled connection: committed when it succeeds, rolled back when it fails. */
-async function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+/**
+ * Runs `work` in a transaction on one pooled connection: committed when it succeeds, rolled back when it
+ * fails. `begin` opens it (BEGIN, plus the runtime's role and tenant; see scopeTo).
+ */
+async function inTransaction<T>(pool: pg.Pool, begin: string, work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
-    await client.query('BEGIN');
+    await client.query(begin);
     const result = await work(client);
     await client.query('COMMIT');
     return result;
@@ -434,7 +460,7 @@ function transactionalUnitOfWork(pool: pg.Pool, transactions: AsyncLocalStorage<
     async run(ctx, work) {
       // It would wait for its own lock forever.
       if (transactions.getStore()) throw new Error('A unit of work cannot start inside another one');
-      return inTransaction(pool, async (client) => {
+      return inTransaction(pool, scopeTo(ctx.tenantId), async (client) => {
         // Held until the transaction ends: the tenant's next unit of work waits here. The schema is part
         // of the key, so deployments (or tests) sharing a database with different schemas do not wait.
         await client.query("SELECT pg_advisory_xact_lock($1, hashtext(current_schema() || ':' || $2))", [UNIT_OF_WORK_LOCK, ctx.tenantId]);
@@ -444,9 +470,9 @@ function transactionalUnitOfWork(pool: pg.Pool, transactions: AsyncLocalStorage<
   };
 }
 
-/** Applies the pending migrations in one transaction, one process at a time. */
+/** Applies the pending migrations in one transaction, one process at a time, as the connecting user. */
 async function migrate(pool: pg.Pool, schema: string): Promise<void> {
-  await inTransaction(pool, async (client) => {
+  await inTransaction(pool, 'BEGIN', async (client) => {
     await client.query('SELECT pg_advisory_xact_lock($1, hashtext($2))', [MIGRATION_LOCK, schema]);
     await client.query(`CREATE SCHEMA IF NOT EXISTS ${schema}`);
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migrations (
