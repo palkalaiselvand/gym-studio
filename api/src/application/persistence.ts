@@ -13,6 +13,7 @@
 // - Records are values: changing a record a repository returned, or one a caller passed in, never changes
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
 // - `insertMany` is all or nothing: when one record is rejected, none is stored.
+// - A record that names a location (`locationId`) must name one of its own tenant's locations.
 // - A guarantee a caller relies on is stated on the method, and every adapter must provide it. The shared
 //   repository contract suite (api/test/contract/) tests these guarantees on every adapter.
 import type { Branding } from '../branding.js';
@@ -30,6 +31,19 @@ import type { TenantContext, TenantStatus, UserRole } from './tenancy.js';
 
 // ---------------------------------------------------------------------------------------------------
 // Records that only the API stores (the shared API/UI types are in types.ts)
+
+/** The studio record's fields that belong to a location rather than to the tenant. */
+export const LOCATION_FIELDS = ['address', 'cityStateZip', 'phone', 'email', 'hours'] as const;
+export type LocationField = (typeof LOCATION_FIELDS)[number];
+
+/**
+ * A physical site of the tenant (Pillar 8 §2). The tenant's first location holds the studio record's address,
+ * contact details, and hours; classes, facility assets, and maintenance tickets belong to one location.
+ */
+export type LocationRecord = { id: string; name: string; createdAt: string } & Pick<StudioDetails, LocationField>;
+
+/** The tenant-level part of the studio record: everything but the first location's fields. */
+export type StudioProfile = Omit<StudioDetails, LocationField>;
 
 export interface UserAccount {
   id: string;
@@ -120,14 +134,19 @@ export interface MemberRepository {
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
-/** The tenant's studio profile: one record per tenant. */
-export interface StudioRepository {
-  get(ctx: TenantContext): Promise<StudioDetails | null>;
-  list(ctx: TenantContext): Promise<StudioDetails[]>;
+/**
+ * The tenant's locations. Classes, facility assets, and maintenance tickets name one of them (`locationId`),
+ * and a location cannot be removed while any of them does.
+ */
+export interface LocationRepository {
+  /** In the order they were created (`createdAt`, then id): the first is the tenant's main location. */
+  list(ctx: TenantContext): Promise<LocationRecord[]>;
   count(ctx: TenantContext): Promise<number>;
-  insert(ctx: TenantContext, studio: StudioDetails): Promise<StudioDetails>;
-  /** Replaces the tenant's studio record; does nothing when there is none. */
-  save(ctx: TenantContext, studio: StudioDetails): Promise<void>;
+  /** Rejects a location whose id is taken. */
+  insert(ctx: TenantContext, location: LocationRecord): Promise<void>;
+  /** Replaces the stored location that has the same id; does nothing when there is none. */
+  save(ctx: TenantContext, location: LocationRecord): Promise<void>;
+  /** Rejects, and removes nothing, while a class, facility asset, or maintenance ticket names a location. */
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
@@ -139,7 +158,7 @@ export interface ClassRepository {
   /** Atomically gives one spot back. False, and nothing changes, when the class is already at capacity or missing. */
   releaseSpot(ctx: TenantContext, id: string): Promise<boolean>;
   count(ctx: TenantContext): Promise<number>;
-  /** Rejects a class whose id is taken. */
+  /** Rejects a class whose id is taken, or whose `locationId` is not one of the tenant's locations. */
   insertMany(ctx: TenantContext, classes: readonly StudioClass[]): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
@@ -225,6 +244,10 @@ export interface TenantSettingsRepository {
   /** Stores the key. Rejects when a key already exists, so concurrent creators agree on one key. */
   insertAccessPassKey(ctx: TenantContext, key: string): Promise<void>;
   deleteAccessPassKey(ctx: TenantContext): Promise<void>;
+  /** The tenant-level part of the studio record, or null when the tenant has none. */
+  getStudioProfile(ctx: TenantContext): Promise<StudioProfile | null>;
+  /** Stores the profile, replacing any earlier one. */
+  saveStudioProfile(ctx: TenantContext, profile: StudioProfile): Promise<void>;
 }
 
 /** Deployment-wide license state of the retired self-hosted model (removed in milestone 6.6). */
@@ -249,7 +272,7 @@ export interface FacilityAssetRepository {
   list(ctx: TenantContext): Promise<FacilityAsset[]>;
   findById(ctx: TenantContext, id: string): Promise<FacilityAsset | null>;
   count(ctx: TenantContext): Promise<number>;
-  /** Rejects an asset whose id or tag code is taken. */
+  /** Rejects an asset whose id or tag code is taken, or whose `locationId` is not one of the tenant's locations. */
   insertMany(ctx: TenantContext, assets: readonly FacilityAsset[]): Promise<void>;
   setStatus(ctx: TenantContext, id: string, status: FacilityAssetStatus, updatedAt: string): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
@@ -259,7 +282,7 @@ export interface MaintenanceTicketRepository {
   list(ctx: TenantContext): Promise<MaintenanceTicket[]>;
   findById(ctx: TenantContext, id: string): Promise<MaintenanceTicket | null>;
   count(ctx: TenantContext): Promise<number>;
-  /** Rejects a ticket whose id is taken. */
+  /** Rejects a ticket whose id is taken, or whose `locationId` is not one of the tenant's locations. */
   insert(ctx: TenantContext, ticket: MaintenanceTicket): Promise<void>;
   insertMany(ctx: TenantContext, tickets: readonly MaintenanceTicket[]): Promise<void>;
   /** Sets the given fields and leaves the others unchanged; does nothing when there is no such ticket. */
@@ -284,7 +307,7 @@ export interface OrientationRequestRepository {
 export interface Repositories {
   tenants: TenantRepository;
   members: MemberRepository;
-  studio: StudioRepository;
+  locations: LocationRepository;
   classes: ClassRepository;
   classBookings: ClassBookingRepository;
   classWaitlist: ClassWaitlistRepository;

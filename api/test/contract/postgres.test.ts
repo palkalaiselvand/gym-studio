@@ -10,6 +10,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
 import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
+import { getStudio } from '../../src/application/studio.js';
 import { dropSchemas } from '../helpers/database.js';
 import { repositoryContract } from './repository-contract.js';
 
@@ -194,6 +195,23 @@ if (!url) {
       return { schema, persistence };
     }
 
+    /**
+     * A login that owns the tables it creates but is not a superuser, set up as a DBA would: it may create
+     * schemas and is granted the runtime role. A superuser start comes first, so the shared role exists (as it
+     * would after the first deployment).
+     */
+    async function createOwner() {
+      const setup = createPostgresPersistence({ connectionString: url!, schema: newSchema() });
+      await setup.init();
+      await setup.close();
+      const owner = `test_owner_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+      const ownerUrl = new URL(url!);
+      ownerUrl.username = owner;
+      ownerUrl.password = 'owner-password';
+      await admin(`CREATE ROLE ${owner} LOGIN PASSWORD 'owner-password'; GRANT CREATE ON DATABASE ${ownerUrl.pathname.slice(1)} TO ${owner}; GRANT ${APP_ROLE} TO ${owner}`);
+      return { owner, ownerUrl, dropOwner: () => admin(`DROP OWNED BY ${owner}; DROP ROLE ${owner}`) };
+    }
+
     /** Runs one statement as the runtime role, with app.tenant_id set to `tenantId` (or unset), and rolls it back. */
     async function asRuntimeRole(schema: string, tenantId: string | null, sql: string) {
       const client = new pg.Client({ connectionString: url, options: `-c search_path=${schema}` });
@@ -223,8 +241,8 @@ if (!url) {
       );
       const tenantOwned = tables.filter((table) => table.tenant_owned);
       expect(tenantOwned.map((table) => table.name)).toEqual([
-        'access_passes', 'class_bookings', 'class_waitlist', 'classes', 'enrollments', 'facility_assets', 'maintenance_tickets',
-        'members', 'orientation_requests', 'studios', 'tenant_sessions', 'tenant_settings', 'tenant_users'
+        'access_passes', 'class_bookings', 'class_waitlist', 'classes', 'enrollments', 'facility_assets', 'locations',
+        'maintenance_tickets', 'members', 'orientation_requests', 'tenant_sessions', 'tenant_settings', 'tenant_users'
       ]);
       // Every table the repositories use, including any a later migration adds, follows the rules.
       for (const table of tables) {
@@ -299,18 +317,7 @@ if (!url) {
     });
 
     it('works, and binds the tables\' owner too, when the connecting user is not a superuser', async () => {
-      // A superuser start first, so the shared role exists (as it would after the first deployment).
-      const setup = createPostgresPersistence({ connectionString: url, schema: newSchema() });
-      await setup.init();
-      await setup.close();
-
-      const owner = `test_owner_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
-      const ownerUrl = new URL(url);
-      ownerUrl.username = owner;
-      ownerUrl.password = 'owner-password';
-      const database = ownerUrl.pathname.slice(1);
-      // As a DBA would set it up: a login that may create schemas and is granted the runtime role.
-      await admin(`CREATE ROLE ${owner} LOGIN PASSWORD 'owner-password'; GRANT CREATE ON DATABASE ${database} TO ${owner}; GRANT ${APP_ROLE} TO ${owner}`);
+      const { owner, ownerUrl, dropOwner } = await createOwner();
       try {
         const { schema, persistence } = await storeWithTwoTenants(ownerUrl.toString());
         expect(await persistence.repositories.members.list(tenantB)).toEqual([{ id: 'MEM-B' }]);
@@ -324,7 +331,73 @@ if (!url) {
         await persistence.close();
         await dropSchemas([schema]);
       } finally {
-        await admin(`DROP OWNED BY ${owner}; DROP ROLE ${owner}`);
+        await dropOwner();
+      }
+    });
+
+    it('moves a version 3 studio into a profile and a main location, even for an owner that is not a superuser', async () => {
+      const { ownerUrl, dropOwner } = await createOwner();
+      const schema = newSchema();
+      const studioA = {
+        name: 'Studio A', tagline: 'Strong', address: '1 Main Street', cityStateZip: 'Anytown, ST 00000', phone: '555-0100',
+        email: 'a@example.test', hours: { weekdays: '6-22', saturday: '8-20', sunday: 'closed' }, classes: [{ id: 'CLS-1' }]
+      };
+      const tenantRow = (id: string, slug: string) =>
+        `INSERT INTO tenants (data) VALUES ('${JSON.stringify({ id, slug, name: slug, status: 'active', createdAt: '2026-12-01T10:00:00.000Z' })}');`;
+      try {
+        // A version 3 database, built and filled by the owner. FORCE binds it, so it names each tenant first.
+        const client = new pg.Client({ connectionString: ownerUrl.toString() });
+        await client.connect();
+        await client.query(`CREATE SCHEMA ${schema}; SET search_path TO ${schema};
+          ${MIGRATIONS.slice(0, 3).map((migration) => migration.sql).join('\n')}
+          CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+          INSERT INTO schema_migrations (version, name) VALUES (1, 'initial schema'), (2, 'tenants'), (3, 'row-level security');
+          ${tenantRow(ctx.tenantId, 'tenant-a')} ${tenantRow(tenantB.tenantId, 'tenant-b')}
+          SET app.tenant_id = '${ctx.tenantId}';
+          INSERT INTO studios (tenant_id, data) VALUES ('${ctx.tenantId}', '${JSON.stringify(studioA)}');
+          INSERT INTO studios (tenant_id, data) VALUES ('${ctx.tenantId}', '{"name": "A later, second studio row"}');
+          INSERT INTO tenant_settings (tenant_id, key, value) VALUES ('${ctx.tenantId}', 'branding', '{"name": "Brand A"}');
+          INSERT INTO classes (tenant_id, data) VALUES ('${ctx.tenantId}', '{"id": "CLS-1", "name": "Spin"}');
+          INSERT INTO facility_assets (tenant_id, data) VALUES ('${ctx.tenantId}', '{"id": "AST-1", "tagCode": "T-1"}');
+          INSERT INTO maintenance_tickets (tenant_id, data) VALUES ('${ctx.tenantId}', '{"id": "TKT-1", "assetId": "AST-1"}');
+          SET app.tenant_id = '${tenantB.tenantId}';
+          INSERT INTO classes (tenant_id, data) VALUES ('${tenantB.tenantId}', '{"id": "CLS-B", "name": "Yoga"}');`);
+        await client.end();
+
+        const persistence = createPostgresPersistence({ connectionString: ownerUrl.toString(), schema });
+        await persistence.init();
+        const repos = persistence.repositories;
+
+        // Tenant A: the first studio row becomes the profile plus the main location; its records name that location.
+        expect(await getStudio(ctx, repos)).toEqual(studioA);
+        const [mainA, ...othersA] = await repos.locations.list(ctx);
+        expect(othersA).toEqual([]);
+        expect(mainA).toEqual({
+          id: expect.stringMatching(/^LOC-[0-9a-f-]{36}$/), name: 'Main location', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+          address: studioA.address, cityStateZip: studioA.cityStateZip, phone: studioA.phone, email: studioA.email, hours: studioA.hours
+        });
+        expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: 'Studio A', tagline: 'Strong', classes: [{ id: 'CLS-1' }] });
+        expect(await repos.settings.getBranding(ctx)).toEqual({ name: 'Brand A' });
+        expect(await repos.classes.findById(ctx, 'CLS-1')).toEqual({ id: 'CLS-1', name: 'Spin', locationId: mainA.id });
+        expect(await repos.facilityAssets.findById(ctx, 'AST-1')).toEqual({ id: 'AST-1', tagCode: 'T-1', locationId: mainA.id });
+        expect(await repos.maintenanceTickets.findById(ctx, 'TKT-1')).toEqual({ id: 'TKT-1', assetId: 'AST-1', locationId: mainA.id });
+
+        // Tenant B had a class but no studio: a bare main location, and no studio record.
+        const [mainB] = await repos.locations.list(tenantB);
+        expect(mainB).toEqual({ id: expect.stringMatching(/^LOC-/), name: 'Main location', createdAt: expect.any(String) });
+        expect(await getStudio(tenantB, repos)).toBeNull();
+        expect(await repos.classes.findById(tenantB, 'CLS-B')).toEqual({ id: 'CLS-B', name: 'Yoga', locationId: mainB.id });
+
+        // The studios table is gone, and FORCE is back on every table the migration lifted it from.
+        expect(await admin<{ name: string; forced: boolean }>(
+          `SELECT c.relname AS name, c.relforcerowsecurity AS forced FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = $1 AND c.relname IN ('studios', 'tenant_settings', 'locations', 'classes', 'facility_assets', 'maintenance_tickets')
+           ORDER BY 1`, [schema])).toEqual(
+          ['classes', 'facility_assets', 'locations', 'maintenance_tickets', 'tenant_settings'].map((name) => ({ name, forced: true })));
+        await persistence.close();
+        await dropSchemas([schema]);
+      } finally {
+        await dropOwner();
       }
     });
 

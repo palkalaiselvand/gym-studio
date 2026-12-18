@@ -88,6 +88,8 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
 
     const ticket: MaintenanceTicket = {
       id: randomUUID(),
+      // A ticket belongs to its asset's location.
+      locationId: asset.locationId,
       assetId: asset.id,
       assetTag: asset.tagCode,
       // requireAuth always sets req.authUser, so the email fallback is never needed.
@@ -163,6 +165,8 @@ router.post('/assets/:id/report', requireAuth, async (req: Request, res: Respons
 
     const ticket: MaintenanceTicket = {
       id: randomUUID(),
+      // A ticket belongs to its asset's location.
+      locationId: asset.locationId,
       assetId: asset.id,
       assetTag: asset.tagCode,
       // requireAuth always sets req.authUser, so the email fallback is never needed.

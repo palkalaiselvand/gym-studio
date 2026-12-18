@@ -5,6 +5,7 @@ import * as setup from '../../src/application/data-setup.js';
 import { setPersistence, type Persistence, type Repositories } from '../../src/application/persistence.js';
 import { DEFAULT_TENANT_ID, systemContext } from '../../src/application/tenancy.js';
 import { createMemoryPersistence } from '../../src/infrastructure/persistence/memory/index.js';
+import { getStudio } from '../../src/application/studio.js';
 import { silenceConsole } from '../helpers/in-process.js';
 
 // Data setup runs through the persistence ports, so this file wires it to the in-memory adapter (the
@@ -126,16 +127,42 @@ describe('seedDefaultData', () => {
   it('seeds a studio without assets, tickets, or classes', async () => {
     withSeedFiles({ 'studio.json': { name: 'Bare Studio' } });
     await setup.seedDefaultData(ctx, repos);
-    expect(await repos.studio.get(ctx)).toMatchObject({ name: 'Bare Studio' });
+    expect(await getStudio(ctx, repos)).toMatchObject({ name: 'Bare Studio' });
     expect(await repos.facilityAssets.count(ctx)).toBe(0);
     expect(await repos.maintenanceTickets.count(ctx)).toBe(0);
     expect(await repos.classes.count(ctx)).toBe(0);
   });
 
+  it('puts the seeded studio\'s address and hours on a main location, which the seeded records name', async () => {
+    await setup.seedDefaultData(ctx, repos);
+    const locations = await repos.locations.list(ctx);
+    expect(locations).toEqual([expect.objectContaining({ id: expect.stringMatching(/^LOC-/), name: 'Main location', hours: expect.any(Object) })]);
+    const [main] = locations;
+    const studio = await getStudio(ctx, repos);
+    expect(studio).toMatchObject({ address: main.address, phone: main.phone, hours: main.hours });
+    expect(await repos.settings.getStudioProfile(ctx)).not.toHaveProperty('hours');
+    for (const records of [await repos.classes.list(ctx), await repos.facilityAssets.list(ctx), await repos.maintenanceTickets.list(ctx)]) {
+      expect(records.length).toBeGreaterThan(0);
+      expect(new Set(records.map((record) => record.locationId))).toEqual(new Set([main.id]));
+    }
+    // A reseed replaces the main location.
+    await setup.seedDefaultData(ctx, repos);
+    expect((await repos.locations.list(ctx)).map((location) => location.id)).not.toContain(main.id);
+  });
+
+  it('reads a studio profile that has no main location', async () => {
+    await repos.classes.deleteAll(ctx);
+    await repos.maintenanceTickets.deleteAll(ctx);
+    await repos.facilityAssets.deleteAll(ctx);
+    await repos.locations.deleteAll(ctx);
+    await repos.settings.saveStudioProfile(ctx, { name: 'Profile only' } as never);
+    expect(await getStudio(ctx, repos)).toEqual({ name: 'Profile only' });
+  });
+
   it('seeds a studio whose asset, ticket, and class lists are empty', async () => {
     withSeedFiles({ 'studio.json': { name: 'Empty Studio', facilityAssets: [], maintenanceTickets: [], classes: [] } });
     await setup.seedDefaultData(ctx, repos);
-    expect(await repos.studio.get(ctx)).toMatchObject({ name: 'Empty Studio' });
+    expect(await getStudio(ctx, repos)).toMatchObject({ name: 'Empty Studio' });
     expect(await repos.classes.count(ctx)).toBe(0);
   });
 });
@@ -228,7 +255,7 @@ describe('seed profiles', () => {
     process.env.SEED_PROFILE = 'dev';
     expect(setup.getDefaultSeedCounts()).toEqual({ members: 7, studios: 1 });
     await setup.seedDefaultData(ctx, repos);
-    expect(await repos.studio.get(ctx)).toMatchObject({ name: 'DEV LOCAL STUDIO' });
+    expect(await getStudio(ctx, repos)).toMatchObject({ name: 'DEV LOCAL STUDIO' });
     expect(await repos.members.findById(ctx, 'MEM-2001')).toMatchObject({ email: 'alex@dev.test' });
     expect(await repos.classes.count(ctx)).toBe(3);
 

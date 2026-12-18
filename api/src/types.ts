@@ -150,6 +150,8 @@ export interface PersonalTrainingPackage {
 
 export interface StudioClass {
   id: string;
+  /** The tenant location it belongs to. Always set on stored records; copies embedded in the studio record may lack it. */
+  locationId?: string;
   name: string;
   category: 'HIIT' | 'Yoga' | 'Spin' | 'Strength' | 'Pilates' | 'Boxing';
   trainer: string;
@@ -248,6 +250,8 @@ export type MaintenanceStatus = 'Open' | 'Assigned' | 'In Progress' | 'Resolved'
 
 export interface FacilityAsset {
   id: string;
+  /** The tenant location it belongs to. Always set on stored records; copies embedded in the studio record may lack it. */
+  locationId?: string;
   tagCode: string;
   category: FacilityAssetCategory;
   make: string;
@@ -269,6 +273,8 @@ export interface FacilityAsset {
 
 export interface MaintenanceTicket {
   id: string;
+  /** The tenant location it belongs to. Always set on stored records; copies embedded in the studio record may lack it. */
+  locationId?: string;
   assetId: string;
   assetTag: string;
   reporterName: string;
