@@ -8,7 +8,7 @@ import { OrientationRequestPanel } from '../src/components/member/OrientationReq
 import { StudioDetailsView } from '../src/components/member/StudioDetailsView';
 import { apiService } from '../src/services/apiService';
 import type { OrientationRequest, StudioClass } from '../src/types';
-import { makeMember, makeStudio } from './helpers';
+import { daysFromToday, makeMember, makeStudio } from './helpers';
 
 // The real library draws on a canvas, which jsdom does not provide.
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async (token: string) => `data:image/png;base64,${token}`) } }));
@@ -115,8 +115,10 @@ describe('EditProfileModal', () => {
 });
 
 describe('OrientationRequestPanel (member)', () => {
+  // The date field refuses dates before today, so a fixed date would stop working one day.
+  const requestedDate = daysFromToday(30);
   const request = (id: string, status: OrientationRequest['status'], notes = ''): OrientationRequest => ({
-    id, memberId: 'MEM-T1', memberName: 'Test Member', memberEmail: 't@x.co', preferredDate: '2027-03-04', preferredTime: '09:15', notes, status, createdAt: 'c', updatedAt: 'u'
+    id, memberId: 'MEM-T1', memberName: 'Test Member', memberEmail: 't@x.co', preferredDate: requestedDate, preferredTime: '09:15', notes, status, createdAt: 'c', updatedAt: 'u'
   });
   const dateInput = () => document.querySelector('input[type="date"]') as HTMLInputElement;
   const timeInput = () => document.querySelector('input[type="time"]') as HTMLInputElement;
@@ -130,12 +132,12 @@ describe('OrientationRequestPanel (member)', () => {
     const submit = await screen.findByRole('button', { name: 'Request orientation' });
     expect(screen.getByText('Previous requests')).toBeInTheDocument();
     expect(submit).toBeDisabled();
-    fireEvent.change(dateInput(), { target: { value: '2027-03-04' } });
+    fireEvent.change(dateInput(), { target: { value: requestedDate } });
     expect(submit).toBeDisabled();
     fireEvent.change(timeInput(), { target: { value: '09:15' } });
     await userEvent.type(screen.getByPlaceholderText(/brief note/i), 'Bad knee');
     await userEvent.click(submit);
-    expect(create).toHaveBeenCalledWith({ preferredDate: '2027-03-04', preferredTime: '09:15', notes: 'Bad knee' });
+    expect(create).toHaveBeenCalledWith({ preferredDate: requestedDate, preferredTime: '09:15', notes: 'Bad knee' });
     expect(onToast).toHaveBeenCalledWith('Request submitted', expect.any(String), 'success');
     expect(await screen.findByText('Awaiting staff confirmation')).toBeInTheDocument();
     expect(screen.getByText('Bad knee')).toBeInTheDocument();
@@ -149,7 +151,7 @@ describe('OrientationRequestPanel (member)', () => {
     render(<OrientationRequestPanel memberId="MEM-T1" onToast={onToast} />);
     await screen.findByRole('button', { name: 'Request orientation' });
     expect(screen.queryByText('Previous requests')).not.toBeInTheDocument();
-    fireEvent.change(dateInput(), { target: { value: '2027-03-04' } });
+    fireEvent.change(dateInput(), { target: { value: requestedDate } });
     fireEvent.change(timeInput(), { target: { value: '09:15' } });
     await userEvent.click(screen.getByRole('button', { name: 'Request orientation' }));
     expect(screen.getByRole('button', { name: 'Submitting request...' })).toBeDisabled();

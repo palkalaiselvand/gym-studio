@@ -310,7 +310,7 @@ describe('BrandingPanel', () => {
     await waitFor(() => expect(clicked).toEqual(['gym-studio-support-diagnostics.json', 'gym-studio-data-export.json']));
     expect(document.querySelector('a[download]')).toBeNull();
     // The object URL is released a second later.
-    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledTimes(2));
 
     await user().click(screen.getByRole('button', { name: /export customer data/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Forbidden');
