@@ -78,19 +78,11 @@ function toDate(value: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-// Capacity is counted per tenant (milestone 6.3): each tenant's reservations are serialized by its own
-// lock and counted against its own records, so one tenant's pending enrollments never use up another's cap.
+// Studio capacity is counted per tenant (milestone 6.3): each tenant's reservations are serialized by its
+// own lock and counted against its own records. The member cap needs no reservation: enrollment counts
+// members inside its unit of work (routes/enrollments.ts).
 const capacityLocks = new Map<string, Promise<void>>();
-const reservedSlots = new Map<string, { member: number; studio: number }>();
-
-function reservationsOf(tenantId: string): { member: number; studio: number } {
-  let slots = reservedSlots.get(tenantId);
-  if (!slots) {
-    slots = { member: 0, studio: 0 };
-    reservedSlots.set(tenantId, slots);
-  }
-  return slots;
-}
+const reservedStudios = new Map<string, number>();
 
 async function withCapacityLock<T>(tenantId: string, operation: () => Promise<T>): Promise<T> {
   const previous = capacityLocks.get(tenantId) ?? Promise.resolve();
@@ -106,39 +98,22 @@ async function withCapacityLock<T>(tenantId: string, operation: () => Promise<T>
   }
 }
 
-async function reserveCapacity(
-  ctx: TenantContext,
-  resource: 'member' | 'studio'
-): Promise<(() => void) | null> {
+export async function reserveStudioCapacity(ctx: TenantContext): Promise<(() => void) | null> {
   return withCapacityLock(ctx.tenantId, async () => {
     const license = await getLicense();
-    const repos = repositories();
-    const [members, studios] = await Promise.all([
-      resource === 'member' ? repos.members.count(ctx) : Promise.resolve(0),
-      resource === 'studio' ? repos.locations.count(ctx) : Promise.resolve(0)
-    ]);
-    const slots = reservationsOf(ctx.tenantId);
-    const reserved = slots[resource];
-    const limit = resource === 'member' ? license.maxMembers : license.maxStudios;
-    if ((resource === 'member' ? members : studios) + reserved >= limit) return null;
+    const studios = await repositories().locations.count(ctx);
+    const reserved = reservedStudios.get(ctx.tenantId) ?? 0;
+    if (studios + reserved >= license.maxStudios) return null;
 
-    slots[resource] += 1;
+    reservedStudios.set(ctx.tenantId, reserved + 1);
 
     let released = false;
     return () => {
       if (released) return;
       released = true;
-      slots[resource] -= 1;
+      reservedStudios.set(ctx.tenantId, (reservedStudios.get(ctx.tenantId) ?? 1) - 1);
     };
   });
-}
-
-export function reserveMemberCapacity(ctx: TenantContext): Promise<(() => void) | null> {
-  return reserveCapacity(ctx, 'member');
-}
-
-export function reserveStudioCapacity(ctx: TenantContext): Promise<(() => void) | null> {
-  return reserveCapacity(ctx, 'studio');
 }
 
 export function canonicalLicensePayload(payload: LicensePayload): string {

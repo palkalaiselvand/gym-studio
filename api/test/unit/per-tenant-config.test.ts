@@ -4,11 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { unitOfWork, type Repositories } from '../../src/application/persistence.js';
+import { getPersistence, unitOfWork, type Repositories } from '../../src/application/persistence.js';
 import { saveStudio } from '../../src/application/studio.js';
 import { systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { hashPassword } from '../../src/auth.js';
-import { reserveMemberCapacity } from '../../src/license.js';
 import type { Member, StudioDetails } from '../../src/types.js';
 import { ApiClient } from '../helpers/client.js';
 import { enrollmentBody, setLicense, signInAdmin } from '../helpers/fixtures.js';
@@ -18,15 +17,20 @@ const SEEDS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../
 const seedStudio = JSON.parse(fs.readFileSync(path.join(SEEDS, 'studio.json'), 'utf-8')) as StudioDetails;
 const seedMember = (JSON.parse(fs.readFileSync(path.join(SEEDS, 'members.json'), 'utf-8')) as Member[])[0];
 const TENANT_B = '00000000-0000-4000-8000-0000000000b2';
-const TENANT_C = '00000000-0000-4000-8000-0000000000c3';
 const B = '/api/public/t/tenant-b';
 const B_ADMIN = { email: 'owner@tenant-b.test', password: 'tenant-b-owner-password-1' };
 const BRANDING = { name: 'Tenant B Brand', tagline: 'Only in B', primaryColor: '#123ABC', theme: 'light', fontFamily: 'system', countryCode: 'DE' };
 
+/** A promise the test resolves later. */
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => { resolve = done; });
+  return { promise, resolve };
+}
+
 let server: InProcessServer;
 let repos: Repositories;
 let tenantB: TenantContext;
-let tenantC: TenantContext;
 let admin: ApiClient;
 let tenantBAdmin: ApiClient;
 
@@ -35,11 +39,8 @@ beforeAll(async () => {
   server = await startInProcessServer();
   repos = server.repos;
   admin = await signInAdmin(server);
-  for (const [id, slug] of [[TENANT_B, 'tenant-b'], [TENANT_C, 'tenant-c']]) {
-    await repos.tenants.insert({ id, slug, name: slug, status: 'active', createdAt: new Date().toISOString() });
-  }
+  await repos.tenants.insert({ id: TENANT_B, slug: 'tenant-b', name: 'tenant-b', status: 'active', createdAt: new Date().toISOString() });
   tenantB = systemContext('test', TENANT_B);
-  tenantC = systemContext('test', TENANT_C);
   await unitOfWork().run(tenantB, (tx) => saveStudio(tenantB, { ...seedStudio, name: 'Tenant B Studio' }, tx));
   await repos.members.insert(tenantB, { ...seedMember, id: 'MEM-B-1' });
   await repos.users.insert(tenantB, {
@@ -107,24 +108,44 @@ describe('access passes', () => {
 });
 
 describe('member caps', () => {
-  it('count each tenant\'s own members and reservations', async () => {
+  it('count each tenant\'s own members', async () => {
     const membersInB = await repos.members.count(tenantB);
     await setLicense(admin, { maxMembers: membersInB + 1 });
     try {
-      // Tenant C, with no members, holds a reservation; tenant B's room is not reduced by it.
-      const heldInC = await reserveMemberCapacity(tenantC);
-      expect(heldInC).not.toBeNull();
-      const inB = await reserveMemberCapacity(tenantB);
-      expect(inB).not.toBeNull();
-      // B is now full (its members plus its own reservation), C still has room for nothing more than its one.
-      expect(await reserveMemberCapacity(tenantB)).toBeNull();
-      inB!();
-      heldInC!();
-
-      // Over HTTP: the default tenant, far over this cap, cannot enroll; tenant B can, once.
+      // The default tenant, far over this cap, cannot enroll; tenant B can, once.
       expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(403);
       expect((await new ApiClient(server.baseUrl).post(`${B}/enrollments`, enrollmentBody())).status).toBe(201);
       expect((await new ApiClient(server.baseUrl).post(`${B}/enrollments`, enrollmentBody())).status).toBe(403);
+    } finally {
+      await setLicense(admin);
+    }
+  });
+
+  it('never let two enrollments take the last place, even while the first is still being saved', async () => {
+    const membersInB = await repos.members.count(tenantB);
+    await setLicense(admin, { maxMembers: membersInB + 1 });
+    try {
+      // The first enrollment stops after storing its member, before its transaction commits.
+      const memberStored = deferred();
+      const commit = deferred();
+      const insertEnrollment = repos.enrollments.insert.bind(repos.enrollments);
+      vi.spyOn(repos.enrollments, 'insert').mockImplementationOnce(async (...args) => {
+        memberStored.resolve();
+        await commit.promise;
+        return insertEnrollment(...args);
+      });
+      const runs = vi.spyOn(getPersistence().unitOfWork, 'run');
+      const enroll = () => new ApiClient(server.baseUrl).post(`${B}/enrollments`, enrollmentBody());
+
+      const first = enroll();
+      await memberStored.promise;
+      const second = enroll();
+      // The second one is now past its own checks and waits for the first to finish.
+      await vi.waitFor(() => expect(runs).toHaveBeenCalledTimes(2), { timeout: 10_000 });
+      commit.resolve();
+
+      expect([(await first).status, (await second).status]).toEqual([201, 403]);
+      expect(await repos.members.count(tenantB)).toBe(membersInB + 1);
     } finally {
       await setLicense(admin);
     }
