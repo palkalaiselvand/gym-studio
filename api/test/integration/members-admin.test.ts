@@ -209,7 +209,9 @@ describe('lifecycle edge cases', () => {
     const member = await activeMember(server, admin);
     const path = `/api/members/${member.memberId}`;
     const year = todayUtc().slice(0, 4);
-    const history = [{ startDate: `${year}-01-01`, endDate: `${year}-03-22`, reason: 'medical' }];
+    // Uses up the whole allowance. With any day left over, a pause that starts in the last days of December
+    // fits, because the rest of it counts towards the next year.
+    const history = [{ startDate: `${year}-01-01`, endDate: `${year}-04-01`, reason: 'medical' }];
     expect((await admin.put(path, { membership: { freezeHistory: history } })).status).toBe(200);
 
     const tooLong = await member.client.post(`${path}/freeze`, { startDate: todayUtc(), endDate: addDays(todayUtc(), 20), reason: 'travel' });
