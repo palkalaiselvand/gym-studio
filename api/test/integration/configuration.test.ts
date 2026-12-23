@@ -3,6 +3,16 @@ import { ApiClient } from '../helpers/client.js';
 import { enrollmentBody, signInAdmin } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
+/** A failed sign-in as nginx would forward it: the last X-Forwarded-For entry is the address nginx saw. */
+async function failedSignIn(server: TestServer, forwardedFor: string): Promise<number> {
+  const response = await fetch(`${server.baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': forwardedFor },
+    body: JSON.stringify({ email: 'nobody@suite.test', password: 'wrong-password-123' })
+  });
+  return response.status;
+}
+
 describe('configured deployment settings', () => {
   let server: TestServer;
 
@@ -10,7 +20,8 @@ describe('configured deployment settings', () => {
     server = await startServer({
       STUDIO_ID: 'suite-studio',
       APP_VERSION: '9.9.9-suite',
-      UI_ORIGINS: 'https://app.suite.test, https://admin.suite.test'
+      UI_ORIGINS: 'https://app.suite.test, https://admin.suite.test',
+      TRUST_PROXY_HOPS: '1'
     });
   });
 
@@ -39,6 +50,15 @@ describe('configured deployment settings', () => {
     const denied = await fetch(`${server.baseUrl}/api/health`, { headers: { Origin: 'https://evil.example' } });
     expect(denied.headers.get('access-control-allow-origin')).toBeNull();
   });
+
+  it('locks out one visitor behind the proxy, not everyone, and ignores addresses the visitor adds', async () => {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      expect(await failedSignIn(server, '203.0.113.10')).toBe(401);
+    }
+    expect(await failedSignIn(server, '203.0.113.10')).toBe(429);
+    expect(await failedSignIn(server, '198.51.100.7, 203.0.113.10')).toBe(429);
+    expect(await failedSignIn(server, '203.0.113.11')).toBe(401);
+  });
 });
 
 describe('default settings', () => {
@@ -62,11 +82,22 @@ describe('default settings', () => {
     expect(response.status).toBe(200);
     expect(response.headers.get('access-control-allow-origin')).toBeNull();
   });
+
+  it('does not let a visitor escape the sign-in lockout with a made-up X-Forwarded-For', async () => {
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      expect(await failedSignIn(server, `203.0.113.${attempt}`)).toBe(401);
+    }
+    expect(await failedSignIn(server, '203.0.113.200')).toBe(429);
+  });
 });
 
 describe('startup', () => {
   it('refuses to start with an incomplete admin bootstrap configuration', async () => {
     await expect(startServer({ ADMIN_PASSWORD: '' })).rejects.toThrow(/API exited during startup[\s\S]*Set both ADMIN_EMAIL and ADMIN_PASSWORD/);
+  });
+
+  it('refuses to start when TRUST_PROXY_HOPS is not a number of proxies', async () => {
+    await expect(startServer({ TRUST_PROXY_HOPS: 'true' })).rejects.toThrow(/API exited during startup[\s\S]*Set TRUST_PROXY_HOPS to the number of reverse proxies/);
   });
 
   it('refuses to start without a database', async () => {

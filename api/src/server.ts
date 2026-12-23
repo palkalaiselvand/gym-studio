@@ -33,6 +33,20 @@ function createPersistence(): Persistence {
   return createPostgresPersistence({ connectionString, schema });
 }
 
+/**
+ * How many reverse proxies stand between visitors and the API: 1 for nginx alone, 2 for nginx behind a
+ * TLS proxy. Express then takes a visitor's address, which sign-in throttling counts by, from
+ * X-Forwarded-For. With the default of 0 it ignores that header, because a visitor who reaches the API
+ * directly could write any address into it.
+ */
+function trustedProxyHops(): number {
+  const hops = process.env.TRUST_PROXY_HOPS?.trim() || '0';
+  if (!/^\d$/.test(hops)) {
+    throw new Error('Set TRUST_PROXY_HOPS to the number of reverse proxies in front of the API (0 to 9)');
+  }
+  return Number(hops);
+}
+
 const app = express();
 // Tests always set PORT to a free port; 5000 is the local-development default.
 /* c8 ignore next */
@@ -87,6 +101,7 @@ app.use((_req, res) => {
 // Initialize Database & Start Server
 async function startServer() {
   try {
+    app.set('trust proxy', trustedProxyHops());
     console.log('🚀 Connecting to PostgreSQL...');
     setPersistence(createPersistence());
     await initializeData();

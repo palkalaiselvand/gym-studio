@@ -111,7 +111,7 @@ Helpers and rules:
 
 For a one-off manual smoke test, start the API the same way: set `DATABASE_URL` (a throwaway PostgreSQL, for example a `postgres:17-alpine` container), `DATABASE_SCHEMA=<new name>`, `PORT=5150`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` (12+ chars), then use curl. Authenticated mutations need the session cookie plus the `X-CSRF-Token` header returned by `/api/auth/login` or `/api/auth/me`.
 
-The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_EMAIL`/`ADMIN_PASSWORD` bootstrap the first admin. Other env vars: `DATABASE_URL` (required) and `DATABASE_SCHEMA` (default `public`), `SEED_PROFILE` (`dev` or `demo`, default `demo`: the seed folder), `UI_ORIGINS` (CORS allowlist, credentials enabled), `STUDIO_ID`, `NODE_ENV`, `LICENSE_PUBLIC_KEY`, `APP_VERSION`.
+The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_EMAIL`/`ADMIN_PASSWORD` bootstrap the first admin. Other env vars: `DATABASE_URL` (required) and `DATABASE_SCHEMA` (default `public`), `SEED_PROFILE` (`dev` or `demo`, default `demo`: the seed folder), `UI_ORIGINS` (CORS allowlist, credentials enabled), `TRUST_PROXY_HOPS` (reverse proxies in front of the API, default 0), `STUDIO_ID`, `NODE_ENV`, `LICENSE_PUBLIC_KEY`, `APP_VERSION`.
 
 ## Architecture: current vs. target
 
