@@ -294,7 +294,7 @@ describe('enrollment', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Return to studio' }));
   }
 
-  it('signs a new visitor into the portal after enrolling', { timeout: 30_000 }, async () => {
+  it('signs a new visitor into the portal after enrolling', async () => {
     session(null);
     vi.spyOn(apiService, 'submitEnrollment').mockResolvedValue(enrolled());
     render(<App />);
@@ -305,7 +305,7 @@ describe('enrollment', () => {
     expect(screen.getByText('member@example.com · member')).toBeInTheDocument();
   });
 
-  it('shows "membership not found" if studio details could not be loaded before enrolling', { timeout: 30_000 }, async () => {
+  it('shows "membership not found" if studio details could not be loaded before enrolling', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     session(null);
     vi.spyOn(apiService, 'getStudioDetails').mockRejectedValue(new Error('studio down'));

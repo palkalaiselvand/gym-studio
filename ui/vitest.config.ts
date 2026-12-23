@@ -13,6 +13,9 @@ export default mergeConfig(viteConfig, defineConfig({
     unstubEnvs: true,
     // Same results on every machine. Tests that are about time zones set TZ themselves.
     env: { TZ: 'UTC' },
+    // Typing into a whole rendered page is slow in jsdom, and the default 5 seconds is too short when the
+    // machine is busy. The API suite has the same limit. A longer limit never turns a wrong result green.
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.{ts,tsx}'],

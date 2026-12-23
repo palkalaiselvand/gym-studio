@@ -169,7 +169,7 @@ describe('the four steps', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('requires a guardian co-signature for a minor and sends it', { timeout: 30_000 }, async () => {
+  it('requires a guardian co-signature for a minor and sends it', async () => {
     load();
     const submit = vi.spyOn(apiService, 'submitEnrollment').mockResolvedValue(result({
       identityReviewRequired: true,
@@ -214,7 +214,7 @@ describe('the four steps', () => {
     expect(screen.getByText(/screening indicates/i)).toBeInTheDocument();
   });
 
-  it('validates each detail before continuing', { timeout: 30_000 }, async () => {
+  it('validates each detail before continuing', async () => {
     load();
     render(<EnrollmentWizard onClose={vi.fn()} onCompleted={vi.fn()} />);
     await userEvent.click(await screen.findByRole('button', { name: /continue/i }));
@@ -264,7 +264,7 @@ describe('the four steps', () => {
     }
   });
 
-  it('clears the contract signature when the plan, name, birth date, or start date changes', { timeout: 30_000 }, async () => {
+  it('clears the contract signature when the plan, name, birth date, or start date changes', async () => {
     load();
     render(<EnrollmentWizard onClose={vi.fn()} onCompleted={vi.fn()} />);
     await userEvent.click(await screen.findByRole('button', { name: /continue/i }));
@@ -345,7 +345,7 @@ describe('saving', () => {
     await sign();
   }
 
-  it('shows progress while saving and reports failures', { timeout: 30_000 }, async () => {
+  it('shows progress while saving and reports failures', async () => {
     load();
     const pending = deferred<EnrollmentResult>();
     vi.spyOn(apiService, 'submitEnrollment').mockReturnValueOnce(pending.promise).mockRejectedValueOnce('boom');
