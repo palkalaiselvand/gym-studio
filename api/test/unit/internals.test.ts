@@ -433,7 +433,7 @@ describe('requests without a body', () => {
     app.use('/api/auth', authRouter);
     app.use('/api/enrollments', enrollmentsRouter);
     app.use('/api/access', accessRouter);
-    await new Promise<void>((resolve) => { noBodyServer = app.listen(0, '127.0.0.1', resolve); });
+    await new Promise<void>((resolve) => { noBodyServer = app.listen(0, '127.0.0.1', () => resolve()); });
     const address = noBodyServer.address();
     base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
     member = await activeMember(server, admin);
