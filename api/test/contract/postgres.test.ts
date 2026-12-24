@@ -7,12 +7,17 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { auditEvent } from '../../src/application/platform.js';
 import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
 import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
 import { getStudio } from '../../src/application/studio.js';
 import { dropSchemas } from '../helpers/database.js';
-import { repositoryContract } from './repository-contract.js';
+import { limitsContract } from './limits-contract.js';
+import { platformContract } from './platform-contract.js';
+import { repositoryContract, type ContractAdapter } from './repository-contract.js';
+import type { PlanCode } from '../../src/types.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const ctx = systemContext('contract');
@@ -48,9 +53,10 @@ if (!url) {
   });
 
   describe('repository contract: PostgreSQL adapter', () => {
-    repositoryContract({
-      create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() })
-    });
+    const adapter: ContractAdapter = { create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() }) };
+    repositoryContract(adapter);
+    platformContract(adapter);
+    limitsContract(adapter);
   });
 
   describe('the PostgreSQL adapter', () => {
@@ -117,8 +123,8 @@ if (!url) {
 
       const tenants = await persistence.repositories.tenants.list();
       expect(tenants.sort((a, b) => a.slug.localeCompare(b.slug))).toEqual([
-        { id: DEFAULT_TENANT_ID, slug: 'studio', name: 'Default studio', status: 'active', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) },
-        { id: otherTenant, slug: 'tenant-000000000000400080000000000000b2', name: `Tenant ${otherTenant}`, status: 'active', createdAt: expect.any(String) }
+        tenantRecord(DEFAULT_TENANT_ID, 'studio', { name: 'Default studio', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) as unknown as string }),
+        tenantRecord(otherTenant, 'tenant-000000000000400080000000000000b2', { name: `Tenant ${otherTenant}`, createdAt: expect.any(String) as unknown as string })
       ]);
       expect(await persistence.repositories.members.findById(ctx, 'MEM-1')).toEqual({ id: 'MEM-1' });
       await expect(admin(`INSERT INTO ${schema}.members (tenant_id, data) VALUES ('00000000-0000-4000-8000-0000000000ff', '{"id": "MEM-2"}')`))
@@ -205,11 +211,30 @@ if (!url) {
       await persistence.close();
     });
 
+    it.each([
+      ['no license', [], 'STARTER'],
+      ['an unsigned license', [['license', { sku: 'GROWTH' }]], 'GROWTH'],
+      ['a signed license, which wins over an unsigned one', [['license', { sku: 'STARTER' }], ['signed-license', { payload: { sku: 'ENTERPRISE' }, signature: 's' }]], 'ENTERPRISE'],
+      ['a license for no plan', [['license', { sku: 'CUSTOM' }]], 'STARTER']
+    ] as Array<[string, Array<[string, unknown]>, string]>)('gives an earlier tenant the plan of its deployment\'s license: %s', async (_label, settings, planCode) => {
+      const schema = newSchema();
+      await admin(`CREATE SCHEMA ${schema}; SET search_path TO ${schema};
+        ${MIGRATIONS.slice(0, 8).map((migration) => migration.sql).join('\n')}
+        CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+        INSERT INTO schema_migrations (version, name) SELECT n, 'earlier' FROM generate_series(1, 8) AS n;
+        INSERT INTO tenants (data) VALUES ('{"id": "${ctx.tenantId}", "slug": "studio", "name": "Tenant studio", "status": "active", "createdAt": "2026-12-01T10:00:00.000Z"}');
+        ${settings.map(([key, value]) => `INSERT INTO deployment_settings (key, value) VALUES ('${key}', '${JSON.stringify(value)}');`).join('\n')}`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      expect(await persistence.repositories.tenants.list()).toEqual([tenantRecord(ctx.tenantId, 'studio', { planCode: planCode as PlanCode })]);
+      await persistence.close();
+    });
+
     it('lets repository calls inside a unit of work join its transaction', async () => {
       const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
       await persistence.init();
       const { members, tenants } = persistence.repositories;
-      await tenants.insert({ id: ctx.tenantId, slug: 'studio', name: 'Studio', status: 'active', createdAt: '2026-12-01T10:00:00.000Z' });
+      await tenants.insert(tenantRecord(ctx.tenantId, 'studio'));
       await expect(persistence.unitOfWork.run(ctx, async (tx) => {
         expect(tx).toBe(persistence.repositories);
         await members.insert(ctx, { id: 'MEM-JOINED' } as never);
@@ -267,7 +292,7 @@ if (!url) {
       await persistence.init();
       const { tenants, members } = persistence.repositories;
       for (const [tenant, slug] of [[ctx, 'tenant-a'], [tenantB, 'tenant-b']] as const) {
-        await tenants.insert({ id: tenant.tenantId, slug, name: slug, status: 'active', createdAt: '2026-12-18T10:00:00.000Z' });
+        await tenants.insert(tenantRecord(tenant.tenantId, slug));
       }
       await members.insert(ctx, { id: 'MEM-A' } as never);
       await members.insert(tenantB, { id: 'MEM-B' } as never);
@@ -323,13 +348,20 @@ if (!url) {
         'access_passes', 'class_bookings', 'class_waitlist', 'classes', 'enrollments', 'facility_assets', 'locations',
         'maintenance_tickets', 'members', 'orientation_requests', 'tenant_sessions', 'tenant_settings', 'tenant_users'
       ]);
-      // Every table the repositories use, including any a later migration adds, follows the rules.
+      // Every table the repositories use, including any a later migration adds, follows the rules: all four
+      // statements, except on the platform tables, which get only the ones the adapter runs.
+      const LIMITED: Record<string, boolean[]> = {
+        schema_migrations: [false, false, false, false],
+        platform_users: [true, true, true, false],
+        platform_sessions: [true, true, false, true],
+        platform_audit_events: [true, true, false, false],
+        plans: [true, false, true, false]
+      };
       for (const table of tables) {
-        const used = table.name !== 'schema_migrations';
         expect(table, table.name).toMatchObject({
           enabled: table.tenant_owned,
           forced: table.tenant_owned,
-          granted: [used, used, used, used]
+          granted: LIMITED[table.name] ?? [true, true, true, true]
         });
       }
       const policies = await admin<{ tablename: string; qual: string; with_check: string }>(
@@ -339,6 +371,18 @@ if (!url) {
         expect(policy.qual).toBe("(tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)");
         expect(policy.with_check).toBe(policy.qual);
       }
+      await persistence.close();
+    });
+
+    it('lets the runtime role add audit events, but never change or remove one', async () => {
+      const schema = newSchema();
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      await persistence.repositories.platformAudit.insert(auditEvent({ action: 'tenant.viewed', outcome: 'denied', actorPlatformUserId: 'PLU-1' }));
+      for (const sql of ["UPDATE platform_audit_events SET data = '{}'", 'DELETE FROM platform_audit_events', 'TRUNCATE platform_audit_events']) {
+        await expect(asRuntimeRole(schema, null, sql), sql).rejects.toThrow(/permission denied/);
+      }
+      expect(await persistence.repositories.platformAudit.list({ limit: 10 })).toHaveLength(1);
       await persistence.close();
     });
 
@@ -452,7 +496,7 @@ if (!url) {
         const [mainA, ...othersA] = await repos.locations.list(ctx);
         expect(othersA).toEqual([]);
         expect(mainA).toEqual({
-          id: expect.stringMatching(/^LOC-[0-9a-f-]{36}$/), name: 'Main location', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+          id: expect.stringMatching(/^LOC-[0-9a-f-]{36}$/), name: 'Main location', timezone: 'Asia/Kolkata', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
           address: studioA.address, cityStateZip: studioA.cityStateZip, phone: studioA.phone, email: studioA.email, hours: studioA.hours
         });
         expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: 'Studio A', tagline: 'Strong', classes: [{ id: 'CLS-1' }] });
@@ -463,7 +507,7 @@ if (!url) {
 
         // Tenant B had a class but no studio: a bare main location, and no studio record.
         const [mainB] = await repos.locations.list(tenantB);
-        expect(mainB).toEqual({ id: expect.stringMatching(/^LOC-/), name: 'Main location', createdAt: expect.any(String) });
+        expect(mainB).toEqual({ id: expect.stringMatching(/^LOC-/), name: 'Main location', timezone: 'Asia/Kolkata', createdAt: expect.any(String) });
         expect(await getStudio(tenantB, repos)).toBeNull();
         expect(await repos.classes.findById(tenantB, 'CLS-B')).toEqual({ id: 'CLS-B', name: 'Yoga', locationId: mainB.id });
 

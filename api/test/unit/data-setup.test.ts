@@ -18,7 +18,7 @@ const realReadFileSync = fs.readFileSync;
 
 beforeAll(async () => {
   silenceConsole();
-  for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
+  for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'PLATFORM_ADMIN_EMAIL', 'PLATFORM_ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
   shared = createMemoryPersistence();
   setPersistence(shared);
   repos = shared.repositories;
@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterEach(() => {
   vi.mocked(fs.existsSync).mockRestore?.();
   vi.mocked(fs.readFileSync).mockRestore?.();
-  for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
+  for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'PLATFORM_ADMIN_EMAIL', 'PLATFORM_ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
 });
 
 function withSeedFiles(files: Record<string, unknown>): void {
@@ -46,17 +46,22 @@ describe('initializeData', () => {
   it('creates the default tenant, seeds an empty database, and skips the admin bootstrap when no admin is configured', async () => {
     await setup.initializeData();
     expect(await repos.tenants.list()).toEqual([
-      { id: DEFAULT_TENANT_ID, slug: 'studio', name: 'Default studio', status: 'active', createdAt: expect.any(String) }
+      {
+        id: DEFAULT_TENANT_ID, slug: 'studio', name: 'Default studio', status: 'active', isDemo: false, planCode: 'STARTER',
+        overrides: { maxSeats: null, maxLocations: null, maxActiveMembers: null }, createdAt: expect.any(String)
+      }
     ]);
     expect(await repos.members.count(ctx)).toBe(7);
     expect(await repos.classes.count(ctx)).toBe(5);
     expect(await repos.users.count(ctx)).toBe(0);
+    expect(await repos.platformUsers.list()).toEqual([]);
   });
 
   it.each([
     ['only ADMIN_EMAIL is set', { ADMIN_EMAIL: 'admin@suite.test' }, 'Set both ADMIN_EMAIL and ADMIN_PASSWORD'],
     ['only ADMIN_PASSWORD is set', { ADMIN_PASSWORD: 'suite-admin-password-1' }, 'Set both ADMIN_EMAIL and ADMIN_PASSWORD'],
-    ['ADMIN_PASSWORD is too short', { ADMIN_EMAIL: 'admin@suite.test', ADMIN_PASSWORD: 'short' }, 'ADMIN_PASSWORD must contain at least 12 characters']
+    ['ADMIN_PASSWORD is too short', { ADMIN_EMAIL: 'admin@suite.test', ADMIN_PASSWORD: 'short' }, 'ADMIN_PASSWORD must contain at least 12 characters'],
+    ['only PLATFORM_ADMIN_EMAIL is set', { PLATFORM_ADMIN_EMAIL: 'owner@vendor.test' }, 'Set both PLATFORM_ADMIN_EMAIL and PLATFORM_ADMIN_PASSWORD']
   ])('refuses to start when %s', async (_label, env, error) => {
     Object.assign(process.env, env);
     await expect(setup.initializeData()).rejects.toThrow(error);
@@ -74,6 +79,21 @@ describe('initializeData', () => {
     await setup.initializeData();
     expect(await repos.users.listByRoles(ctx, ['admin'])).toHaveLength(1);
     expect(await repos.members.count(ctx)).toBe(6);
+  });
+
+  it('bootstraps the platform admin only while there is no platform account, and records it', async () => {
+    Object.assign(process.env, { PLATFORM_ADMIN_EMAIL: ' Owner@Vendor.Test ', PLATFORM_ADMIN_PASSWORD: 'suite-platform-password-1' });
+    await setup.initializeData();
+    const [first, ...others] = await repos.platformUsers.list();
+    expect(others).toEqual([]);
+    expect(first).toMatchObject({ email: 'owner@vendor.test', role: 'platform-admin', active: true, mustChangePassword: false });
+    expect(await repos.platformAudit.list({ limit: 10 })).toEqual([expect.objectContaining({
+      action: 'platform-user.created', outcome: 'success', actorPlatformUserId: null, targetPlatformUserId: first.id
+    })]);
+
+    process.env.PLATFORM_ADMIN_EMAIL = 'second@vendor.test';
+    await setup.initializeData();
+    expect(await repos.platformUsers.list()).toEqual([first]);
   });
 
   it('refuses to bootstrap the admin over an existing non-admin account with that email', async () => {
@@ -167,19 +187,19 @@ describe('seedDefaultData', () => {
   });
 });
 
-describe('getDefaultSeedCounts', () => {
-  it('counts the default seed members and studio', () => {
-    expect(setup.getDefaultSeedCounts()).toEqual({ members: 7, studios: 1 });
+describe('getSeedMemberCount', () => {
+  it('counts the seed members', () => {
+    expect(setup.getSeedMemberCount()).toBe(7);
   });
 
-  it('counts zero when the seed files are missing', () => {
-    withSeedFiles({ 'members.json': undefined, 'studio.json': undefined });
-    expect(setup.getDefaultSeedCounts()).toEqual({ members: 0, studios: 0 });
+  it('counts zero when the seed file is missing', () => {
+    withSeedFiles({ 'members.json': undefined });
+    expect(setup.getSeedMemberCount()).toBe(0);
   });
 
   it('rejects a member seed that is not an array', () => {
     withSeedFiles({ 'members.json': { not: 'an array' } });
-    expect(() => setup.getDefaultSeedCounts()).toThrow('The default member seed must be a JSON array.');
+    expect(() => setup.getSeedMemberCount()).toThrow('The default member seed must be a JSON array.');
   });
 });
 
@@ -256,7 +276,7 @@ describe('seed profiles', () => {
 
   it('seeds and counts from database/seeds/dev/ with the dev profile', async () => {
     process.env.SEED_PROFILE = 'dev';
-    expect(setup.getDefaultSeedCounts()).toEqual({ members: 7, studios: 1 });
+    expect(setup.getSeedMemberCount()).toBe(7);
     await setup.seedDefaultData(ctx, repos);
     expect(await getStudio(ctx, repos)).toMatchObject({ name: 'DEV LOCAL STUDIO' });
     expect(await repos.members.findById(ctx, 'MEM-2001')).toMatchObject({ email: 'alex@dev.test' });

@@ -5,8 +5,10 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hashPassword } from '../auth.js';
-import { readBootstrapAdmin, readSeedProfile, type SeedProfile } from '../config.js';
+import { readBootstrapAdmin, readBootstrapPlatformAdmin, readSeedProfile, type SeedProfile } from '../config.js';
 import type { Member, StudioDetails } from '../types.js';
+import { NO_OVERRIDES } from './plans.js';
+import { auditEvent } from './platform.js';
 import { saveStudio } from './studio.js';
 import { getPersistence, unitOfWork, type Repositories } from './persistence.js';
 import { DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, systemContext, type TenantContext } from './tenancy.js';
@@ -35,6 +37,10 @@ async function ensureDefaultTenant({ tenants }: Repositories): Promise<void> {
       slug: DEFAULT_TENANT_SLUG,
       name: DEFAULT_TENANT_NAME,
       status: 'active',
+      isDemo: false,
+      // The features it had under the retired license, which was STARTER unless another one was installed.
+      planCode: 'STARTER',
+      overrides: NO_OVERRIDES,
       createdAt: new Date().toISOString()
     });
   } catch (error) {
@@ -42,12 +48,34 @@ async function ensureDefaultTenant({ tenants }: Repositories): Promise<void> {
   }
 }
 
-/** Prepares the store, creates the default tenant, bootstraps the first admin, and seeds an empty database. Runs at startup. */
+/** Creates the configured platform administrator while there is no platform account at all. */
+async function bootstrapPlatformAdmin(): Promise<void> {
+  const configured = readBootstrapPlatformAdmin(process.env);
+  if (!configured) return;
+  const passwordHash = await hashPassword(configured.password);
+  // In one unit of work: another API process may be starting at the same time.
+  const created = await unitOfWork().runPlatform(async ({ platformUsers, platformAudit }) => {
+    if ((await platformUsers.list()).length > 0) return false;
+    const id = `PLU-${randomUUID()}`;
+    await platformUsers.insert({
+      id, email: configured.email, passwordHash, role: 'platform-admin', active: true, mustChangePassword: false,
+      createdAt: new Date().toISOString()
+    });
+    await platformAudit.insert(auditEvent({
+      action: 'platform-user.created', outcome: 'success', actorPlatformUserId: null, targetPlatformUserId: id, details: { role: 'platform-admin' }
+    }));
+    return true;
+  });
+  if (created) console.log(`🔐 Bootstrapped platform administrator ${configured.email}`);
+}
+
+/** Prepares the store, creates the default tenant, bootstraps the first admins, and seeds an empty database. Runs at startup. */
 export async function initializeData(): Promise<void> {
   // Fail at startup, not at the first reset, when SEED_PROFILE is wrong.
   getSeedProfile();
   const persistence = getPersistence();
   await persistence.init();
+  await bootstrapPlatformAdmin();
   await ensureDefaultTenant(persistence.repositories);
   const ctx = systemContext('startup');
   const { users, members } = persistence.repositories;
@@ -120,19 +148,16 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
   }
 }
 
-export function getDefaultSeedCounts(): { members: number; studios: number } {
+/** How many members a reset would leave. */
+export function getSeedMemberCount(): number {
   const membersSeedPath = seedPath('members.json');
-  const studioSeedPath = seedPath('studio.json');
   const members: unknown = fs.existsSync(membersSeedPath)
     ? JSON.parse(fs.readFileSync(membersSeedPath, 'utf-8'))
     : [];
   if (!Array.isArray(members)) {
     throw new Error('The default member seed must be a JSON array.');
   }
-  return {
-    members: members.length,
-    studios: fs.existsSync(studioSeedPath) ? 1 : 0
-  };
+  return members.length;
 }
 
 /** Restores the seed data and removes member accounts and member activity, keeping staff and branding. */

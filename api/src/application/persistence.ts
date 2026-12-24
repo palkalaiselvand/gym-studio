@@ -8,7 +8,7 @@
 // - Tenant-owned repositories take a TenantContext first and see only that tenant's records. A tenant's
 //   records can be written only once the tenant exists (TenantRepository).
 // - Platform repositories take no TenantContext and hold platform metadata, never member data:
-//   TenantRepository. LicenseRepository is a deployment-wide store of the retired licensing model and is
+//   TenantRepository, PlanRepository, and the ones in platform.ts. LicenseRepository is a deployment-wide store of the retired licensing model and is
 //   removed in milestone 6.6.
 // - Records are values: changing a record a repository returned, or one a caller passed in, never changes
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
@@ -30,9 +30,13 @@ import type {
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  PlanCode,
+  PlanOverrides,
   StudioClass,
   StudioDetails
 } from '../types.js';
+import type { PlanRepository, TenantUsageRepository } from './plans.js';
+import type { PlatformAuditRepository, PlatformSessionRepository, PlatformUserRepository } from './platform.js';
 import type { TenantContext, TenantStatus, UserRole } from './tenancy.js';
 
 // ---------------------------------------------------------------------------------------------------
@@ -46,7 +50,7 @@ export type LocationField = (typeof LOCATION_FIELDS)[number];
  * A physical site of the tenant (Pillar 8 §2). The tenant's first location holds the studio record's address,
  * contact details, and hours; classes, facility assets, and maintenance tickets belong to one location.
  */
-export type LocationRecord = { id: string; name: string; createdAt: string } & Pick<StudioDetails, LocationField>;
+export type LocationRecord = { id: string; name: string; /** IANA name */ timezone: string; createdAt: string } & Pick<StudioDetails, LocationField>;
 
 /** The tenant-level part of the studio record: everything but the first location's fields. */
 export type StudioProfile = Omit<StudioDetails, LocationField>;
@@ -106,6 +110,12 @@ export interface TenantRecord {
   slug: string;
   name: string;
   status: TenantStatus;
+  /** A sales demo with sample data only (milestone 6.5). */
+  isDemo: boolean;
+  /** Names a stored plan. */
+  planCode: PlanCode;
+  /** The tenant's own limits in place of the plan's. */
+  overrides: PlanOverrides;
   createdAt: string;
 }
 
@@ -134,8 +144,13 @@ export interface TenantRepository {
   findById(id: string): Promise<TenantRecord | null>;
   /** The tenant a public URL names (/api/public/t/{slug}/…). */
   findBySlug(slug: string): Promise<TenantRecord | null>;
-  /** Rejects a tenant whose id or slug is taken. */
+  /** Rejects a tenant whose id or slug is taken, or whose plan does not exist. */
   insert(tenant: TenantRecord): Promise<void>;
+  /**
+   * Sets the given fields and leaves the others unchanged; does nothing when there is no such tenant. Rejects a plan
+   * that does not exist.
+   */
+  update(id: string, changes: Partial<Pick<TenantRecord, 'name' | 'status' | 'planCode' | 'overrides'>>): Promise<void>;
 }
 
 export interface MemberRepository {
@@ -329,8 +344,17 @@ export interface OrientationRequestRepository {
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
-export interface Repositories {
+/** The repositories that belong to no tenant. */
+export interface PlatformRepositories {
   tenants: TenantRepository;
+  plans: PlanRepository;
+  platformUsers: PlatformUserRepository;
+  platformSessions: PlatformSessionRepository;
+  platformAudit: PlatformAuditRepository;
+}
+
+export interface Repositories extends PlatformRepositories {
+  usage: TenantUsageRepository;
   members: MemberRepository;
   locations: LocationRepository;
   classes: ClassRepository;
@@ -361,6 +385,12 @@ export interface Repositories {
  */
 export interface UnitOfWork {
   run<T>(ctx: TenantContext, work: (repos: Repositories) => Promise<T>): Promise<T>;
+  /**
+   * The same guarantees for a change to the platform's own records: these units of work never interleave with each
+   * other, and they serve no tenant. A change to one tenant's plan or status belongs in that tenant's `run`, which
+   * serves the platform repositories too.
+   */
+  runPlatform<T>(work: (repos: PlatformRepositories) => Promise<T>): Promise<T>;
 }
 
 export interface Persistence {

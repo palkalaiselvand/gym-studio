@@ -1,6 +1,6 @@
 // The deployment's settings (environment variables, see .env.example), checked together at startup, so a wrong
 // one stops the API with a message that names it instead of failing a request later. Messages never repeat a
-// value: DATABASE_URL and ADMIN_PASSWORD are secrets.
+// value: DATABASE_URL and the passwords are secrets.
 import { z } from 'zod';
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -35,17 +35,23 @@ export function readSeedProfile(env: Environment): SeedProfile {
   return parsed.data;
 }
 
-/** The first administrator to create, or null when none is configured. */
-export function readBootstrapAdmin(env: Environment): BootstrapAdmin | null {
-  const email = env.ADMIN_EMAIL?.trim().toLowerCase();
-  const password = env.ADMIN_PASSWORD;
+function readBootstrapAccount(env: Environment, prefix: 'ADMIN' | 'PLATFORM_ADMIN', account: string): BootstrapAdmin | null {
+  const [emailName, passwordName] = [`${prefix}_EMAIL`, `${prefix}_PASSWORD`];
+  const email = env[emailName]?.trim().toLowerCase();
+  const password = env[passwordName];
   if (!email && !password) return null;
-  if (!email || !password) throw new Error('Set both ADMIN_EMAIL and ADMIN_PASSWORD to bootstrap the first admin account');
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error('ADMIN_EMAIL must be an email address');
-  if (password.length < 12) throw new Error('ADMIN_PASSWORD must contain at least 12 characters');
-  if (password.length > 128) throw new Error('ADMIN_PASSWORD must contain at most 128 characters');
+  if (!email || !password) throw new Error(`Set both ${emailName} and ${passwordName} to bootstrap the first ${account} account`);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error(`${emailName} must be an email address`);
+  if (password.length < 12) throw new Error(`${passwordName} must contain at least 12 characters`);
+  if (password.length > 128) throw new Error(`${passwordName} must contain at most 128 characters`);
   return { email, password };
 }
+
+/** The first administrator of the default tenant to create, or null when none is configured. */
+export const readBootstrapAdmin = (env: Environment) => readBootstrapAccount(env, 'ADMIN', 'admin');
+
+/** The platform administrator to create when there is no platform account yet, or null when none is configured. */
+export const readBootstrapPlatformAdmin = (env: Environment) => readBootstrapAccount(env, 'PLATFORM_ADMIN', 'platform admin');
 
 function hasProtocol(value: string, protocols: readonly string[]): boolean {
   return URL.canParse(value) && protocols.includes(new URL(value).protocol);
@@ -86,6 +92,7 @@ export function loadConfig(env: Environment): Config {
   const problems = [
     ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)),
     ...problem(() => readBootstrapAdmin(env)),
+    ...problem(() => readBootstrapPlatformAdmin(env)),
     ...problem(() => readSeedProfile(env))
   ];
   if (problems.length > 0) {

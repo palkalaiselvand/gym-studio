@@ -9,7 +9,7 @@ import { vi, type MockInstance } from 'vitest';
 import type { Repositories } from '../../src/application/persistence.js';
 import type { TenantContext } from '../../src/application/tenancy.js';
 import { runSql } from './database.js';
-import { ADMIN, freePort } from './server.js';
+import { ADMIN, freePort, PLATFORM_ADMIN } from './server.js';
 
 export interface InProcessServer {
   baseUrl: string;
@@ -37,7 +37,10 @@ async function start(): Promise<InProcessServer> {
   const schema = process.env.DATABASE_SCHEMA;
   if (!schema) throw new Error('test/helpers/setup.ts did not set DATABASE_SCHEMA');
   const port = await freePort();
-  Object.assign(process.env, { PORT: String(port), ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password });
+  Object.assign(process.env, {
+    PORT: String(port), ADMIN_EMAIL: ADMIN.email, ADMIN_PASSWORD: ADMIN.password,
+    PLATFORM_ADMIN_EMAIL: PLATFORM_ADMIN.email, PLATFORM_ADMIN_PASSWORD: PLATFORM_ADMIN.password
+  });
 
   // Capture the lifecycle timer callback so tests can run it without waiting 60 s.
   const setIntervalSpy = vi.spyOn(globalThis, 'setInterval');

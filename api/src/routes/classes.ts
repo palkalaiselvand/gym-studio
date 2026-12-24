@@ -5,7 +5,8 @@ import { repositories, reservationKey, unitOfWork, type ClassBooking, type Repos
 import { renumberWaitlist } from '../application/waitlist.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type { ClassWaitlistEntry } from '../types.js';
-import { requireAuth, requireLicenseFeature, requireRoles, tenantContext } from '../auth.js';
+import { requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { requirePlanFeature } from '../plan-feature.js';
 import { HttpError, respondToError } from '../http/errors.js';
 import { pathId, readQuery } from '../http/request.js';
 import { classListQuery } from '../http/schemas.js';
@@ -108,7 +109,7 @@ router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchi
   }
 });
 
-router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request, res: Response) => {
+router.post('/:id/waitlist', requireAuth, requireRoles('member'), requirePlanFeature('class-booking'), async (req: Request, res: Response) => {
   try {
     const id = pathId(req);
     const ctx = tenantContext(req);
@@ -192,7 +193,7 @@ router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: 
 });
 
 // POST /api/classes/:id/book - Reserve spot in a class
-router.post('/:id/book', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request, res: Response) => {
+router.post('/:id/book', requireAuth, requireRoles('member'), requirePlanFeature('class-booking'), async (req: Request, res: Response) => {
   try {
     const id = pathId(req);
     const ctx = tenantContext(req);

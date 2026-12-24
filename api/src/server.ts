@@ -7,6 +7,7 @@ import { loadConfig, type Config } from './config.js';
 import { handleError } from './http/errors.js';
 import { assignRequestId, refuseUnstorableText } from './http/request.js';
 import { createPostgresPersistence } from './infrastructure/persistence/postgres/index.js';
+import locationsRouter from './routes/locations.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
@@ -19,7 +20,13 @@ import accessRouter from './routes/access.js';
 import facilityRouter from './routes/facility.js';
 import supportRouter from './routes/support.js';
 import orientationsRouter from './routes/orientations.js';
+import planRouter from './routes/plan.js';
 import publicRouter from './routes/public.js';
+import platformAuthRouter from './routes/platformAuth.js';
+import platformAuditRouter from './routes/platformAudit.js';
+import platformUsersRouter from './routes/platformUsers.js';
+import platformPlansRouter from './routes/platformPlans.js';
+import platformTenantsRouter from './routes/platformTenants.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
 /** The checked settings. The API does not start with wrong ones. */
@@ -69,7 +76,15 @@ app.use('/api/access', accessRouter);
 app.use('/api/facility', facilityRouter);
 app.use('/api/support', supportRouter);
 app.use('/api/orientations', orientationsRouter);
+app.use('/api/plan', planRouter);
+app.use('/api/locations', locationsRouter);
 app.use('/api/public/t/:slug', publicRouter);
+// The vendor's console: platform sessions only (platform-auth.ts).
+app.use('/api/platform/auth', platformAuthRouter);
+app.use('/api/platform/audit', platformAuditRouter);
+app.use('/api/platform/users', platformUsersRouter);
+app.use('/api/platform/plans', platformPlansRouter);
+app.use('/api/platform/tenants', platformTenantsRouter);
 
 // 404 Handler
 app.use((_req, res) => {

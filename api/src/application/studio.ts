@@ -6,8 +6,10 @@ import type { StudioDetails } from '../types.js';
 import { LOCATION_FIELDS, type LocationField, type LocationRecord, type Repositories, type StudioProfile } from './persistence.js';
 import type { TenantContext } from './tenancy.js';
 
-/** The name the main location gets when this module creates it; locations are renamed with location management (6.4). */
+/** The name the main location gets when this module creates it. Admins can rename it (routes/locations.ts). */
 export const MAIN_LOCATION_NAME = 'Main location';
+/** What a location gets unless its creator names another zone. */
+export const DEFAULT_TIME_ZONE = 'Asia/Kolkata';
 
 const isLocationField = (key: string): boolean => (LOCATION_FIELDS as readonly string[]).includes(key);
 
@@ -47,7 +49,9 @@ export async function saveStudio(ctx: TenantContext, studio: Partial<StudioDetai
     await repos.locations.save(ctx, { ...main, ...locationFields(studio) });
   } else {
     mainId = `LOC-${randomUUID()}`;
-    const location = { id: mainId, name: MAIN_LOCATION_NAME, createdAt: new Date().toISOString(), ...locationFields(studio) };
+    const location = {
+      id: mainId, name: MAIN_LOCATION_NAME, timezone: DEFAULT_TIME_ZONE, createdAt: new Date().toISOString(), ...locationFields(studio)
+    };
     await repos.locations.insert(ctx, location as LocationRecord);
   }
   await repos.settings.saveStudioProfile(ctx, profileOf(studio));

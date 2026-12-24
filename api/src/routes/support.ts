@@ -70,7 +70,7 @@ router.get('/export', requireAuth, requireRoles('admin'), async (req: Request, r
   try {
     const ctx = tenantContext(req);
     const repos = repositories();
-    const [members, studio, classes, bookings, waitlist, enrollments, assets, tickets, users, branding, orientations] =
+    const [members, studio, classes, bookings, waitlist, enrollments, assets, tickets, users, branding, orientations, locations] =
       await Promise.all([
         repos.members.list(ctx),
         getStudio(ctx, repos),
@@ -82,7 +82,8 @@ router.get('/export', requireAuth, requireRoles('admin'), async (req: Request, r
         repos.maintenanceTickets.list(ctx),
         repos.users.list(ctx),
         repos.settings.getBranding(ctx),
-        repos.orientationRequests.list(ctx)
+        repos.orientationRequests.list(ctx),
+        repos.locations.list(ctx)
       ]);
 
     const filename = `gym-studio-export-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
@@ -106,6 +107,8 @@ router.get('/export', requireAuth, requireRoles('admin'), async (req: Request, r
         members,
         // Export format version 1: the studio record, composed of the profile and the main location.
         studios: studio === null ? [] : [studio],
+        // Every location, the main one first.
+        locations,
         classes,
         classBookings: bookings,
         classWaitlist: waitlist,

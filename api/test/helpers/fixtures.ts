@@ -1,7 +1,8 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
-import { ApiClient, signIn } from './client.js';
-import { ADMIN } from './server.js';
+import type { PlanCode, PlanFeature, PlanOverrides, PlatformTenant } from '../../../contract/api-contract.js';
+import { ApiClient, signIn, signInPlatform } from './client.js';
+import { ADMIN, PLATFORM_ADMIN } from './server.js';
 
 /** Any running API: a child-process TestServer or an in-process server. */
 export interface ApiServer {
@@ -85,7 +86,31 @@ export async function createStaff(server: ApiServer, admin: ApiClient, role: 'st
   return { id: response.body.data.id, email, client: await signIn(server.baseUrl, email, STAFF_PASSWORD) };
 }
 
-const STARTER_FEATURES = ['member-directory', 'class-booking', 'brand-customization'];
+const STARTER_FEATURES: PlanFeature[] = ['member-directory', 'class-booking', 'brand-customization'];
+
+/**
+ * Puts a tenant (the default one unless `slug` says otherwise) on a plan, with these limits of its own and no others.
+ * `setPlan(server)` restores what every tenant starts with.
+ */
+export async function setPlan(
+  server: ApiServer,
+  { planCode = 'STARTER', slug = 'studio', ...overrides }: { planCode?: PlanCode; slug?: string } & Partial<PlanOverrides> = {}
+): Promise<PlatformTenant> {
+  const platform = await signInPlatform(server.baseUrl, PLATFORM_ADMIN);
+  const tenants: PlatformTenant[] = (await platform.get('/api/platform/tenants')).body.data;
+  const path = `/api/platform/tenants/${tenants.find((tenant) => tenant.slug === slug)!.id}`;
+  expect((await platform.put(`${path}/plan`, { planCode })).status).toBe(200);
+  const response = await platform.put(`${path}/limits`, { maxSeats: null, maxLocations: null, maxActiveMembers: null, ...overrides });
+  expect(response.status, response.text).toBe(200);
+  return response.body.data;
+}
+
+/** Changes the features of the STARTER plan, for every tenant on it; `setStarterFeatures(server)` restores them. */
+export async function setStarterFeatures(server: ApiServer, features: PlanFeature[] = STARTER_FEATURES): Promise<void> {
+  const platform = await signInPlatform(server.baseUrl, PLATFORM_ADMIN);
+  const response = await platform.put('/api/platform/plans/STARTER', { maxLocations: 1, includedSeats: 3, maxActiveMembers: 500, features });
+  expect(response.status, response.text).toBe(200);
+}
 
 /** Writes the development-only unsigned license (allowed outside production without LICENSE_PUBLIC_KEY). */
 export async function setLicense(admin: ApiClient, overrides: Record<string, unknown> = {}) {

@@ -1,9 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, createStaff, MEMBER_PASSWORD, setLicense, signInAdmin } from '../helpers/fixtures.js';
+import { activeMember, createStaff, MEMBER_PASSWORD, setPlan, setStarterFeatures, signInAdmin } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
-
-const GROWTH_FEATURES = ['member-directory', 'class-booking', 'facility-ops', 'brand-customization', 'network-roaming'];
 
 let server: TestServer;
 let admin: ApiClient;
@@ -50,19 +48,19 @@ describe('studio details', () => {
     expect(response.body.data).toEqual(before);
   });
 
-  it('gates partner-network edits on the network-roaming entitlement, ignoring unchanged network data', async () => {
+  it('gates partner-network edits on the plan\'s network-roaming feature, ignoring unchanged network data', async () => {
     const current = (await admin.get('/api/studio')).body.data;
     const blocked = await admin.put('/api/studio', { partnerGyms: [] });
     expect(blocked.status).toBe(403);
-    expect(blocked.body.error).toMatch(/not included in the deployment's STARTER license/);
+    expect(blocked.body.error).toBe("This feature is not included in your studio's STARTER plan.");
 
     expect((await admin.put('/api/studio', { partnerGyms: current.partnerGyms, tagline: 'Same network data' })).status).toBe(200);
 
-    await setLicense(admin, { sku: 'GROWTH', features: GROWTH_FEATURES, maxStudios: 3 });
+    await setPlan(server, { planCode: 'GROWTH' });
     const allowed = await admin.put('/api/studio', { partnerGyms: [], merchantPerks: [] });
     expect(allowed.status, allowed.text).toBe(200);
     expect(allowed.body.data.partnerGyms).toEqual([]);
-    await setLicense(admin);
+    await setPlan(server);
   });
 });
 
@@ -84,22 +82,22 @@ describe('branding', () => {
     expect((await staff.put('/api/branding', valid)).status).toBe(403);
   });
 
-  it('requires the brand-customization entitlement', async () => {
-    await setLicense(admin, { features: ['member-directory', 'class-booking'] });
+  it('requires the plan\'s brand-customization feature', async () => {
+    await setStarterFeatures(server, ['member-directory', 'class-booking']);
     const response = await admin.put('/api/branding', valid);
     expect(response.status).toBe(403);
     expect(response.body.error).toMatch(/not included/);
-    await setLicense(admin);
+    await setStarterFeatures(server);
   });
 });
 
-describe('class booking entitlement', () => {
-  it('blocks booking and waitlisting when class-booking is not licensed', async () => {
+describe('the class-booking feature', () => {
+  it('blocks booking and waitlisting when the plan does not include class-booking', async () => {
     const member = await activeMember(server, admin);
-    await setLicense(admin, { features: ['member-directory', 'brand-customization'] });
+    await setStarterFeatures(server, ['member-directory', 'brand-customization']);
     expect((await member.client.post('/api/classes/CLS-3/book')).status).toBe(403);
     expect((await member.client.post('/api/classes/CLS-3/waitlist')).status).toBe(403);
-    await setLicense(admin);
+    await setStarterFeatures(server);
   });
 });
 
@@ -127,12 +125,12 @@ describe('demo data reset', () => {
     expect((await staff.post('/api/seed/reset')).status).toBe(403);
   });
 
-  it('refuses when the seed data would exceed the licensed member limit', async () => {
-    await setLicense(admin, { maxMembers: 5 });
+  it('refuses when the seed data would exceed the plan\'s member limit', async () => {
+    await setPlan(server, { maxActiveMembers: 5 });
     const response = await admin.post('/api/seed/reset');
     expect(response.status).toBe(403);
-    expect(response.body.error).toMatch(/exceeds this deployment's licensed capacity/);
-    await setLicense(admin);
+    expect(response.body.error).toMatch(/more members than the plan of your studio allows/);
+    await setPlan(server);
   });
 
   it('restores the seed members and removes member accounts, keeping staff and branding', async () => {

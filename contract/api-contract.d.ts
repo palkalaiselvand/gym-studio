@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '1.0';
+export type ApiContractVersion = '1.1';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -409,3 +409,210 @@ export interface StudioDetails {
   facilityAssets?: FacilityAsset[];
   maintenanceTickets?: MaintenanceTicket[];
 }
+
+// ---------------------------------------------------------------------------------------------------
+// The platform console (/api/platform/...): the vendor's own accounts, and tenant metadata. Never member data.
+
+export type PlatformRole = 'platform-admin' | 'platform-sales';
+
+export interface PlatformUser {
+  id: string;
+  email: string;
+  role: PlatformRole;
+  active: boolean;
+  /** Set while the account has a temporary password: it can only change its password and sign out until then. */
+  mustChangePassword: boolean;
+  createdAt: string;
+}
+
+/** Answers sign-in, "me", and a password change. */
+export interface PlatformSession {
+  user: PlatformUser;
+  /** Send it as X-CSRF-Token with every request that is not a GET. */
+  csrfToken: string;
+}
+
+export interface PlatformLoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface PlatformPasswordChange {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
+
+export type PlatformAuditAction =
+  | 'session.signed-in'
+  | 'platform-user.listed'
+  | 'platform-user.created'
+  | 'platform-user.enabled'
+  | 'platform-user.disabled'
+  | 'platform-user.role-changed'
+  | 'platform-user.password-reset'
+  | 'platform-user.password-changed'
+  | 'audit.viewed'
+  | 'plan.listed'
+  | 'plan.updated'
+  | 'tenant.listed'
+  | 'tenant.viewed'
+  | 'tenant.created'
+  | 'tenant.plan-changed'
+  | 'tenant.limits-changed'
+  | 'tenant.suspended'
+  | 'tenant.reactivated'
+  | 'tenant.offboarded'
+  | 'tenant.deleted'
+  | 'demo.created'
+  | 'demo.reset'
+  | 'demo.deleted';
+
+/** One platform action or attempt. It names accounts and tenants by id only, and never holds member data or secrets. */
+export interface PlatformAuditEvent {
+  id: string;
+  occurredAt: string;
+  /** Null for startup, and for a sign-in that matched no account. */
+  actorPlatformUserId: string | null;
+  action: PlatformAuditAction;
+  outcome: PlatformAuditOutcome;
+  /** The tenant the action was about. It may have been deleted since. */
+  tenantId: string | null;
+  /** The platform account the action was about. */
+  targetPlatformUserId: string | null;
+  /** What changed: roles, plan codes, and limits. */
+  details: Record<string, string | number | boolean | null>;
+}
+
+/** GET /api/platform/audit query. */
+export interface PlatformAuditQuery {
+  tenantId?: string;
+  action?: PlatformAuditAction;
+  /** 1 to 200, default 50. */
+  limit?: number;
+  /** The id of the last event of the previous page. */
+  before?: string;
+}
+
+export interface PlatformAuditPage {
+  /** Newest first. */
+  events: PlatformAuditEvent[];
+  /** Pass it as `before` to read the next page; null on the last page. */
+  nextBefore: string | null;
+}
+
+export interface PlatformUserCreate {
+  email: string;
+  role: PlatformRole;
+}
+
+export interface PlatformUserRoleChange {
+  role: PlatformRole;
+}
+
+/** Answers account creation and a password reset. */
+export interface PlatformUserCredentials {
+  user: PlatformUser;
+  /** Shown this once and stored only as a hash. The account must change it at its next sign-in. */
+  temporaryPassword: string;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Plans, limits, and tenants
+
+export type PlanCode = 'STARTER' | 'GROWTH' | 'ENTERPRISE';
+
+export type PlanFeature =
+  | 'member-directory'
+  | 'class-booking'
+  | 'facility-ops'
+  | 'brand-customization'
+  | 'network-roaming'
+  | 'advanced-admin'
+  | 'support-portal';
+
+export interface Plan {
+  code: PlanCode;
+  maxLocations: number;
+  includedSeats: number;
+  maxActiveMembers: number;
+  features: PlanFeature[];
+}
+
+/** Replaces a plan's definition, for every tenant on it. */
+export type PlanUpdate = Omit<Plan, 'code'>;
+
+/** A tenant's own limits, each null where the plan's applies. */
+export interface PlanOverrides {
+  maxSeats: number | null;
+  maxLocations: number | null;
+  maxActiveMembers: number | null;
+}
+
+/** The limits that apply to a tenant: its plan's, or its own where it has an override. */
+export interface PlanLimits {
+  maxSeats: number;
+  maxLocations: number;
+  maxActiveMembers: number;
+}
+
+/** How much of its limits a tenant uses. It can be over a limit that was lowered since: what exists stays. */
+export interface TenantUsage {
+  /** Active admin, staff, and franchise-owner accounts. */
+  seats: number;
+  locations: number;
+  /** Every member record, whatever its status. */
+  members: number;
+}
+
+export type TenantStatus = 'active' | 'suspended' | 'offboarding' | 'deleted';
+
+/** A tenant as the platform console sees it. */
+export interface PlatformTenant {
+  id: string;
+  slug: string;
+  name: string;
+  status: TenantStatus;
+  isDemo: boolean;
+  createdAt: string;
+  planCode: PlanCode;
+  overrides: PlanOverrides;
+  limits: PlanLimits;
+  usage: TenantUsage;
+}
+
+export interface TenantPlanChange {
+  planCode: PlanCode;
+}
+
+/** What a tenant's admin sees of its own plan (GET /api/plan), for example "1 of 3 seats used". */
+export interface TenantPlanSummary {
+  planCode: PlanCode;
+  features: PlanFeature[];
+  limits: PlanLimits;
+  usage: TenantUsage;
+}
+
+/** One of the tenant's sites. The main location also holds the studio record's address, contact details, and hours. */
+export interface StudioLocation {
+  id: string;
+  name: string;
+  /** An IANA time zone name, such as Asia/Kolkata. */
+  timezone: string;
+  address: string;
+  cityStateZip: string;
+  phone: string;
+  email: string;
+  hours: StudioDetails['hours'];
+  /** The tenant's first location. */
+  isMain: boolean;
+  createdAt: string;
+}
+
+/** Everything but the name may be left out: the time zone is then Asia/Kolkata, and the other fields empty. */
+export type LocationCreate = Pick<StudioLocation, 'name'>
+  & Partial<Pick<StudioLocation, 'timezone' | 'address' | 'cityStateZip' | 'phone' | 'email' | 'hours'>>;
+
+/** Fields left out stay as they are. */
+export type LocationUpdate = Partial<LocationCreate>;

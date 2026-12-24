@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { repositories } from '../application/persistence.js';
-import { requireAuth, requireLicenseFeature, requireRoles, tenantContext } from '../auth.js';
+import { requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { requirePlanFeature } from '../plan-feature.js';
 import { getBranding, validateBranding } from '../branding.js';
 import { respondToError } from '../http/errors.js';
 
@@ -17,7 +18,7 @@ export async function getPublicBranding(req: Request, res: Response) {
 
 router.get('/', getPublicBranding);
 
-router.put('/', requireAuth, requireRoles('admin'), requireLicenseFeature('brand-customization'), async (req: Request, res: Response) => {
+router.put('/', requireAuth, requireRoles('admin'), requirePlanFeature('brand-customization'), async (req: Request, res: Response) => {
   try {
     const { value, error } = validateBranding(req.body);
     if (!value) return res.status(400).json({ success: false, error });

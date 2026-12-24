@@ -52,6 +52,9 @@ import type {
   OrientationRequest
 } from '../../../types.js';
 import { APP_ROLE, MIGRATIONS } from './migrations.js';
+import { planRepository, tenantUsageRepository } from './plans.js';
+import { platformAuditRepository, platformSessionRepository, platformUserRepository } from './platform.js';
+import { json, record, records, type Queryable } from './queries.js';
 
 export interface PostgresOptions {
   /** A postgres:// URL. */
@@ -62,32 +65,16 @@ export interface PostgresOptions {
   maxConnections?: number;
 }
 
-/** Runs a query: inside the current unit of work, or in a transaction of its own. */
-interface Queryable {
-  query<R extends pg.QueryResultRow = any>(sql: string, params?: unknown[]): Promise<pg.QueryResult<R>>;
-}
-
 /** The unit of work in progress in the current async context. */
 interface Transaction {
   client: pg.PoolClient;
-  tenantId: string;
+  /** Null for the platform's own units of work. */
+  tenantId: string | null;
 }
 
 // Keys of the transaction-level advisory locks (first half of the two-key form; the second is a hash).
 const MIGRATION_LOCK = 61_001;
 const UNIT_OF_WORK_LOCK = 61_002;
-
-const json = (value: unknown): string => JSON.stringify(value);
-
-async function records<T>(db: Queryable, sql: string, params: unknown[]): Promise<T[]> {
-  const result = await db.query<{ data: T }>(sql, params);
-  return result.rows.map((row) => row.data);
-}
-
-async function record<T>(db: Queryable, sql: string, params: unknown[]): Promise<T | null> {
-  const [first] = await records<T>(db, sql, params);
-  return first ?? null;
-}
 
 async function count(db: Queryable, table: string): Promise<number> {
   const result = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM ${table} WHERE tenant_id = $1`, []);
@@ -119,14 +106,15 @@ function statements(table: string) {
  * Runs statements for one tenant. `$1` is always the tenant id, put before the caller's parameters, so every
  * statement filters by the tenant itself (the first isolation layer); row-level security is the second.
  */
-type TenantScope = (ctx: TenantContext) => Queryable;
+export type TenantScope = (ctx: TenantContext) => Queryable;
 
 function tenantRepository(db: Queryable): TenantRepository {
   return {
     list: () => records<TenantRecord>(db, 'SELECT data FROM tenants', []),
     findById: (id) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE id = $1', [id]),
     findBySlug: (slug) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE slug = $1', [slug]),
-    async insert(tenant) { await db.query('INSERT INTO tenants (data) VALUES ($1::jsonb)', [json(tenant)]); }
+    async insert(tenant) { await db.query('INSERT INTO tenants (data) VALUES ($1::jsonb)', [json(tenant)]); },
+    async update(id, changes) { await db.query('UPDATE tenants SET data = data || $2::jsonb WHERE id = $1', [id, json(changes)]); }
   };
 }
 
@@ -416,7 +404,7 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     const transaction = transactions.getStore();
     if (transaction) {
       if (tenantId !== null && tenantId !== transaction.tenantId) {
-        throw new Error(`This unit of work belongs to tenant ${transaction.tenantId}; tenant ${tenantId} cannot use it`);
+        throw new Error(`This unit of work belongs to ${transaction.tenantId === null ? 'the platform' : `tenant ${transaction.tenantId}`}; tenant ${tenantId} cannot use it`);
       }
       return transaction.client.query(sql, params);
     }
@@ -429,6 +417,11 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
   const on: TenantScope = (ctx) => ({ query: (sql, params = []) => query(ctx.tenantId, sql, [ctx.tenantId, ...params]) });
   return {
     tenants: tenantRepository(platform),
+    plans: planRepository(platform),
+    usage: tenantUsageRepository(on),
+    platformUsers: platformUserRepository(platform),
+    platformSessions: platformSessionRepository(platform),
+    platformAudit: platformAuditRepository(platform),
     members: memberRepository(on),
     locations: locationRepository(on),
     classes: classRepository(on),
@@ -466,17 +459,20 @@ async function inTransaction<T>(pool: pg.Pool, begin: string, work: (client: pg.
 }
 
 function transactionalUnitOfWork(pool: pg.Pool, transactions: AsyncLocalStorage<Transaction>, repositories: Repositories): UnitOfWork {
+  /** `tenantId` is null for the platform's own units of work, which are serialized among themselves. */
+  async function run<T>(tenantId: string | null, work: () => Promise<T>): Promise<T> {
+    // It would wait for its own lock forever.
+    if (transactions.getStore()) throw new Error('A unit of work cannot start inside another one');
+    return inTransaction(pool, scopeTo(tenantId), async (client) => {
+      // Held until the transaction ends: the tenant's next unit of work waits here. The schema is part
+      // of the key, so deployments (or tests) sharing a database with different schemas do not wait.
+      await client.query("SELECT pg_advisory_xact_lock($1, hashtext(current_schema() || ':' || $2))", [UNIT_OF_WORK_LOCK, tenantId ?? 'platform']);
+      return transactions.run({ client, tenantId }, work);
+    });
+  }
   return {
-    async run(ctx, work) {
-      // It would wait for its own lock forever.
-      if (transactions.getStore()) throw new Error('A unit of work cannot start inside another one');
-      return inTransaction(pool, scopeTo(ctx.tenantId), async (client) => {
-        // Held until the transaction ends: the tenant's next unit of work waits here. The schema is part
-        // of the key, so deployments (or tests) sharing a database with different schemas do not wait.
-        await client.query("SELECT pg_advisory_xact_lock($1, hashtext(current_schema() || ':' || $2))", [UNIT_OF_WORK_LOCK, ctx.tenantId]);
-        return transactions.run({ client, tenantId: ctx.tenantId }, () => work(repositories));
-      });
-    }
+    run: (ctx, work) => run(ctx.tenantId, () => work(repositories)),
+    runPlatform: (work) => run(null, () => work(repositories))
   };
 }
 

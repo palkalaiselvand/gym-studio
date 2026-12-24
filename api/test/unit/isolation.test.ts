@@ -21,6 +21,7 @@ import type { FacilityAsset, StudioDetails } from '../../src/types.js';
 import { ApiClient } from '../helpers/client.js';
 import { activeMember, createStaff, enrollmentBody, signInAdmin, STAFF_PASSWORD, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const seedStudio = JSON.parse(fs.readFileSync(path.resolve(HERE, '../../../database/seeds/demo/studio.json'), 'utf-8')) as StudioDetails;
@@ -91,7 +92,28 @@ const ROUTES: Record<string, string> = {
   'GET /api/public/t/:slug/facility/assets': 'B\'s address: none of A\'s assets',
   'GET /api/public/t/:slug/enrollments/plans': 'public: the same catalog for every tenant until 6.4',
   'GET /api/public/t/:slug/enrollments/waiver': 'public: the same waiver for every tenant until 6.4',
-  'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)'
+  'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)',
+  'POST /api/platform/auth/login': 'platform: the vendor\'s accounts, no tenant data (platform-auth.test.ts)',
+  'GET /api/platform/auth/me': 'platform: refuses tenant sessions; answers for the platform account (platform-auth.test.ts)',
+  'POST /api/platform/auth/logout': 'platform: refuses tenant sessions; ends the platform session (platform-auth.test.ts)',
+  'POST /api/platform/auth/password': 'platform: refuses tenant sessions; changes the platform account (platform-auth.test.ts)',
+  'GET /api/locations': 'list holds none of A\'s locations',
+  'POST /api/locations': 'creates in B only',
+  'PATCH /api/locations/:id': '404 for A\'s location',
+  'GET /api/plan': 'answers for the caller\'s own tenant only (plans.test.ts)',
+  'GET /api/platform/plans': 'platform: refuses tenant sessions; plan definitions only (plans.test.ts)',
+  'PUT /api/platform/plans/:code': 'platform: refuses tenant sessions; plan definitions only (plans.test.ts)',
+  'GET /api/platform/tenants': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
+  'GET /api/platform/tenants/:id': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
+  'PUT /api/platform/tenants/:id/plan': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
+  'PUT /api/platform/tenants/:id/limits': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
+  'GET /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'POST /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'POST /api/platform/users/:id/disable': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'POST /api/platform/users/:id/enable': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'PUT /api/platform/users/:id/role': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'POST /api/platform/users/:id/reset-password': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'GET /api/platform/audit': 'platform: refuses tenant sessions; ids and settings only, no member data (platform-auth.test.ts)'
 };
 
 let server: InProcessServer;
@@ -135,7 +157,7 @@ beforeAll(async () => {
   aTicketId = (await aStaff.client.post('/api/facility/tickets', { assetId: A_ASSET, issueType: 'Noise', description: 'Squeaks' })).body.data.id;
   aPassToken = (await aMember.client.get('/api/access/pass')).body.data.token;
 
-  await repos.tenants.insert({ id: TENANT_B, slug: 'tenant-b', name: 'Tenant B', status: 'active', createdAt: new Date().toISOString() });
+  await repos.tenants.insert(tenantRecord(TENANT_B, 'tenant-b', { name: 'Tenant B' }));
   tenantB = systemContext('test', TENANT_B);
   const locationId = await unitOfWork().run(tenantB, (tx) => saveStudio(tenantB, { ...seedStudio, name: 'Tenant B Studio' }, tx));
   await repos.classes.insertMany(tenantB, [{ ...seedStudio.classes[0], id: 'CLS-B1', locationId }]);
@@ -195,7 +217,8 @@ async function aIds() {
     orientations: new Set((await repos.orientationRequests.list(ctx)).map((request) => request.id)),
     classes: new Set((await repos.classes.list(ctx)).map((cls) => cls.id)),
     assets: new Set((await repos.facilityAssets.list(ctx)).map((asset) => asset.id)),
-    tickets: new Set((await repos.maintenanceTickets.list(ctx)).map((ticket) => ticket.id))
+    tickets: new Set((await repos.maintenanceTickets.list(ctx)).map((ticket) => ticket.id)),
+    locations: new Set((await repos.locations.list(ctx)).map((location) => location.id))
   };
 }
 
@@ -207,6 +230,12 @@ function isolationCases(): void {
     expect(noneOf((await bAdmin.get('/api/members')).body.data, a.members)).toEqual([]);
     expect(noneOf((await bAdmin.get('/api/auth/users')).body.data, a.users)).toEqual([]);
     expect(noneOf((await bStaff.get('/api/orientations')).body.data, a.orientations)).toEqual([]);
+    const bLocations = (await bStaff.get('/api/locations')).body.data;
+    expect(bLocations).toHaveLength(1);
+    expect(noneOf(bLocations, a.locations)).toEqual([]);
+    // B's own counts, which differ from A's.
+    expect((await bAdmin.get('/api/plan')).body.data.usage).toMatchObject({ locations: 1, members: await repos.members.count(tenantB) });
+    expect(await repos.members.count(tenantB)).toBeLessThan(a.members.size);
     expect((await bMember.get('/api/orientations/me')).body.data.every((request: { memberId: string }) => request.memberId === bMemberId)).toBe(true);
     expect((await bMember.get('/api/classes/bookings/me')).body.data).toEqual([]);
     expect((await bMember.get('/api/classes/waitlist/me')).body.data).toEqual([]);
@@ -246,8 +275,10 @@ function isolationCases(): void {
   });
 
   it('answers 404 to B\'s users for A\'s staff account, classes, assets, tickets, and requests', async () => {
+    const [aLocation] = await repos.locations.list(server.ctx);
     const cases: Array<[ApiClient, string, string, unknown?]> = [
       [bAdmin, 'PATCH', `/api/auth/users/${aStaff.id}`, { active: false }],
+      [bAdmin, 'PATCH', `/api/locations/${aLocation.id}`, { name: 'Taken by B' }],
       [bStaff, 'GET', `/api/classes/${A_CLASS}/waitlist`],
       [bMember, 'POST', `/api/classes/${A_CLASS}/waitlist`],
       [bMember, 'DELETE', `/api/classes/${A_CLASS}/waitlist`],
@@ -264,6 +295,7 @@ function isolationCases(): void {
       expect(response.status, `${method} ${route}: ${response.text}`).toBe(404);
     }
     expect((await repos.users.findById(server.ctx, aStaff.id))!.active).toBe(true);
+    expect(await repos.locations.list(server.ctx)).toEqual([aLocation]);
     expect((await repos.maintenanceTickets.findById(server.ctx, aTicketId))!.status).toBe('Open');
     expect((await repos.orientationRequests.findPending(server.ctx, aOrientationId))).not.toBeNull();
     expect(await repos.classBookings.findForMember(server.ctx, aMember.memberId, A_CLASS)).not.toBeNull();

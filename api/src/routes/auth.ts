@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { repositories, type UserAccount } from '../application/persistence.js';
+import { repositories, unitOfWork, type UserAccount } from '../application/persistence.js';
+import { claimSeat } from '../application/plans.js';
 import {
   clearSessionCookie,
+  DUMMY_PASSWORD_HASH,
   hashPassword,
   requireAuth,
   requireRoles,
@@ -10,13 +12,13 @@ import {
   tenantContext,
   verifyPassword
 } from '../auth.js';
-import { respondToError } from '../http/errors.js';
+import { HttpError, respondToError } from '../http/errors.js';
 import { pathId, readBody } from '../http/request.js';
 import { createAccountSchema, loginSchema, updateAccountSchema } from '../http/schemas.js';
+import { SignInThrottle } from '../http/sign-in-throttle.js';
 
 const router = Router();
-const attempts = new Map<string, { count: number; resetAt: number }>();
-const dummyPasswordHash = `00000000000000000000000000000000:${'0'.repeat(128)}`;
+const throttle = new SignInThrottle();
 const EMAIL_TAKEN = 'An account already exists for this email address';
 const STAFF_ROLES = ['staff', 'franchise-owner'] as const;
 
@@ -48,10 +50,6 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
   try {
     const { email, password, role } = readBody(req, createAccountSchema);
     const ctx = tenantContext(req);
-    const { users } = repositories();
-    if (await users.findByEmail(ctx, email)) {
-      return res.status(409).json({ success: false, error: EMAIL_TAKEN });
-    }
     const user: UserAccount = {
       id: `USR-${randomUUID()}`,
       email,
@@ -62,7 +60,11 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
       createdAt: new Date().toISOString(),
       active: true
     };
-    await users.insert(ctx, user);
+    await unitOfWork().run(ctx, async (repos) => {
+      if (await repos.users.findByEmail(ctx, email)) throw new HttpError(409, EMAIL_TAKEN);
+      await claimSeat(ctx, repos);
+      await repos.users.insert(ctx, user);
+    });
     return res.status(201).json({ success: true, data: publicAccount(user) });
   } catch (error) {
     respondToError(req, res, error, 'Staff account could not be created', EMAIL_TAKEN);
@@ -72,22 +74,25 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
 router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
     const ctx = tenantContext(req);
-    const { sessions, users } = repositories();
-    const user = await users.findById(ctx, pathId(req));
-    if (!user || !isStaffRole(user.role) || user.studioId !== req.authUser!.studioId) {
-      return res.status(404).json({ success: false, error: 'Staff account not found' });
-    }
+    const id = pathId(req);
     const { active, role, password } = readBody(req, updateAccountSchema);
-    const updated: UserAccount = {
-      ...user,
+    const changes: Partial<UserAccount> = {
       ...(active !== undefined ? { active } : {}),
       ...(role !== undefined ? { role } : {}),
       ...(password !== undefined ? { passwordHash: await hashPassword(password) } : {})
     };
-    if (active === false || password !== undefined) {
-      await sessions.deleteForUser(ctx, user.id);
-    }
-    await users.save(ctx, updated);
+    const updated = await unitOfWork().run(ctx, async (repos) => {
+      const user = await repos.users.findById(ctx, id);
+      if (!user || !isStaffRole(user.role) || user.studioId !== req.authUser!.studioId) {
+        throw new HttpError(404, 'Staff account not found');
+      }
+      // A disabled account takes no seat, so enabling it needs a free one.
+      if (active && !user.active) await claimSeat(ctx, repos);
+      const changed = { ...user, ...changes };
+      await repos.users.save(ctx, changed);
+      if (active === false || password !== undefined) await repos.sessions.deleteForUser(ctx, id);
+      return changed;
+    });
     return res.json({ success: true, data: publicAccount(updated) });
   } catch (error) {
     respondToError(req, res, error, 'Staff account could not be updated');
@@ -97,31 +102,19 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
 /** Signs in to the request's tenant: the default tenant here, the URL's tenant under /api/public/t/{slug}. */
 export async function login(req: Request, res: Response) {
   try {
-    // Express always sets req.ip for a connected socket; the fallbacks are defensive.
-    /* c8 ignore next */
-    const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-    const now = Date.now();
-    const attempt = attempts.get(clientKey);
-    if (attempt && attempt.resetAt <= now) attempts.delete(clientKey);
-    const current = attempts.get(clientKey);
-    if (current && current.count >= 10) {
-      res.setHeader('Retry-After', Math.ceil((current.resetAt - now) / 1000));
-      return res.status(429).json({ success: false, error: 'Too many sign-in attempts. Try again later.' });
-    }
-
+    const visitor = throttle.key(req);
+    if (throttle.refuse(visitor, res)) return;
     const { email, password } = readBody(req, loginSchema);
 
     const ctx = tenantContext(req);
     const user = await repositories().users.findActiveByEmail(ctx, email);
-    const passwordMatches = await verifyPassword(password, user?.passwordHash || dummyPasswordHash);
+    const passwordMatches = await verifyPassword(password, user?.passwordHash || DUMMY_PASSWORD_HASH);
     if (!user || !passwordMatches) {
-      const nextAttempt = attempts.get(clientKey) || { count: 0, resetAt: now + 15 * 60 * 1000 };
-      nextAttempt.count += 1;
-      attempts.set(clientKey, nextAttempt);
+      throttle.recordFailure(visitor);
       return res.status(401).json({ success: false, error: 'Invalid email or password' });
     }
 
-    attempts.delete(clientKey);
+    throttle.clear(visitor);
     await repositories().sessions.deleteExpiredForUser(ctx, user.id, new Date().toISOString());
     const csrfToken = await startSession(ctx, user.id, res);
     // The tenant exists: its user was just found in it.

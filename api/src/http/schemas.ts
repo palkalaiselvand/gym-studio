@@ -4,7 +4,9 @@
 // - Rules that depend on stored records (a tier above the current one, a free spot) stay in the routes.
 import { z } from 'zod';
 import { isCalendarDate } from '../membership.js';
-import type { MembershipInfo, MembershipTier, StudioDetails } from '../types.js';
+import { DEFAULT_TIME_ZONE } from '../application/studio.js';
+import { TENANT_ID_PATTERN } from '../application/tenancy.js';
+import type { MembershipInfo, MembershipTier, PlanCode, PlanFeature, PlatformAuditAction, PlatformRole, StudioDetails } from '../types.js';
 
 const TIERS = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'] as const satisfies readonly MembershipTier[];
 const STATUSES = ['active', 'pending', 'expired', 'suspended', 'cancelled', 'frozen'] as const satisfies ReadonlyArray<MembershipInfo['status']>;
@@ -296,3 +298,95 @@ export const studioSchema = z.object({
     currentPoints: amount, streakDays: amount, activeChallenges: amount, challengeTitle: short, referralCode: short, referralsThisMonth: amount
   })
 }, 'Send the request as a JSON object').partial() satisfies z.ZodType<Partial<StudioDetails>>;
+
+// ---------------------------------------------------------------------------------------------------
+// The platform console
+
+export const passwordChangeSchema = object({
+  currentPassword: z.string('Enter your current password').min(1, 'Enter your current password').max(128, 'Enter your current password'),
+  newPassword: password('The new password must contain 12 to 128 characters')
+}).refine(({ currentPassword, newPassword }) => newPassword !== currentPassword, 'The new password must differ from the current one');
+
+const platformRole = z.enum(['platform-admin', 'platform-sales'] as const satisfies readonly PlatformRole[], 'Role must be platform-admin or platform-sales');
+
+export const platformUserSchema = object({ email: email.toLowerCase(), role: platformRole });
+export const platformUserRoleSchema = object({ role: platformRole });
+
+const AUDIT_ACTIONS = [
+  'session.signed-in', 'platform-user.listed', 'platform-user.created', 'platform-user.enabled', 'platform-user.disabled',
+  'platform-user.role-changed', 'platform-user.password-reset', 'platform-user.password-changed', 'audit.viewed',
+  'plan.listed', 'plan.updated', 'tenant.listed', 'tenant.viewed', 'tenant.created', 'tenant.plan-changed',
+  'tenant.limits-changed', 'tenant.suspended', 'tenant.reactivated', 'tenant.offboarded', 'tenant.deleted',
+  'demo.created', 'demo.reset', 'demo.deleted'
+] as const satisfies readonly PlatformAuditAction[];
+
+const LIMIT_MESSAGE = 'The limit must be a whole number from 1 to 200';
+export const auditQuery = object({
+  tenantId: z.string('Filter by one tenant id').regex(TENANT_ID_PATTERN, 'Filter by one tenant id').toLowerCase().optional(),
+  action: z.enum(AUDIT_ACTIONS, 'Filter by a known action').optional(),
+  limit: z.string(LIMIT_MESSAGE).regex(/^\d{1,3}$/, LIMIT_MESSAGE).transform(Number)
+    .refine((limit) => limit >= 1 && limit <= 200, LIMIT_MESSAGE).default(50),
+  before: z.uuid('Continue from the id of an audit event').optional()
+});
+
+const COUNT_MESSAGE = 'Each limit must be a whole number from 1 to 1,000,000';
+const count = z.int(COUNT_MESSAGE).min(1, COUNT_MESSAGE).max(1_000_000, COUNT_MESSAGE);
+const FEATURES_MESSAGE = 'List each plan feature once, by its name';
+const FEATURES = [
+  'member-directory', 'class-booking', 'facility-ops', 'brand-customization', 'network-roaming', 'advanced-admin', 'support-portal'
+] as const satisfies readonly PlanFeature[];
+
+export const planSchema = object({
+  maxLocations: count,
+  includedSeats: count,
+  maxActiveMembers: count,
+  features: z.array(z.enum(FEATURES, FEATURES_MESSAGE), FEATURES_MESSAGE)
+    .refine((features) => new Set(features).size === features.length, FEATURES_MESSAGE)
+});
+
+export const tenantPlanSchema = object({
+  planCode: z.enum(['STARTER', 'GROWTH', 'ENTERPRISE'] as const satisfies readonly PlanCode[], 'Choose the STARTER, GROWTH, or ENTERPRISE plan')
+});
+
+/** All three are required, so that leaving one out cannot remove an override unnoticed. */
+const OVERRIDE_MESSAGE = 'Give each limit as a whole number from 1 to 1,000,000, or null for the limit of the plan';
+const override = z.int(OVERRIDE_MESSAGE).min(1, OVERRIDE_MESSAGE).max(1_000_000, OVERRIDE_MESSAGE).nullable();
+export const planOverridesSchema = object({ maxSeats: override, maxLocations: override, maxActiveMembers: override });
+
+// ---------------------------------------------------------------------------------------------------
+// Locations
+
+const TIME_ZONE_MESSAGE = 'Enter a time zone by its IANA name, such as Asia/Kolkata';
+
+/** Intl also accepts offsets, abbreviations, and any letter case; only the names the database lists as Area/Place, and UTC, are stored. */
+function isTimeZone(value: string): boolean {
+  if (!/^(UTC|[A-Z]\w+(\/[A-Z][\w+-]*)+)$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const line = (label: string) => z.string(`Enter the ${label} as text`).trim().max(300, `The ${label} can have up to 300 characters`);
+const locationFields = {
+  timezone: z.string(TIME_ZONE_MESSAGE).refine(isTimeZone, TIME_ZONE_MESSAGE),
+  address: line('address'),
+  cityStateZip: line('city, state, and postal code'),
+  phone: line('phone number'),
+  email: z.union([z.literal(''), email], 'Enter a valid email address'),
+  hours: object({ weekdays: line('weekday hours'), saturday: line('Saturday hours'), sunday: line('Sunday hours') })
+};
+const locationName = text(2, 100, 'Enter a location name between 2 and 100 characters');
+
+export const newLocationSchema = object({
+  name: locationName,
+  timezone: locationFields.timezone.default(DEFAULT_TIME_ZONE),
+  address: locationFields.address.default(''),
+  cityStateZip: locationFields.cityStateZip.default(''),
+  phone: locationFields.phone.default(''),
+  email: locationFields.email.default(''),
+  hours: locationFields.hours.default({ weekdays: '', saturday: '', sunday: '' })
+});
+export const locationSchema = object({ name: locationName, ...locationFields }).partial();
