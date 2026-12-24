@@ -208,7 +208,7 @@ function classWaitlistRepository(on: TenantScope): ClassWaitlistRepository {
       records(on(ctx), `${waiting} AND class_id = $2 ORDER BY (data->>'createdAt')::timestamptz`, [classId]),
     listWaitingForMember: (ctx, memberId) => records(on(ctx), `${waiting} AND member_id = $2`, [memberId]),
     findForMember: (ctx, memberId, classId) =>
-      record<ClassWaitlistEntry>(on(ctx), `${sql.list} AND waitlist_key = $2`, [reservationKey(memberId, classId)]),
+      record<ClassWaitlistEntry>(on(ctx), `${waiting} AND waitlist_key = $2`, [reservationKey(memberId, classId)]),
     count: (ctx) => count(on(ctx), 'class_waitlist'),
     async insert(ctx, entry) { await on(ctx).query(sql.insert, [json(entry)]); },
     async markCancelled(ctx, id, cancelledAt) {

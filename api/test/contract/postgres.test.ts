@@ -190,6 +190,21 @@ if (!url) {
       await persistence.close();
     });
 
+    it('lets a member who left a waitlist before the upgrade join it again, one waiting entry at a time', async () => {
+      const entry = (id: string, status: string) => JSON.stringify({
+        id, classId: 'CLS-KEPT', memberId: 'MEM-KEPT', waitlistKey: 'MEM-KEPT:CLS-KEPT', status, position: 0, createdAt: '2026-12-01T10:00:00.000Z'
+      });
+      const schema = await version4(`INSERT INTO class_waitlist (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '${entry('WL-LEFT', 'cancelled')}');`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      const tenant = systemContext('upgrade', DEFAULT_TENANT_ID);
+      const waiting = JSON.parse(entry('WL-AGAIN', 'waiting'));
+      await persistence.repositories.classWaitlist.insert(tenant, waiting);
+      expect(await persistence.repositories.classWaitlist.count(tenant)).toBe(2);
+      await expect(persistence.repositories.classWaitlist.insert(tenant, { ...waiting, id: 'WL-TWICE' })).rejects.toThrow(/class_waitlist_waiting_key_idx/);
+      await persistence.close();
+    });
+
     it('lets repository calls inside a unit of work join its transaction', async () => {
       const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
       await persistence.init();

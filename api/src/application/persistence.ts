@@ -191,10 +191,10 @@ export interface ClassWaitlistRepository {
   /** Entries still waiting for the class, oldest first. */
   listWaiting(ctx: TenantContext, classId: string): Promise<ClassWaitlistEntry[]>;
   listWaitingForMember(ctx: TenantContext, memberId: string): Promise<ClassWaitlistEntry[]>;
-  /** The member's entry for the class, whatever its status. */
+  /** The member's waiting entry for the class; cancelled and promoted entries are history. */
   findForMember(ctx: TenantContext, memberId: string, classId: string): Promise<ClassWaitlistEntry | null>;
   count(ctx: TenantContext): Promise<number>;
-  /** Rejects a second entry with the same waitlistKey. */
+  /** Rejects a second waiting entry with the same waitlistKey; cancelled and promoted entries do not count. */
   insert(ctx: TenantContext, entry: ClassWaitlistEntry): Promise<void>;
   markCancelled(ctx: TenantContext, id: string, cancelledAt: string): Promise<void>;
   markPromoted(ctx: TenantContext, id: string, promotedAt: string): Promise<void>;
