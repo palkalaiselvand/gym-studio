@@ -34,30 +34,30 @@ beforeEach(() => {
 });
 
 describe('profile tab', () => {
-  it('shows stats, plan details, contact, emergency contact, notes, and recent visits', async () => {
+  it('shows stats, plan details, contact, emergency contact, and recent visits', async () => {
     const member = makeMember({
       attendanceStreak: 6, totalCheckIns: 42, joinDate: '2026-01-15',
       emergencyContact: { name: 'Pat', phone: '555-9', relation: 'Partner' },
       recentVisits: [{ id: 'v1', date: '2026-12-01', time: '07:00', activity: 'Morning lift' }]
-    }, { tier: 'Gold', notes: 'Prefers mornings', autoRenew: true });
+    }, { tier: 'Gold', notes: 'Late payer', autoRenew: true });
     renderPortal(member);
     expect(screen.getByText('6 Days 🔥')).toBeInTheDocument();
     expect(screen.getByText('42')).toBeInTheDocument();
     expect(screen.getByText('Gold Plan')).toBeInTheDocument();
     expect(screen.getByText(/Enabled \(payment is not processed/)).toBeInTheDocument();
     expect(screen.getByText('Pat (Partner)')).toBeInTheDocument();
-    expect(screen.getByText(/"Prefers mornings"/)).toBeInTheDocument();
+    // Staff's admin notes are not for the member.
+    expect(screen.queryByText(/Late payer/)).not.toBeInTheDocument();
     expect(screen.getByText('Morning lift')).toBeInTheDocument();
     expect(await screen.findByAltText('Short-lived studio access QR code')).toBeInTheDocument();
   });
 
-  it('shows fallbacks for missing contact details, notes, visits, and an unknown tier', () => {
-    renderPortal(makeMember({ emergencyContact: undefined as never, recentVisits: undefined as never }, { tier: 'Diamond' as never, notes: '', paymentStatus: 'overdue' }));
+  it('shows fallbacks for missing contact details, visits, and an unknown tier', () => {
+    renderPortal(makeMember({ emergencyContact: undefined as never, recentVisits: undefined as never }, { tier: 'Diamond' as never, paymentStatus: 'overdue' }));
     expect(screen.getByText('None listed')).toBeInTheDocument();
     expect(screen.getByText('No phone provided')).toBeInTheDocument();
     expect(screen.getByText('No recent studio visits recorded yet.')).toBeInTheDocument();
     expect(screen.getByText(/Disabled \(requires manual renewal\)/)).toBeInTheDocument();
-    expect(screen.queryByText(/Trainer Note/)).not.toBeInTheDocument();
     expect(screen.getByText('Included Benefits with Diamond:')).toBeInTheDocument();
   });
 

@@ -26,6 +26,15 @@ describe('studio details', () => {
     expect(response.body.data.classes).toHaveLength(5);
   });
 
+  it('never include maintenance tickets, which name who reported them', async () => {
+    const anonymous = new ApiClient(server.baseUrl);
+    expect((await anonymous.get('/api/studio')).body.data).not.toHaveProperty('maintenanceTickets');
+    const updated = await admin.put('/api/studio', { maintenanceTickets: [{ id: 'T', reporterName: 'someone@suite.test' }] });
+    expect(updated.status).toBe(200);
+    expect(updated.body.data).not.toHaveProperty('maintenanceTickets');
+    expect((await anonymous.get('/api/studio')).text).not.toContain('someone@suite.test');
+  });
+
   it('can be edited by an admin only', async () => {
     const updated = await admin.put('/api/studio', { tagline: 'Edited by the suite' });
     expect(updated.status).toBe(200);

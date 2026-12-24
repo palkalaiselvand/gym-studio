@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
+import { memberForViewer } from '../application/member-view.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { createMemberAccount, optionalAuth, startSession, tenantContext } from '../auth.js';
 import { formatMoney, getBranding } from '../branding.js';
@@ -320,7 +321,7 @@ export async function enroll(req: Request, res: Response) {
         enrollmentId: id,
         memberId,
         status: 'PENDING_PAYMENT',
-        member,
+        member: memberForViewer(req.authUser?.role, member),
         paymentStatus: 'NOT_CONFIGURED',
         walletPassStatus: 'NOT_PROVISIONED',
         identityReviewRequired: duplicateReviewRequired,

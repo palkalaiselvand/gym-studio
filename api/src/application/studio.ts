@@ -16,8 +16,14 @@ function locationFields(source: object): Partial<Pick<StudioDetails, LocationFie
   return Object.fromEntries(Object.entries(source).filter(([key]) => isLocationField(key)));
 }
 
+/**
+ * The fields that belong in the profile. The seed file also carries the maintenance tickets, which name who reported
+ * them; the studio record is public, so they are left out here, both when saving and when reading older profiles.
+ */
 function profileOf(studio: Partial<StudioDetails>): StudioProfile {
-  return Object.fromEntries(Object.entries(studio).filter(([key]) => !isLocationField(key))) as StudioProfile;
+  return Object.fromEntries(
+    Object.entries(studio).filter(([key]) => !isLocationField(key) && key !== 'maintenanceTickets')
+  ) as StudioProfile;
 }
 
 /** The tenant's studio record, or null when it has no profile. */
@@ -25,7 +31,7 @@ export async function getStudio(ctx: TenantContext, repos: Repositories): Promis
   const profile = await repos.settings.getStudioProfile(ctx);
   if (!profile) return null;
   const [main] = await repos.locations.list(ctx);
-  return { ...profile, ...locationFields(main ?? {}) } as StudioDetails;
+  return { ...profileOf(profile), ...locationFields(main ?? {}) } as StudioDetails;
 }
 
 /**

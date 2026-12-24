@@ -354,8 +354,8 @@ export const apiService = {
   async getFacilitySummary(): Promise<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[]; summary?: Record<string, unknown> }> {
     try {
       const assetsResponse = await apiFetch(publicPath('/facility/assets'), { signal: AbortSignal.timeout(3000) });
-      const ticketsResponse = await apiFetch(publicPath('/facility/tickets'), { signal: AbortSignal.timeout(3000) });
-      const summaryResponse = await apiFetch(publicPath('/facility/summary'), { signal: AbortSignal.timeout(3000) });
+      const ticketsResponse = await apiFetch('/facility/tickets', { signal: AbortSignal.timeout(3000) });
+      const summaryResponse = await apiFetch('/facility/summary', { signal: AbortSignal.timeout(3000) });
       const [assetsJson, ticketsJson, summaryJson] = await Promise.all([
         assetsResponse.json(),
         ticketsResponse.json(),
@@ -377,7 +377,8 @@ export const apiService = {
       const studio = storageService.getStudioDetails();
       return {
         assets: Array.isArray(studio.facilityAssets) ? studio.facilityAssets : [],
-        tickets: Array.isArray(studio.maintenanceTickets) ? studio.maintenanceTickets : [],
+        // The studio record is public, so it never holds tickets.
+        tickets: [],
         summary: {}
       };
     }

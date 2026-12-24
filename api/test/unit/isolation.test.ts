@@ -59,8 +59,8 @@ const ROUTES: Record<string, string> = {
   'POST /api/classes/:id/book': '404 for A\'s class',
   'POST /api/classes/:id/cancel': '404 for A\'s class',
   'GET /api/facility/assets': 'public alias of the default tenant: holds none of B\'s assets',
-  'GET /api/facility/tickets': 'public alias of the default tenant: holds none of B\'s tickets',
-  'GET /api/facility/summary': 'public alias of the default tenant (public-endpoints.test.ts)',
+  'GET /api/facility/tickets': 'list holds none of A\'s tickets',
+  'GET /api/facility/summary': 'counts only B\'s assets and tickets',
   'POST /api/facility/tickets': '404 for A\'s asset',
   'PATCH /api/facility/tickets/:id/status': '404 for A\'s ticket',
   'POST /api/facility/assets/:id/report': '404 for A\'s asset',
@@ -89,8 +89,6 @@ const ROUTES: Record<string, string> = {
   'GET /api/public/t/:slug/studio': 'B\'s address: B\'s studio, not A\'s',
   'GET /api/public/t/:slug/classes': 'B\'s address: none of A\'s classes',
   'GET /api/public/t/:slug/facility/assets': 'B\'s address: none of A\'s assets',
-  'GET /api/public/t/:slug/facility/tickets': 'B\'s address: none of A\'s tickets',
-  'GET /api/public/t/:slug/facility/summary': 'B\'s address: B\'s counts (public-endpoints.test.ts)',
   'GET /api/public/t/:slug/enrollments/plans': 'public: the same catalog for every tenant until 6.4',
   'GET /api/public/t/:slug/enrollments/waiver': 'public: the same waiver for every tenant until 6.4',
   'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)'
@@ -212,9 +210,14 @@ function isolationCases(): void {
     expect((await bMember.get('/api/orientations/me')).body.data.every((request: { memberId: string }) => request.memberId === bMemberId)).toBe(true);
     expect((await bMember.get('/api/classes/bookings/me')).body.data).toEqual([]);
     expect((await bMember.get('/api/classes/waitlist/me')).body.data).toEqual([]);
-    for (const [route, forbidden] of [['/classes', a.classes], ['/facility/assets', a.assets], ['/facility/tickets', a.tickets]] as const) {
+    for (const [route, forbidden] of [['/classes', a.classes], ['/facility/assets', a.assets]] as const) {
       expect(noneOf((await bMember.get(`${B}${route}`)).body.data, forbidden), route).toEqual([]);
     }
+    expect(noneOf((await bStaff.get('/api/facility/tickets')).body.data, a.tickets)).toEqual([]);
+    const bTickets = await repos.maintenanceTickets.count(tenantB);
+    const summary = (await bStaff.get('/api/facility/summary')).body.data;
+    expect(summary.totalAssets).toBe(await repos.facilityAssets.count(tenantB));
+    expect(summary.openTickets).toBeLessThanOrEqual(bTickets);
     expect((await new ApiClient(server.baseUrl).get(`${B}/studio`)).body.data.name).toBe('Tenant B Studio');
   });
 
@@ -309,7 +312,6 @@ function isolationCases(): void {
     const anonymous = new ApiClient(server.baseUrl);
     expect((await anonymous.get('/api/classes')).body.data.map((cls: { id: string }) => cls.id)).not.toContain('CLS-B1');
     expect((await anonymous.get('/api/facility/assets')).body.data.map((asset: { id: string }) => asset.id)).not.toContain('AST-B1');
-    expect((await anonymous.get('/api/facility/tickets')).body.data.every((ticket: { assetId: string }) => ticket.assetId !== 'AST-B1')).toBe(true);
     expect((await anonymous.get('/api/studio')).body.data.name).not.toBe('Tenant B Studio');
   });
 

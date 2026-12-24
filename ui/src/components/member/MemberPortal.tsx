@@ -360,13 +360,6 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
                   </div>
                 </div>
               </div>
-
-              {/* Notes from coach */}
-              {member.membership.notes && (
-                <div style={{ marginTop: '1.25rem', fontSize: '0.8rem', color: 'var(--text-muted)', fontStyle: 'italic', borderTop: '1px dashed var(--border-subtle)', paddingTop: '0.75rem' }}>
-                  <strong>Trainer Note:</strong> "{member.membership.notes}"
-                </div>
-              )}
             </div>
           </div>
 

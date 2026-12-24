@@ -178,6 +178,10 @@ export const App: React.FC = () => {
 
   // Reset Demo Data
   const handleResetData = async () => {
+    const confirmed = window.confirm(
+      'Reset this studio to the demo data? This permanently deletes every member, member sign-in, enrollment, booking, waitlist entry, orientation request, equipment record, and maintenance ticket, and replaces the studio details. Staff accounts and branding are kept. It cannot be undone.'
+    );
+    if (!confirmed) return;
     try {
       const { members: defaultMembers, studio: defaultStudio } = await apiService.resetData();
       setMembers(defaultMembers);

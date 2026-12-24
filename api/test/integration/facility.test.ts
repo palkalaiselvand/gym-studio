@@ -24,19 +24,30 @@ async function asset(id: string) {
 }
 
 describe('facility reads', () => {
-  it('lists assets, tickets (most severe first), and a summary', async () => {
-    const client = new ApiClient(server.baseUrl);
-    const assets = await client.get('/api/facility/assets');
+  it('lists assets publicly, and tickets (most severe first) and a summary to staff', async () => {
+    const assets = await new ApiClient(server.baseUrl).get('/api/facility/assets');
     expect(assets.status).toBe(200);
     expect(assets.body.data.map((item: { id: string }) => item.id).sort()).toEqual(['AST-1001', 'AST-1002', 'AST-1003']);
 
-    const tickets = await client.get('/api/facility/tickets');
+    const tickets = await staff.get('/api/facility/tickets');
     expect(tickets.status).toBe(200);
     expect(tickets.body.data).toHaveLength(2);
 
-    const summary = await client.get('/api/facility/summary');
+    const summary = await staff.get('/api/facility/summary');
     expect(summary.status).toBe(200);
     expect(summary.body.data.totalAssets).toBe(3);
+  });
+
+  it('keeps tickets, which name who reported them, from visitors and members', async () => {
+    const anonymous = new ApiClient(server.baseUrl);
+    const member = await activeMember(server, admin);
+    for (const path of ['/api/facility/tickets', '/api/facility/summary']) {
+      expect((await anonymous.get(path)).status, path).toBe(401);
+      expect((await member.client.get(path)).status, path).toBe(403);
+    }
+    for (const path of ['/api/public/t/studio/facility/tickets', '/api/public/t/studio/facility/summary']) {
+      expect((await anonymous.get(path)).status, path).toBe(404);
+    }
   });
 });
 
@@ -60,9 +71,9 @@ describe('staff maintenance tickets', () => {
     ticketId = response.body.data.id;
     expect((await asset('AST-1001')).status).toBe('Out of Service');
 
-    const tickets = await new ApiClient(server.baseUrl).get('/api/facility/tickets');
+    const tickets = await staff.get('/api/facility/tickets');
     expect(tickets.body.data[0].severity).toBe('P1');
-    const summary = await new ApiClient(server.baseUrl).get('/api/facility/summary');
+    const summary = await staff.get('/api/facility/summary');
     expect(summary.body.data.criticalTickets).toBeGreaterThanOrEqual(1);
   });
 

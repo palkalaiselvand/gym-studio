@@ -64,9 +64,7 @@ describe('reading a tenant\'s public data at its address', () => {
     expect(ids((await anonymous.get(`${B}/classes`)).body.data)).toEqual(['CLS-B1']);
     expect(ids((await anonymous.get('/api/classes')).body.data)).not.toContain('CLS-B1');
     expect(ids((await anonymous.get(`${B}/facility/assets`)).body.data)).toEqual(['AST-B1']);
-    expect(ids((await anonymous.get(`${B}/facility/tickets`)).body.data)).toEqual(['TKT-B1']);
-    expect((await anonymous.get(`${B}/facility/summary`)).body.data).toMatchObject({ totalAssets: 1, openTickets: 1 });
-    expect((await anonymous.get('/api/facility/summary')).body.data.totalAssets).toBeGreaterThan(1);
+    expect(ids((await anonymous.get('/api/facility/assets')).body.data)).not.toContain('AST-B1');
   });
 
   it('serves the plan catalog and the waiver', async () => {
@@ -75,7 +73,7 @@ describe('reading a tenant\'s public data at its address', () => {
   });
 
   it('answers 404 for an address that names no tenant', async () => {
-    for (const route of ['/branding', '/studio', '/classes', '/facility/summary', '/enrollments/plans']) {
+    for (const route of ['/branding', '/studio', '/classes', '/facility/assets', '/enrollments/plans']) {
       expect((await anonymous.get(`/api/public/t/no-such-studio${route}`)).status, route).toBe(404);
     }
   });
