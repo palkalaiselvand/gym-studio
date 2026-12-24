@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, KeyRound, UserPlus, Users } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import type { StaffAccount } from '../../types';
+import { SeatUsage } from './SeatUsage';
 
 interface TeamAccessPanelProps {
   onBack: () => void;
@@ -85,6 +86,7 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
       </div>
 
       {error && <div className="enrollment-error" role="alert">{error}</div>}
+      {!isLoading && <SeatUsage activeAccounts={accounts.filter((account) => account.active).length} />}
 
       <form onSubmit={createAccount} className="login-form" style={{ maxWidth: '720px', marginBottom: '1.5rem' }}>
         <h3>Create a staff account</h3>

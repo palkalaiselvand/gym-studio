@@ -242,6 +242,7 @@ describe('entry point', () => {
       'GET /public/t/studio/branding': ok(DEFAULT_BRANDING),
       'GET /auth/me': { status: 401, body: { success: false, error: 'Authentication required' } }
     });
+    window.history.replaceState(null, '', '/t/studio');
     document.body.innerHTML = '<div id="root"></div>';
     await act(async () => { await import('../src/main'); });
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();

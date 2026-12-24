@@ -1,11 +1,13 @@
 // The studio (tenant) the UI serves comes from its address: /t/{slug} (milestone 6.3, Pillar 8 Epic 8.6).
-// /t/{slug}/join opens enrollment. An address that names no studio, such as /, moves to the default studio's
-// until the platform console exists.
+// /t/{slug}/join opens enrollment. /platform is the vendor's console, and any other address, such as /, shows the
+// landing page, which asks for a studio (#20). A deployment for one studio can set VITE_DEFAULT_TENANT_SLUG: such an
+// address then moves to that studio's.
 
-/** The studio shown at /: VITE_DEFAULT_TENANT_SLUG, or the default tenant ("studio"). */
+/** The studio the tenant app serves where the address names none: VITE_DEFAULT_TENANT_SLUG, or the default tenant. */
 export const DEFAULT_TENANT_SLUG: string = import.meta.env.VITE_DEFAULT_TENANT_SLUG || 'studio';
 
 const TENANT_ADDRESS = /^\/t\/([a-z0-9][a-z0-9-]*)(?=\/|$)/;
+const PLATFORM_ADDRESS = /^\/platform(?=\/|$)/;
 const JOIN_ADDRESS = /^\/t\/[^/]+\/join\/?$/;
 
 /** The slug the current address names, or the default studio's when it names none. */
@@ -18,11 +20,32 @@ export function isJoinAddress(): boolean {
   return JOIN_ADDRESS.test(window.location.pathname);
 }
 
-/** Moves an address that names no studio (such as /) to the default studio's, without reloading the page. */
-export function ensureTenantAddress(): void {
-  if (!TENANT_ADDRESS.test(window.location.pathname)) {
+/** The three entry areas of the UI. */
+export type EntryArea = 'studio' | 'platform' | 'landing';
+
+export function entryArea(): EntryArea {
+  const { pathname } = window.location;
+  if (PLATFORM_ADDRESS.test(pathname)) return 'platform';
+  return TENANT_ADDRESS.test(pathname) ? 'studio' : 'landing';
+}
+
+/** Skips the landing page, without reloading, where the deployment names its one studio. */
+export function skipLandingPage(): void {
+  if (import.meta.env.VITE_DEFAULT_TENANT_SLUG && entryArea() === 'landing') {
     window.history.replaceState(null, '', `/t/${DEFAULT_TENANT_SLUG}`);
   }
+}
+
+/** The slug a visitor typed, or the one in a studio link they pasted; null when it is neither. */
+export function readStudioAddress(typed: string): string | null {
+  const text = typed.trim().toLowerCase();
+  const slug = /\/t\/([^/?#]*)/.exec(text)?.[1] ?? text;
+  return TENANT_ADDRESS.test(`/t/${slug}`) && !slug.includes('/') ? slug : null;
+}
+
+/** Moves to a studio's address, keeping the landing page in the browser's history. */
+export function showStudio(slug: string): void {
+  window.history.pushState(null, '', `/t/${slug}`);
 }
 
 /** Shows the studio's join address while enrollment is open, and its home address otherwise. */

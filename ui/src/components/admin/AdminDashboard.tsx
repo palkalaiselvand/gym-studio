@@ -8,8 +8,9 @@ import {
   AlertTriangle,
   RefreshCw,
   Users,
-  Palette,
-  CalendarDays
+  CalendarDays,
+  MapPin,
+  Palette
 } from 'lucide-react';
 import type { FacilityAsset, LicenseConfig, MaintenanceTicket, Member, MembershipStatus } from '../../types';
 import { apiService } from '../../services/apiService';
@@ -18,6 +19,7 @@ import { MemberModal } from './MemberModal';
 import { MemberDeleteModal } from './MemberDeleteModal';
 import { TeamAccessPanel } from './TeamAccessPanel';
 import { BrandingPanel } from './BrandingPanel';
+import { LocationsPanel } from './LocationsPanel';
 import { FacilityOperationsPanel } from './FacilityOperationsPanel';
 import { OrientationRequestsPanel } from './OrientationRequestsPanel';
 import { ClassSchedulePanel } from './ClassSchedulePanel';
@@ -70,6 +72,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isTeamAccessOpen, setIsTeamAccessOpen] = useState(false);
   const [isBrandingOpen, setIsBrandingOpen] = useState(false);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
+  const [isLocationsOpen, setIsLocationsOpen] = useState(false);
   // Null until loaded, and after a failed load.
   const [facility, setFacility] = useState<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[] } | null>(null);
   const [facilityError, setFacilityError] = useState('');
@@ -255,6 +258,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
         )}
         {canManageTeam && (
+          <button className="btn-secondary" onClick={() => setIsLocationsOpen((open) => !open)}>
+            <MapPin size={16} /><span>{isLocationsOpen ? 'Hide locations' : 'Locations'}</span>
+          </button>
+        )}
+        {canManageTeam && (
           <button className="btn-secondary" onClick={() => setIsBrandingOpen((open) => !open)}>
             <Palette size={16} /><span>{isBrandingOpen ? 'Hide branding' : 'Branding & currency'}</span>
           </button>
@@ -263,6 +271,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {isScheduleOpen && <ClassSchedulePanel canEdit={canManageMembers} onBack={() => setIsScheduleOpen(false)} onToast={onToast} />}
       {isTeamAccessOpen && canManageTeam && <TeamAccessPanel onBack={() => setIsTeamAccessOpen(false)} />}
+      {isLocationsOpen && canManageTeam && <LocationsPanel onBack={() => setIsLocationsOpen(false)} />}
       {isBrandingOpen && canManageTeam && <BrandingPanel onBack={() => setIsBrandingOpen(false)} onLicenseUpdated={setLicense} />}
 
       {/* Metrics Row */}

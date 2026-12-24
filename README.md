@@ -25,9 +25,9 @@ Run the UI, the API and the database with one command from the repo root (needs 
 
 The same flags work without npm's `--`: `.\run -demo` (Windows) or `./run.sh -demo` (macOS, Linux, Git Bash). `npm start -- -help` lists them.
 
-- **Local:** UI at `http://localhost:5173`, API at `http://localhost:5000/api`. Data lives in PostgreSQL, one schema per profile (`dev`, `demo`): in `DATABASE_URL` if you set it (shell or `api/.env`), otherwise in a PostgreSQL container the command starts (`gym-studio-postgres`, port 55432, data in the Docker volume of the same name). Press Ctrl+C to stop; the container stops too and keeps its data.
-- **Docker** (`compose.local.yaml`; needs Docker Desktop or Docker Engine with Compose): UI at `http://localhost:8080`, API behind it at `/api`, PostgreSQL in its own container. Data lives in a volume per profile (`gym-studio-dev_pgdata`, `gym-studio-demo_pgdata`). Run one profile at a time; both use port 8080.
-- **Platform account:** `platform@studio.test` / `local-platform-password` signs in to the vendor's API (`/api/platform`, no UI yet), unless `PLATFORM_ADMIN_EMAIL`/`PLATFORM_ADMIN_PASSWORD` are set.
+- **Local:** studio app at `http://localhost:5173/t/studio`, platform console at `http://localhost:5173/platform`, API at `http://localhost:5000/api`. Data lives in PostgreSQL, one schema per profile (`dev`, `demo`): in `DATABASE_URL` if you set it (shell or `api/.env`), otherwise in a PostgreSQL container the command starts (`gym-studio-postgres`, port 55432, data in the Docker volume of the same name). Press Ctrl+C to stop; the container stops too and keeps its data.
+- **Docker** (`compose.local.yaml`; needs Docker Desktop or Docker Engine with Compose): the same UI addresses at `http://localhost:8080`, API behind it at `/api`, PostgreSQL in its own container. Data lives in a volume per profile (`gym-studio-dev_pgdata`, `gym-studio-demo_pgdata`). Run one profile at a time; both use port 8080.
+- **Platform account:** `platform@studio.test` / `local-platform-password` signs in to the vendor's platform console at `/platform`, unless `PLATFORM_ADMIN_EMAIL`/`PLATFORM_ADMIN_PASSWORD` are set.
 - **Sign in** as `admin@studio.test` / `local-admin-password`, unless `ADMIN_EMAIL`/`ADMIN_PASSWORD` are set in your shell or `api/.env`.
 
 **Seed profiles** (`database/seeds/<profile>/`, picked with `SEED_PROFILE`; the API seeds an empty database and `POST /api/seed/reset` reseeds from the same profile):
