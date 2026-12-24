@@ -28,7 +28,7 @@ router.get('/', getStudioDetails);
 // PUT /api/studio - Update studio information
 router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
-    const updates: Partial<StudioDetails> = req.body;
+    const updates: Partial<StudioDetails> = req.body ?? {};
     const ctx = tenantContext(req);
     const current = await getStudio(ctx, repositories());
     const changesNetworkData = NETWORK_FIELDS.some((field) =>

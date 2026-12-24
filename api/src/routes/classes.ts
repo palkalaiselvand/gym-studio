@@ -94,7 +94,7 @@ router.get('/waitlist/me', requireAuth, requireRoles('member'), async (req: Requ
 });
 
 // Staff only: it names the waiting members. Members read their own entries from /waitlist/me.
-router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
+router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);
@@ -122,7 +122,7 @@ router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchi
   }
 });
 
-router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request, res: Response) => {
+router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);
@@ -181,7 +181,7 @@ router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicense
   }
 });
 
-router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
+router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const memberId = req.authUser!.memberId;
@@ -209,7 +209,7 @@ router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: 
 });
 
 // POST /api/classes/:id/book - Reserve spot in a class
-router.post('/:id/book', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request, res: Response) => {
+router.post('/:id/book', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);
@@ -260,7 +260,7 @@ router.post('/:id/book', requireAuth, requireRoles('member'), requireLicenseFeat
 });
 
 // POST /api/classes/:id/cancel - Cancel reservation in a class
-router.post('/:id/cancel', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
+router.post('/:id/cancel', requireAuth, requireRoles('member'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);

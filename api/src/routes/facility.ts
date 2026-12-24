@@ -119,7 +119,7 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
   }
 });
 
-router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
+router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const { status, eta } = req.body ?? {};
@@ -151,7 +151,7 @@ router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 
   }
 });
 
-router.post('/assets/:id/report', requireAuth, async (req: Request, res: Response) => {
+router.post('/assets/:id/report', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const { issueType, description, reporterName, severity = 'P2' } = req.body ?? {};

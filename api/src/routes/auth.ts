@@ -78,7 +78,7 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
   }
 });
 
-router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const ctx = tenantContext(req);
     const { sessions, users } = repositories();

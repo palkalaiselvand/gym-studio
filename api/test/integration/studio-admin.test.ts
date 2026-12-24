@@ -43,6 +43,13 @@ describe('studio details', () => {
     expect((await staff.put('/api/studio', { tagline: 'Staff edit' })).status).toBe(403);
   });
 
+  it('treats an edit with no body as no change', async () => {
+    const before = (await admin.get('/api/studio')).body.data;
+    const updated = await admin.put('/api/studio');
+    expect(updated.status, updated.text).toBe(200);
+    expect(updated.body.data.tagline).toBe(before.tagline);
+  });
+
   it('gates partner-network edits on the network-roaming entitlement, ignoring unchanged network data', async () => {
     const current = (await admin.get('/api/studio')).body.data;
     const blocked = await admin.put('/api/studio', { partnerGyms: [] });

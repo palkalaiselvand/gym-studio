@@ -85,7 +85,7 @@ router.post('/', requireAuth, requireRoles('member'), async (req: Request, res: 
   }
 });
 
-router.delete('/:id', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
+router.delete('/:id', requireAuth, requireRoles('member'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const memberId = req.authUser!.memberId;
     if (!memberId) {
@@ -123,7 +123,7 @@ router.get('/', requireAuth, requireRoles('admin', 'staff'), async (req: Request
   }
 });
 
-router.patch('/:id/status', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
+router.patch('/:id/status', requireAuth, requireRoles('admin', 'staff'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { status } = req.body ?? {};
     if (status !== 'confirmed' && status !== 'declined') {

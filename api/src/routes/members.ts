@@ -105,7 +105,7 @@ async function updateEnrollmentPayment(
   });
 }
 
-router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
+router.post('/:id/freeze', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     if (!canAccessMember(req, id)) {
@@ -183,7 +183,7 @@ router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
   }
 });
 
-router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
+router.post('/:id/resume', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     if (!canAccessMember(req, id)) {
@@ -234,7 +234,7 @@ router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
   }
 });
 
-router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => {
+router.post('/:id/upgrade', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     if (!canAccessMember(req, id)) {
@@ -283,7 +283,7 @@ router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => 
   }
 });
 
-router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) => {
+router.post('/:id/downgrade', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     if (!canAccessMember(req, id)) {
@@ -334,7 +334,7 @@ router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) =
   }
 });
 
-router.post('/:id/cancel-plan-change', requireAuth, async (req: Request, res: Response) => {
+router.post('/:id/cancel-plan-change', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     if (!canAccessMember(req, id)) {
@@ -366,7 +366,7 @@ router.post('/:id/cancel-plan-change', requireAuth, async (req: Request, res: Re
   }
 });
 
-router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
+router.post('/:id/cancel', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     if (!canAccessMember(req, id)) {
@@ -528,7 +528,7 @@ router.get('/', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), 
 });
 
 // GET /api/members/:id - Get single member
-router.get('/:id', requireAuth, async (req: Request, res: Response) => {
+router.get('/:id', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     if (!canAccessMember(req, id)) {
@@ -549,7 +549,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
   }
 });
 
-router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
+router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);
@@ -587,7 +587,7 @@ router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'
 });
 
 // PUT /api/members/:id - Update member details
-router.put('/:id', requireAuth, async (req: Request, res: Response) => {
+router.put('/:id', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const actor = req.authUser!;
@@ -602,7 +602,7 @@ router.put('/:id', requireAuth, async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
 
-    const updates = req.body;
+    const updates = req.body ?? {};
     const isMemberSelfService = actor.role === 'member';
     if (isMemberSelfService && Object.keys(updates).some((key) => !['phone', 'emergencyContact'].includes(key))) {
       return res.status(403).json({ success: false, error: 'Members may only update their phone and emergency contact' });
@@ -649,7 +649,7 @@ router.put('/:id', requireAuth, async (req: Request, res: Response) => {
 });
 
 // DELETE /api/members/:id - Delete member document
-router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);
@@ -686,7 +686,7 @@ router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, r
   }
 });
 
-router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
+router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     if (req.body?.offlinePaymentConfirmed !== true) {
@@ -729,7 +729,7 @@ router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async 
 });
 
 // POST /api/members/:id/renew - Record externally collected payment and renew
-router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
+router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const months = req.body?.months;
@@ -772,7 +772,7 @@ router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (re
 });
 
 // POST /api/members/:id/check-in - Turnstile NFC check-in simulation
-router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
+router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     // requireRoles('admin', 'staff') above already guarantees access to every member.
@@ -792,7 +792,7 @@ router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async 
       return res.status(403).json({ success: false, error: 'Membership must be active and paid before studio access is granted' });
     }
 
-    const updatedDocument = recordCheckIn(current, req.body.activity || 'Staff-recorded studio access');
+    const updatedDocument = recordCheckIn(current, req.body?.activity || 'Staff-recorded studio access');
 
     await members.save(ctx, updatedDocument);
     const refreshed = await members.findById(ctx, id);

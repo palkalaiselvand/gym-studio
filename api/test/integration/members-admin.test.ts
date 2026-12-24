@@ -82,6 +82,16 @@ describe('editing members', () => {
     expect(second.body.data.emergencyContact).toEqual({ name: 'Pat', phone: '5552', relation: 'Partner' });
   });
 
+  it('treats an edit with no body as no change, for staff and for the member', async () => {
+    const member = await activeMember(server, admin);
+    const path = `/api/members/${member.memberId}`;
+    const before = (await admin.get(path)).body.data;
+    const edited = await admin.put(path);
+    expect(edited.status, edited.text).toBe(200);
+    expect(edited.body.data.name).toBe(before.name);
+    expect((await member.client.put(path)).status).toBe(200);
+  });
+
   it('refuses an email change from the profile editor', async () => {
     const member = await activeMember(server, admin);
     expect((await admin.put(`/api/members/${member.memberId}`, { email: 'changed@suite.test' })).status).toBe(409);
@@ -196,6 +206,13 @@ describe('activation, renewal, and check-in of existing records', () => {
     const response = await admin.post(`/api/members/${member.memberId}/check-in`, { activity: 'Pool' });
     expect(response.status).toBe(200);
     expect(response.body.data.recentVisits[0].activity).toBe('Pool');
+  });
+
+  it('checks a member in when the request has no body', async () => {
+    const member = await activeMember(server, admin);
+    const response = await admin.post(`/api/members/${member.memberId}/check-in`);
+    expect(response.status, response.text).toBe(200);
+    expect(response.body.data.recentVisits[0].activity).toBe('Staff-recorded studio access');
   });
 });
 
