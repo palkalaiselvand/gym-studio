@@ -4,7 +4,7 @@ The Express/TypeScript API stores demo data in NeDB under `database/data/`. Set 
 
 ## Authentication and access control
 
-Set paired `ADMIN_EMAIL` and `ADMIN_PASSWORD` values before first startup to create the initial administrator; the password must be at least 12 characters. `UI_ORIGINS` is a comma-separated exact-origin allowlist for credentialed browser requests. `STUDIO_ID` selects the studio assigned to new accounts.
+Set paired `ADMIN_EMAIL` and `ADMIN_PASSWORD` values before first startup to create the initial administrator; the password must be at least 12 characters. `PLATFORM_ADMIN_EMAIL` and `PLATFORM_ADMIN_PASSWORD` do the same for the vendor's first platform administrator (`/api/platform`). `UI_ORIGINS` is a comma-separated exact-origin allowlist for credentialed browser requests. `STUDIO_ID` selects the studio assigned to new accounts.
 
 Passwords use scrypt hashes. The API issues opaque, database-backed 12-hour HttpOnly/SameSite cookies and a CSRF token; send that token in `X-CSRF-Token` on every authenticated mutation. Roles are `admin`, `staff`, `franchise-owner`, and `member`. Member sessions can access only their own member record and update only phone/emergency contact. Admin/staff can manage the directory; franchise owners have read-only directory access. Do not use the development cookie configuration over plain HTTP in production; deploy behind HTTPS and set `NODE_ENV=production`.
 
@@ -52,7 +52,7 @@ Once a signed license is expired or a production deployment is unlicensed, authe
 
 Admin-only `GET /api/support/export` downloads customer data without password hashes, sessions, access-pass tokens, or signing material. `GET /api/support/diagnostics` returns aggregate runtime and datastore diagnostics; logs remain in the container runtime. Both endpoints contain operational/customer information and require admin authentication.
 
-The first-party Docker Compose installer, license signer/key generator, backup/restore and update/rollback operations are described in [the customer deployment runbook](../docs/phase6-customer-deployment.md). The current license SKU flags/caps are not enforced across every feature, and the deployment guide lists packaging and acceptance-test gaps that remain before Phase 6 can be considered complete.
+The first-party Docker Compose installer, license signer/key generator, backup/restore and update/rollback operations are described in [the customer deployment runbook](../docs/phase6-customer-deployment.md). The license's SKU features and caps are no longer enforced: each tenant's plan decides them. The deployment guide lists packaging and acceptance-test gaps that remain before Phase 6 can be considered complete.
 
 ## Development
 
