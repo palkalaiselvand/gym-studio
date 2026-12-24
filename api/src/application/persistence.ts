@@ -19,6 +19,7 @@
 //   check runs when the write's transaction ends: at once for a write outside a unit of work, and when the unit
 //   of work ends otherwise, so its steps may come in any order. A broken reference rejects the write, or the
 //   whole unit of work. (Enrollments and member accounts keep the id of a deleted member on purpose.)
+// - A write that would store a second record with the same id or unique key is rejected with DuplicateKeyError.
 // - A guarantee a caller relies on is stated on the method, and every adapter must provide it. The shared
 //   repository contract suite (api/test/contract/) tests these guarantees on every adapter.
 import type { Branding } from '../branding.js';
@@ -106,6 +107,17 @@ export interface TenantRecord {
   name: string;
   status: TenantStatus;
   createdAt: string;
+}
+
+/**
+ * A write was rejected because another record has the same id or unique key: it was checked for and has been stored
+ * since, by a concurrent request. The message names the key and is for the log, not for clients.
+ */
+export class DuplicateKeyError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'DuplicateKeyError';
+  }
 }
 
 /** The key that makes a member's booking, or waiting waitlist entry, unique per class. */

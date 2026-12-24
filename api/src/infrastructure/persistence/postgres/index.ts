@@ -43,7 +43,7 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { reservationKey } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey } from '../../../application/persistence.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -401,6 +401,15 @@ function scopeTo(tenantId: string | null): string {
   return `BEGIN; SET LOCAL ROLE ${APP_ROLE}; SET LOCAL app.tenant_id = '${tenantId}'`;
 }
 
+const UNIQUE_VIOLATION = '23505';
+
+/** Turns the driver's unique violation into the port's error; every other error stays as it is. */
+function portError(error: unknown): unknown {
+  return error instanceof pg.DatabaseError && error.code === UNIQUE_VIOLATION
+    ? new DuplicateKeyError(`Another record has the same key (unique constraint ${error.constraint})`, { cause: error })
+    : error;
+}
+
 /** The repositories. Inside a unit of work they use its transaction and serve only its tenant. */
 function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Transaction>): Repositories {
   async function run(tenantId: string | null, sql: string, params: unknown[]): Promise<pg.QueryResult> {
@@ -414,8 +423,10 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     // Outside a unit of work each statement runs in a short transaction of its own, scoped to its tenant.
     return inTransaction(pool, scopeTo(tenantId), (client) => client.query(sql, params));
   }
-  const platform: Queryable = { query: (sql, params = []) => run(null, sql, params) };
-  const on: TenantScope = (ctx) => ({ query: (sql, params = []) => run(ctx.tenantId, sql, [ctx.tenantId, ...params]) });
+  const query = (tenantId: string | null, sql: string, params: unknown[]) =>
+    run(tenantId, sql, params).catch((error: unknown) => { throw portError(error); });
+  const platform: Queryable = { query: (sql, params = []) => query(null, sql, params) };
+  const on: TenantScope = (ctx) => ({ query: (sql, params = []) => query(ctx.tenantId, sql, [ctx.tenantId, ...params]) });
   return {
     tenants: tenantRepository(platform),
     members: memberRepository(on),

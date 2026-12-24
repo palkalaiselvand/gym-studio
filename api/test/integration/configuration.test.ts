@@ -2,7 +2,7 @@ import { createServer, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
 import { enrollmentBody, signInAdmin } from '../helpers/fixtures.js';
-import { startServer, type TestServer } from '../helpers/server.js';
+import { freePort, startServer, type TestServer } from '../helpers/server.js';
 
 /** A failed sign-in as nginx would forward it: the last X-Forwarded-For entry is the address nginx saw. */
 async function failedSignIn(server: TestServer, forwardedFor: string): Promise<number> {
@@ -129,6 +129,16 @@ describe('startup', () => {
 
   it('refuses to start when TRUST_PROXY_HOPS is not a number of proxies', async () => {
     await expect(startServer({ TRUST_PROXY_HOPS: 'true' })).rejects.toThrow(/API exited during startup[\s\S]*Set TRUST_PROXY_HOPS to the number of reverse proxies/);
+  });
+
+  it('refuses to start when the database cannot be reached', async () => {
+    const DATABASE_URL = `postgresql://gym@127.0.0.1:${await freePort()}/gym`;
+    await expect(startServer({ DATABASE_URL })).rejects.toThrow(/API exited during startup[\s\S]*Failed to start server:[\s\S]*ECONNREFUSED/);
+  });
+
+  it('lists every wrong setting at once', async () => {
+    await expect(startServer({ UI_ORIGINS: '*', NODE_ENV: 'prod' }))
+      .rejects.toThrow(/The configuration is not valid:\s+- NODE_ENV must be [^\n]+\s+- UI_ORIGINS must list origins/);
   });
 
   it('refuses to start without a database', async () => {

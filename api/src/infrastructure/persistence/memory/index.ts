@@ -40,7 +40,7 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { reservationKey } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey } from '../../../application/persistence.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -194,7 +194,7 @@ class Table<T extends object> {
   }
 
   private conflict(field: string): Error {
-    return new Error(`Cannot store the ${this.label}: another ${this.label} has the same ${field} (unique constraint)`);
+    return new DuplicateKeyError(`Cannot store the ${this.label}: another ${this.label} has the same ${field} (unique constraint)`);
   }
 }
 

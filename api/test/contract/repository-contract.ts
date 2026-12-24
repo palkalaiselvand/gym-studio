@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  DuplicateKeyError,
   reservationKey,
   type ClassBooking,
   type EnrollmentRecord,
@@ -210,8 +211,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
 
     it('rejects a tenant whose id or slug is taken', async () => {
-      await expect(repos.tenants.insert(tenant(ctx.tenantId, 'other-slug'))).rejects.toThrow();
-      await expect(repos.tenants.insert(tenant(TENANT_C, 'tenant-a'))).rejects.toThrow();
+      await expect(repos.tenants.insert(tenant(ctx.tenantId, 'other-slug'))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.tenants.insert(tenant(TENANT_C, 'tenant-a'))).rejects.toThrow(DuplicateKeyError);
       expect(await repos.tenants.list()).toHaveLength(2);
     });
 
@@ -275,8 +276,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
     it('rejects a member whose id is taken, and stores none of a batch that has one', async () => {
       const [first, second, third] = seedMembers;
       await repos.members.insert(ctx, first);
-      await expect(repos.members.insert(ctx, { ...first, name: 'Twin' })).rejects.toThrow();
-      await expect(repos.members.insertMany(ctx, [second, { ...first, name: 'Twin' }, third])).rejects.toThrow();
+      await expect(repos.members.insert(ctx, { ...first, name: 'Twin' })).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.members.insertMany(ctx, [second, { ...first, name: 'Twin' }, third])).rejects.toThrow(DuplicateKeyError);
       expect(await repos.members.list(ctx)).toEqual([first]);
     });
 
@@ -319,7 +320,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
 
     it('rejects a location whose id is taken, and replaces one on save', async () => {
-      await expect(repos.locations.insert(ctx, location(MAIN, ctx.tenantId, { name: 'Duplicate' }))).rejects.toThrow();
+      await expect(repos.locations.insert(ctx, location(MAIN, ctx.tenantId, { name: 'Duplicate' }))).rejects.toThrow(DuplicateKeyError);
       const { phone: _removed, ...rest } = location(MAIN, ctx.tenantId);
       await repos.locations.save(ctx, { ...rest, name: 'Renamed' } as LocationRecord);
       await repos.locations.save(ctx, location('LOC-MISSING', ctx.tenantId));
@@ -407,7 +408,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
     it('rejects a batch with a class id that is taken, storing none of it', async () => {
       await repos.classes.insertMany(ctx, [studioClass('CLS-A')]);
-      await expect(repos.classes.insertMany(ctx, [studioClass('CLS-B'), studioClass('CLS-A')])).rejects.toThrow();
+      await expect(repos.classes.insertMany(ctx, [studioClass('CLS-B'), studioClass('CLS-A')])).rejects.toThrow(DuplicateKeyError);
       expect(ids(await repos.classes.list(ctx))).toEqual(['CLS-A']);
       await repos.classes.deleteAll(ctx);
       expect(await repos.classes.count(ctx)).toBe(0);
@@ -465,7 +466,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await settle(attempts)).toMatchObject({ fulfilled: [undefined], rejected: 5 });
       expect(await repos.classBookings.count(ctx)).toBe(1);
       await expect(repos.classBookings.insert(ctx, booking('MEM-2', 'CLS-A', (await repos.classBookings.list(ctx))[0].id)))
-        .rejects.toThrow();
+        .rejects.toThrow(DuplicateKeyError);
     });
 
     it('lets exactly one concurrent request claim a cancellation', async () => {
@@ -532,7 +533,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:00:00.000Z', { id: 'WL-LEFT' }));
       await classWaitlist.markCancelled(ctx, 'WL-LEFT', '2026-12-01T11:00:00.000Z');
       await classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-02T10:00:00.000Z', { id: 'WL-PROMOTED' }));
-      await expect(classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-02T10:00:00.000Z', { id: 'WL-TWICE' }))).rejects.toThrow();
+      await expect(classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-02T10:00:00.000Z', { id: 'WL-TWICE' }))).rejects.toThrow(DuplicateKeyError);
       await classWaitlist.markPromoted(ctx, 'WL-PROMOTED', '2026-12-02T11:00:00.000Z');
       expect(await find()).toBe('WL-PROMOTED');
       // The waiting entry wins over a newer one that is not.
@@ -571,8 +572,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
     it('accepts one enrollment per member and per id', async () => {
       await repos.enrollments.insert(ctx, enrollment('ENR-1', 'MEM-1'));
-      await expect(repos.enrollments.insert(ctx, enrollment('ENR-2', 'MEM-1'))).rejects.toThrow();
-      await expect(repos.enrollments.insert(ctx, enrollment('ENR-1', 'MEM-2'))).rejects.toThrow();
+      await expect(repos.enrollments.insert(ctx, enrollment('ENR-2', 'MEM-1'))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.enrollments.insert(ctx, enrollment('ENR-1', 'MEM-2'))).rejects.toThrow(DuplicateKeyError);
       expect(await repos.enrollments.list(ctx)).toEqual([enrollment('ENR-1', 'MEM-1')]);
     });
   });
@@ -617,12 +618,12 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
 
     it('keeps emails unique: on insert, under concurrency, and on save', async () => {
-      await expect(repos.users.insert(ctx, user('USR-TWIN', 'staff@example.test'))).rejects.toThrow();
-      await expect(repos.users.insert(ctx, user('USR-STAFF', 'other@example.test'))).rejects.toThrow();
+      await expect(repos.users.insert(ctx, user('USR-TWIN', 'staff@example.test'))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.users.insert(ctx, user('USR-STAFF', 'other@example.test'))).rejects.toThrow(DuplicateKeyError);
       const attempts = Array.from({ length: 6 }, (_, index) => repos.users.insert(ctx, user(`USR-NEW-${index}`, 'new@example.test')));
       expect(await settle(attempts)).toMatchObject({ fulfilled: [undefined], rejected: 5 });
 
-      await expect(repos.users.save(ctx, user('USR-STAFF', 'admin@example.test'))).rejects.toThrow();
+      await expect(repos.users.save(ctx, user('USR-STAFF', 'admin@example.test'))).rejects.toThrow(DuplicateKeyError);
       expect(await repos.users.findById(ctx, 'USR-STAFF')).toEqual(user('USR-STAFF', 'staff@example.test'));
       expect(await repos.users.count(ctx)).toBe(5);
     });
@@ -636,7 +637,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.sessions.insert(ctx, session('hash-4', 'USR-2', '2026-12-31T00:00:00.000Z'));
       expect(await repos.sessions.findByTokenHash(ctx, 'hash-1')).toEqual(session('hash-1', 'USR-1', '2026-12-01T00:00:00.000Z'));
       expect(await repos.sessions.findByTokenHash(ctx, 'hash-missing')).toBeNull();
-      await expect(repos.sessions.insert(ctx, session('hash-1', 'USR-3', '2026-12-31T00:00:00.000Z'))).rejects.toThrow();
+      await expect(repos.sessions.insert(ctx, session('hash-1', 'USR-3', '2026-12-31T00:00:00.000Z'))).rejects.toThrow(DuplicateKeyError);
 
       await repos.sessions.deleteExpiredForUser(ctx, 'USR-1', '2026-12-15T00:00:00.000Z');
       expect(await repos.sessions.findByTokenHash(ctx, 'hash-1')).toBeNull();
@@ -739,8 +740,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
     it('rejects a batch with a taken asset id or tag code, storing none of it', async () => {
       const [asset, other] = seedAssets;
       await repos.facilityAssets.insertMany(ctx, [asset]);
-      await expect(repos.facilityAssets.insertMany(ctx, [other, { ...asset, tagCode: 'NEW-TAG' }])).rejects.toThrow();
-      await expect(repos.facilityAssets.insertMany(ctx, [other, { ...other, id: 'AST-NEW', tagCode: asset.tagCode }])).rejects.toThrow();
+      await expect(repos.facilityAssets.insertMany(ctx, [other, { ...asset, tagCode: 'NEW-TAG' }])).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.facilityAssets.insertMany(ctx, [other, { ...other, id: 'AST-NEW', tagCode: asset.tagCode }])).rejects.toThrow(DuplicateKeyError);
       expect(await repos.facilityAssets.list(ctx)).toEqual([asset]);
     });
   });
@@ -761,8 +762,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.maintenanceTickets.update(ctx, 'TKT-MISSING', { status: 'Closed' });
       expect(await repos.maintenanceTickets.findById(ctx, 'TKT-MISSING')).toBeNull();
 
-      await expect(repos.maintenanceTickets.insert(ctx, ticket)).rejects.toThrow();
-      await expect(repos.maintenanceTickets.insertMany(ctx, [{ ...ticket, id: 'TKT-OTHER' }, ticket])).rejects.toThrow();
+      await expect(repos.maintenanceTickets.insert(ctx, ticket)).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.maintenanceTickets.insertMany(ctx, [{ ...ticket, id: 'TKT-OTHER' }, ticket])).rejects.toThrow(DuplicateKeyError);
       expect(await repos.maintenanceTickets.findById(ctx, 'TKT-OTHER')).toBeNull();
       await repos.maintenanceTickets.deleteAll(ctx);
       expect(await repos.maintenanceTickets.count(ctx)).toBe(0);
@@ -795,7 +796,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.orientationRequests.save(ctx, confirmed);
       expect(await repos.orientationRequests.findPendingForMember(ctx, 'MEM-1')).toBeNull();
       expect((await repos.orientationRequests.listForMember(ctx, 'MEM-1')).find((request) => request.id === 'ORI-2')).toEqual(confirmed);
-      await expect(repos.orientationRequests.insert(ctx, orientation('ORI-3', 'MEM-4'))).rejects.toThrow();
+      await expect(repos.orientationRequests.insert(ctx, orientation('ORI-3', 'MEM-4'))).rejects.toThrow(DuplicateKeyError);
 
       await repos.orientationRequests.deleteForMember(ctx, 'MEM-1');
       expect(ids(await repos.orientationRequests.list(ctx))).toEqual(['ORI-3']);
@@ -974,7 +975,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
         await tx.license.saveLegacyLicense({ sku: 'AFTER' });
         await tx.users.insert(ctx, user('USR-1', 'one@example.test'));
         await tx.users.insert(ctx, user('USR-2', 'one@example.test'));
-      })).rejects.toThrow();
+      })).rejects.toThrow(DuplicateKeyError);
 
       expect(byId(await repos.members.list(ctx))).toEqual(byId([kept, changed, removed]));
       expect((await repos.classes.findById(ctx, 'CLS-A'))!.spotsLeft).toBe(2);

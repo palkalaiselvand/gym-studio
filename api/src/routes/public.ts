@@ -11,13 +11,17 @@ import { listClasses } from './classes.js';
 import { enroll, getWaiver, listPlans } from './enrollments.js';
 import { listAssets } from './facility.js';
 import { getStudioDetails } from './studio.js';
+import { respondToError } from '../http/errors.js';
 
 const router = Router({ mergeParams: true });
+const SLUG = /^[a-z0-9-]{1,100}$/;
 
 /** Resolves the URL's slug to its tenant, which the routes below act for. */
 router.use(async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const tenant = await repositories().tenants.findBySlug(String(req.params.slug));
+    const slug = String(req.params.slug);
+    // An address no tenant can have needs no lookup.
+    const tenant = SLUG.test(slug) ? await repositories().tenants.findBySlug(slug) : null;
     if (!tenant) {
       res.status(404).json({ success: false, error: 'Studio not found' });
       return;
@@ -25,8 +29,7 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
     req.tenantId = tenant.id;
     next();
   } catch (error) {
-    console.error('Failed to resolve the studio from its address', error);
-    res.status(500).json({ success: false, error: 'Studio could not be loaded' });
+    respondToError(req, res, error, 'Studio could not be loaded');
   }
 });
 

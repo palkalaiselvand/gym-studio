@@ -1,9 +1,13 @@
+import { isDeepStrictEqual } from 'node:util';
 import { Router, Request, Response } from 'express';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { getStudio, saveStudio } from '../application/studio.js';
 import { getLicense, reserveStudioCapacity } from '../license.js';
 import type { StudioDetails } from '../types.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { respondToError } from '../http/errors.js';
+import { messageWithPath, readBody } from '../http/request.js';
+import { studioSchema } from '../http/schemas.js';
 
 const router = Router();
 const NETWORK_FIELDS = ['partnerGyms', 'merchantPerks', 'loyaltySummary'] as const;
@@ -18,8 +22,8 @@ export async function getStudioDetails(req: Request, res: Response) {
     }
 
     res.json({ success: true, data: studio });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    respondToError(req, res, error, 'Studio information could not be loaded');
   }
 }
 
@@ -28,12 +32,11 @@ router.get('/', getStudioDetails);
 // PUT /api/studio - Update studio information
 router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
-    const updates: Partial<StudioDetails> = req.body ?? {};
+    const updates: Partial<StudioDetails> = readBody(req, studioSchema, messageWithPath);
     const ctx = tenantContext(req);
     const current = await getStudio(ctx, repositories());
     const changesNetworkData = NETWORK_FIELDS.some((field) =>
-      Object.prototype.hasOwnProperty.call(updates, field) &&
-      JSON.stringify(updates[field]) !== JSON.stringify(current?.[field])
+      updates[field] !== undefined && !isDeepStrictEqual(updates[field], current?.[field])
     );
 
     if (changesNetworkData) {
@@ -89,8 +92,8 @@ router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Re
     const refreshed = await getStudio(ctx, repositories());
 
     res.json({ success: true, data: refreshed });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    respondToError(req, res, error, 'Studio information could not be saved');
   }
 });
 

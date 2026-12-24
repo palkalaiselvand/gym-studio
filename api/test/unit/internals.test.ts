@@ -458,6 +458,14 @@ describe('requests without a body', () => {
     expect((await as(admin).patch(`${path}/duplicate-review`)).status).toBe(400);
   });
 
+  it('records a check-in, and leaves the member as they are on an edit', async () => {
+    const path = `/api/members/${member.memberId}`;
+    expect((await as(staff).post(`${path}/check-in`)).status).toBe(200);
+    const before = (await admin.get(path)).body.data;
+    for (const client of [staff, member.client]) expect((await as(client).put(path)).status).toBe(200);
+    expect((await admin.get(path)).body.data).toEqual(before);
+  });
+
   it('answers facility, orientation, account, enrollment, and access routes sensibly', async () => {
     expect((await as(staff).post('/api/facility/tickets')).status).toBe(400);
     expect((await as(staff).post('/api/facility/assets/AST-1001/report')).status).toBe(400);

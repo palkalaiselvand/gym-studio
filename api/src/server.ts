@@ -2,7 +2,10 @@ import express from 'express';
 import cors from 'cors';
 import 'dotenv/config';
 import { initializeData } from './application/data-setup.js';
-import { getPersistence, setPersistence, type Persistence } from './application/persistence.js';
+import { getPersistence, setPersistence } from './application/persistence.js';
+import { loadConfig, type Config } from './config.js';
+import { handleError } from './http/errors.js';
+import { assignRequestId, refuseUnstorableText } from './http/request.js';
 import { createPostgresPersistence } from './infrastructure/persistence/postgres/index.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
@@ -19,53 +22,29 @@ import orientationsRouter from './routes/orientations.js';
 import publicRouter from './routes/public.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
-// Composition root: this module chooses the persistence adapter and registers it before startup.
-// Routes, services, and jobs reach storage only through the ports in application/persistence.ts.
-function createPersistence(): Persistence {
-  const connectionString = process.env.DATABASE_URL?.trim();
-  if (!connectionString) {
-    throw new Error('Set DATABASE_URL to the PostgreSQL database the API uses (see api/.env.example)');
+/** The checked settings. The API does not start with wrong ones. */
+function configOrExit(): Config {
+  try {
+    return loadConfig(process.env);
+  } catch (error) {
+    console.error('❌ Failed to start server:', (error as Error).message);
+    process.exit(1);
   }
-  // `public` is the deployment default. Tests always set DATABASE_SCHEMA to a throwaway schema
-  // (test/helpers/), so they never share or touch a real one.
-  /* c8 ignore next */
-  const schema = process.env.DATABASE_SCHEMA?.trim() || 'public';
-  return createPostgresPersistence({ connectionString, schema });
 }
 
-/**
- * How many reverse proxies stand between visitors and the API: 1 for nginx alone, 2 for nginx behind a
- * TLS proxy. Express then takes a visitor's address, which sign-in throttling counts by, from
- * X-Forwarded-For. With the default of 0 it ignores that header, because a visitor who reaches the API
- * directly could write any address into it.
- */
-function trustedProxyHops(): number {
-  const hops = process.env.TRUST_PROXY_HOPS?.trim() || '0';
-  if (!/^\d$/.test(hops)) {
-    throw new Error('Set TRUST_PROXY_HOPS to the number of reverse proxies in front of the API (0 to 9)');
-  }
-  return Number(hops);
-}
-
+const config = configOrExit();
 const app = express();
-// Tests always set PORT to a free port; 5000 is the local-development default.
-/* c8 ignore next */
-const PORT = process.env.PORT || 5000;
+app.set('trust proxy', config.trustProxyHops);
 
 // Middleware
-const allowedOrigins = new Set(
-  (process.env.UI_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean)
-);
+app.use(assignRequestId);
 app.use(cors({
   // An origin that is not allowed gets the normal response without CORS headers, so its browser refuses to
   // show it to the page. Protection against cross-site writes is the CSRF token, not this list.
-  origin: (origin, callback) => callback(null, origin !== undefined && allowedOrigins.has(origin)),
+  origin: (origin, callback) => callback(null, origin !== undefined && config.uiOrigins.has(origin)),
   credentials: true
 }));
-app.use(express.json({ limit: '256kb' }));
+app.use(express.json({ limit: '256kb', reviver: refuseUnstorableText }));
 
 // Health Check Endpoint
 app.get('/api/health', (_req, res) => {
@@ -97,12 +76,17 @@ app.use((_req, res) => {
   res.status(404).json({ success: false, error: 'Endpoint not found' });
 });
 
+// Everything no route handled: unreadable requests, failed session lookups, and bugs.
+app.use(handleError);
+
 // Initialize Database & Start Server
 async function startServer() {
+  const { port } = config;
   try {
-    app.set('trust proxy', trustedProxyHops());
     console.log('🚀 Connecting to PostgreSQL...');
-    setPersistence(createPersistence());
+    // Composition root: this module chooses the persistence adapter and registers it before startup.
+    // Routes, services, and jobs reach storage only through the ports in application/persistence.ts.
+    setPersistence(createPostgresPersistence({ connectionString: config.databaseUrl, schema: config.databaseSchema }));
     await initializeData();
     await processMembershipLifecycle();
     const lifecycleTimer = setInterval(() => {
@@ -112,18 +96,18 @@ async function startServer() {
     }, 60_000);
     lifecycleTimer.unref();
 
-    app.listen(PORT, (error) => {
+    app.listen(port, (error) => {
       // Express reports a failure to listen (for example, a port in use) here.
       if (error) {
-        console.error(`❌ Failed to listen on port ${PORT}:`, error);
+        console.error(`❌ Failed to listen on port ${port}:`, error);
         process.exit(1);
       }
       console.log(`\n======================================================`);
-      console.log(`🏋️  Gym Studio API Server Running on port ${PORT}`);
-      console.log(`📍  URL: http://localhost:${PORT}`);
-      console.log(`🩺  Health: http://localhost:${PORT}/api/health`);
-      console.log(`📋  Members: http://localhost:${PORT}/api/members`);
-      console.log(`🏢  Studio: http://localhost:${PORT}/api/studio`);
+      console.log(`🏋️  Gym Studio API Server Running on port ${port}`);
+      console.log(`📍  URL: http://localhost:${port}`);
+      console.log(`🩺  Health: http://localhost:${port}/api/health`);
+      console.log(`📋  Members: http://localhost:${port}/api/members`);
+      console.log(`🏢  Studio: http://localhost:${port}/api/studio`);
       console.log(`======================================================\n`);
     });
   } catch (error) {

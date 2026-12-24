@@ -62,6 +62,7 @@ Pending work is tracked on the GitHub Project [Gym Studio SaaS Roadmap](https://
 - Route paths are relative to the mounted prefix. Example: `/` in the member router maps to `/api/members`.
 - Use NodeNext module resolution in API TypeScript files. Keep `.js` extensions on relative imports.
 - Preserve the API response envelope in all endpoints: usually `{ success, data }` or `{ success, error }`.
+- Read request bodies, queries, and ids only through the zod schemas in `api/src/http/schemas.ts` (`readBody`, `readQuery`, `pathId`), and answer failures through `respondToError` (`api/src/http/errors.ts`); never send an unexpected error's message to the client. New environment variables are checked in `api/src/config.ts`.
 - Update both backend and frontend type definitions when a contract changes.
 - Keep persistence and offline-fallback behavior centralized in the service layer instead of embedding localStorage or custom fetch logic inside components.
 - Keep seed changes in `database/seeds/`.

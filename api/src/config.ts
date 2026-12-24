@@ -1,0 +1,103 @@
+// The deployment's settings (environment variables, see .env.example), checked together at startup, so a wrong
+// one stops the API with a message that names it instead of failing a request later. Messages never repeat a
+// value: DATABASE_URL and ADMIN_PASSWORD are secrets.
+import { z } from 'zod';
+
+type Environment = Readonly<Record<string, string | undefined>>;
+
+export const SEED_PROFILES = ['dev', 'demo'] as const;
+export type SeedProfile = (typeof SEED_PROFILES)[number];
+
+export interface BootstrapAdmin {
+  email: string;
+  password: string;
+}
+
+export interface Config {
+  port: number;
+  /** The origins whose pages may call the API from a browser (CORS). */
+  uiOrigins: ReadonlySet<string>;
+  /**
+   * How many reverse proxies stand between visitors and the API: 1 for nginx alone, 2 for nginx behind a
+   * TLS proxy. Express then takes a visitor's address, which sign-in throttling counts by, from
+   * X-Forwarded-For. With the default of 0 it ignores that header, because a visitor who reaches the API
+   * directly could write any address into it.
+   */
+  trustProxyHops: number;
+  databaseUrl: string;
+  databaseSchema: string;
+}
+
+/** The seed set in database/seeds/<profile>/; unset means demo. */
+export function readSeedProfile(env: Environment): SeedProfile {
+  const parsed = z.enum(SEED_PROFILES).safeParse(env.SEED_PROFILE?.trim() || 'demo');
+  if (!parsed.success) throw new Error(`SEED_PROFILE must be one of: ${SEED_PROFILES.join(', ')}`);
+  return parsed.data;
+}
+
+/** The first administrator to create, or null when none is configured. */
+export function readBootstrapAdmin(env: Environment): BootstrapAdmin | null {
+  const email = env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = env.ADMIN_PASSWORD;
+  if (!email && !password) return null;
+  if (!email || !password) throw new Error('Set both ADMIN_EMAIL and ADMIN_PASSWORD to bootstrap the first admin account');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new Error('ADMIN_EMAIL must be an email address');
+  if (password.length < 12) throw new Error('ADMIN_PASSWORD must contain at least 12 characters');
+  if (password.length > 128) throw new Error('ADMIN_PASSWORD must contain at most 128 characters');
+  return { email, password };
+}
+
+function hasProtocol(value: string, protocols: readonly string[]): boolean {
+  return URL.canParse(value) && protocols.includes(new URL(value).protocol);
+}
+/** True for an address that names only a scheme, a host, and maybe a port. */
+const isOrigin = (value: string): boolean => hasProtocol(value, ['http:', 'https:']) && new URL(value).href === `${new URL(value).origin}/`;
+
+/** An optional setting: blank counts as unset, and `fallback` stands in for it. */
+const setting = (fallback: string) => z.string().optional().transform((value) => value?.trim() || fallback);
+const PORT_MESSAGE = 'PORT must be a port number (1 to 65535)';
+
+const schema = z.object({
+  NODE_ENV: setting('development').pipe(z.enum(['development', 'test', 'production'], 'NODE_ENV must be development, test, or production')),
+  PORT: setting('5000').pipe(z.string().regex(/^\d{1,5}$/, PORT_MESSAGE).transform(Number).refine((port) => port >= 1 && port <= 65_535, PORT_MESSAGE)),
+  UI_ORIGINS: setting('http://localhost:5173,http://127.0.0.1:5173')
+    .transform((value) => value.split(',').map((origin) => origin.trim()).filter(Boolean))
+    .refine((origins) => origins.every(isOrigin), 'UI_ORIGINS must list origins separated by commas, such as https://app.example.com (no path)'),
+  TRUST_PROXY_HOPS: setting('0').pipe(z.string().regex(/^\d$/, 'Set TRUST_PROXY_HOPS to the number of reverse proxies in front of the API (0 to 9)')),
+  DATABASE_URL: setting('').refine((value) => value !== '', {
+    message: 'Set DATABASE_URL to the PostgreSQL database the API uses (see api/.env.example)', abort: true
+  }).refine((value) => hasProtocol(value, ['postgres:', 'postgresql:']), 'DATABASE_URL must be a PostgreSQL address, such as postgresql://user:password@host:5432/database'),
+  DATABASE_SCHEMA: setting('public').pipe(z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/, 'DATABASE_SCHEMA must be a lower-case name of letters, digits, and underscores')),
+  STUDIO_ID: setting('apex-main').pipe(z.string().regex(/^[\w-]{1,64}$/, 'STUDIO_ID must be up to 64 letters, digits, hyphens, and underscores'))
+});
+
+function problem(check: () => unknown): string[] {
+  try {
+    check();
+    return [];
+  } catch (error) {
+    return [(error as Error).message];
+  }
+}
+
+/** Reads and checks every setting. Throws one error that lists everything wrong. */
+export function loadConfig(env: Environment): Config {
+  const parsed = schema.safeParse(env);
+  const problems = [
+    ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)),
+    ...problem(() => readBootstrapAdmin(env)),
+    ...problem(() => readSeedProfile(env))
+  ];
+  if (problems.length > 0) {
+    throw new Error(`The configuration is not valid:\n${problems.map((line) => `  - ${line}`).join('\n')}`);
+  }
+  const { PORT, UI_ORIGINS, TRUST_PROXY_HOPS, DATABASE_URL, DATABASE_SCHEMA } = parsed.data!;
+  return {
+    port: PORT,
+    // As a browser sends them: lower case, without a default port or a slash at the end.
+    uiOrigins: new Set(UI_ORIGINS.map((origin) => new URL(origin).origin)),
+    trustProxyHops: Number(TRUST_PROXY_HOPS),
+    databaseUrl: DATABASE_URL,
+    databaseSchema: DATABASE_SCHEMA
+  };
+}

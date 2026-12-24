@@ -10,11 +10,14 @@ import {
   tenantContext,
   verifyPassword
 } from '../auth.js';
-import { pathId } from '../http/request.js';
+import { respondToError } from '../http/errors.js';
+import { pathId, readBody } from '../http/request.js';
+import { createAccountSchema, loginSchema, updateAccountSchema } from '../http/schemas.js';
 
 const router = Router();
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const dummyPasswordHash = `00000000000000000000000000000000:${'0'.repeat(128)}`;
+const EMAIL_TAKEN = 'An account already exists for this email address';
 const STAFF_ROLES = ['staff', 'franchise-owner'] as const;
 
 function isStaffRole(role: unknown): role is (typeof STAFF_ROLES)[number] {
@@ -37,29 +40,17 @@ router.get('/users', requireAuth, requireRoles('admin'), async (req: Request, re
     const users = await repositories().users.listByRoles(tenantContext(req), STAFF_ROLES);
     return res.json({ success: true, data: users.map(publicAccount) });
   } catch (error) {
-    console.error('Failed to load staff accounts', error);
-    return res.status(500).json({ success: false, error: 'Staff accounts could not be loaded' });
+    respondToError(req, res, error, 'Staff accounts could not be loaded');
   }
 });
 
 router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const role = req.body?.role;
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
-      return res.status(400).json({ success: false, error: 'Enter a valid email address' });
-    }
-    if (password.length < 12 || password.length > 128) {
-      return res.status(400).json({ success: false, error: 'Password must contain 12 to 128 characters' });
-    }
-    if (!isStaffRole(role)) {
-      return res.status(400).json({ success: false, error: 'New accounts must have the staff or franchise-owner role' });
-    }
+    const { email, password, role } = readBody(req, createAccountSchema);
     const ctx = tenantContext(req);
     const { users } = repositories();
     if (await users.findByEmail(ctx, email)) {
-      return res.status(409).json({ success: false, error: 'An account already exists for this email address' });
+      return res.status(409).json({ success: false, error: EMAIL_TAKEN });
     }
     const user: UserAccount = {
       id: `USR-${randomUUID()}`,
@@ -74,8 +65,7 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
     await users.insert(ctx, user);
     return res.status(201).json({ success: true, data: publicAccount(user) });
   } catch (error) {
-    console.error('Failed to create staff account', error);
-    return res.status(500).json({ success: false, error: 'Staff account could not be created' });
+    respondToError(req, res, error, 'Staff account could not be created', EMAIL_TAKEN);
   }
 });
 
@@ -87,16 +77,7 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
     if (!user || !isStaffRole(user.role) || user.studioId !== req.authUser!.studioId) {
       return res.status(404).json({ success: false, error: 'Staff account not found' });
     }
-    const { active, role, password } = req.body ?? {};
-    if (active !== undefined && typeof active !== 'boolean') {
-      return res.status(400).json({ success: false, error: 'Active must be a boolean' });
-    }
-    if (role !== undefined && !isStaffRole(role)) {
-      return res.status(400).json({ success: false, error: 'Role must be staff or franchise-owner' });
-    }
-    if (password !== undefined && (typeof password !== 'string' || password.length < 12 || password.length > 128)) {
-      return res.status(400).json({ success: false, error: 'Password must contain 12 to 128 characters' });
-    }
+    const { active, role, password } = readBody(req, updateAccountSchema);
     const updated: UserAccount = {
       ...user,
       ...(active !== undefined ? { active } : {}),
@@ -109,8 +90,7 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
     await users.save(ctx, updated);
     return res.json({ success: true, data: publicAccount(updated) });
   } catch (error) {
-    console.error('Failed to update staff account', error);
-    return res.status(500).json({ success: false, error: 'Staff account could not be updated' });
+    respondToError(req, res, error, 'Staff account could not be updated');
   }
 });
 
@@ -129,11 +109,7 @@ export async function login(req: Request, res: Response) {
       return res.status(429).json({ success: false, error: 'Too many sign-in attempts. Try again later.' });
     }
 
-    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    if (!email || !password || email.length > 254 || password.length > 128) {
-      return res.status(400).json({ success: false, error: 'Enter your email and password' });
-    }
+    const { email, password } = readBody(req, loginSchema);
 
     const ctx = tenantContext(req);
     const user = await repositories().users.findActiveByEmail(ctx, email);
@@ -165,8 +141,7 @@ export async function login(req: Request, res: Response) {
       }
     });
   } catch (error) {
-    console.error('Authentication failed', error);
-    return res.status(500).json({ success: false, error: 'Sign-in is temporarily unavailable' });
+    respondToError(req, res, error, 'Sign-in is temporarily unavailable');
   }
 }
 
@@ -178,8 +153,7 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
     const tenant = (await repositories().tenants.findById(req.tenantId!))!;
     res.json({ success: true, data: { user: req.authUser, csrfToken: req.authSession?.csrfToken, tenantSlug: tenant.slug } });
   } catch (error) {
-    console.error('Failed to load the session', error);
-    res.status(500).json({ success: false, error: 'Session could not be loaded' });
+    respondToError(req, res, error, 'Session could not be loaded');
   }
 });
 
@@ -189,8 +163,7 @@ router.post('/logout', requireAuth, async (req: Request, res: Response) => {
     clearSessionCookie(res);
     res.json({ success: true });
   } catch (error) {
-    console.error('Failed to revoke session', error);
-    res.status(500).json({ success: false, error: 'Sign-out failed' });
+    respondToError(req, res, error, 'Sign-out failed');
   }
 });
 
