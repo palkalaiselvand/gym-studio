@@ -264,7 +264,9 @@ describe('waitlist promotion edge cases', () => {
 
     const cancelled = await booker.client.post('/api/classes/CLS-1/cancel');
     expect(cancelled.body.data.promotedMemberId).toBeNull();
-    expect((await repos.classWaitlist.findForMember(ctx, holder.memberId, 'CLS-1'))!.status).toBe('cancelled');
+    expect(await repos.classWaitlist.findForMember(ctx, holder.memberId, 'CLS-1')).toBeNull();
+    const entries = (await repos.classWaitlist.list(ctx)).filter((entry) => entry.memberId === holder.memberId && entry.classId === 'CLS-1');
+    expect(entries.map((entry) => entry.status)).toEqual(['cancelled']);
   });
 
   it('promotes nobody when the freed spot is already gone again', async () => {

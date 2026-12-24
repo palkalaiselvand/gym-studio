@@ -322,10 +322,20 @@ ${REFERENCES.map(([table, column, parent]) => `ALTER TABLE ${table} ADD CONSTRAI
   FOREIGN KEY (tenant_id, ${column}) REFERENCES ${parent} (tenant_id, id) DEFERRABLE INITIALLY DEFERRED;`).join('\n')}
 `;
 
+// 0006: one waiting entry per member and class (#57). The waitlist key was unique across every entry, so a
+// member who left a waitlist, or was promoted from it, could never join it again. Only waiting entries are
+// unique now; cancelled and promoted entries stay as history. No existing row can break the new index,
+// because the old constraint was stricter.
+const WAITING_ENTRIES_UNIQUE = `
+ALTER TABLE class_waitlist DROP CONSTRAINT class_waitlist_tenant_id_waitlist_key_key;
+CREATE UNIQUE INDEX class_waitlist_waiting_key_idx ON class_waitlist (tenant_id, waitlist_key) WHERE data->>'status' = 'waiting';
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
   { version: 3, name: 'row-level security', sql: ROW_LEVEL_SECURITY },
   { version: 4, name: 'locations', sql: LOCATIONS },
-  { version: 5, name: 'record references', sql: RECORD_REFERENCES }
+  { version: 5, name: 'record references', sql: RECORD_REFERENCES },
+  { version: 6, name: 'waiting entries unique', sql: WAITING_ENTRIES_UNIQUE }
 ];
