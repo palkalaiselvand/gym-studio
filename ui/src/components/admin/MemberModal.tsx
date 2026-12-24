@@ -3,6 +3,7 @@ import { useBranding } from '../../branding/branding';
 import { X, UserPlus, Save, Sparkles } from 'lucide-react';
 import type { Member, MembershipTier, MembershipStatus, PaymentStatus } from '../../types';
 import { TIER_CONFIG } from '../../data/mockData';
+import { addMonths } from '../../utils/dates';
 
 interface MemberModalProps {
   isOpen: boolean;
@@ -61,9 +62,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
       setPaymentStatus('pending');
       const today = new Date().toISOString().split('T')[0];
       setStartDate(today);
-      const oneYear = new Date();
-      oneYear.setFullYear(oneYear.getFullYear() + 1);
-      setEndDate(oneYear.toISOString().split('T')[0]);
+      setEndDate(addMonths(today, 12));
       setAutoRenew(false);
       setEmergencyName('');
       setEmergencyPhone('');
@@ -77,10 +76,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
 
   const handleDurationPreset = (months: number) => {
     if (!startDate) return;
-    const start = new Date(startDate);
-    const end = new Date(start);
-    end.setMonth(end.getMonth() + months);
-    setEndDate(end.toISOString().split('T')[0]);
+    setEndDate(addMonths(startDate, months));
   };
 
   // The auto-renew checkbox is always disabled (no payment integration), so this handler never runs.

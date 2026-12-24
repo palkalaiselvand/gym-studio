@@ -3,6 +3,7 @@ import { useBranding } from '../../branding/branding';
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, CreditCard, Dumbbell, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import type { EnrollmentPlan, EnrollmentResult, EnrollmentSubmission, EnrollmentWaiver } from '../../types';
+import { addMonths } from '../../utils/dates';
 
 interface EnrollmentWizardProps {
   onClose: () => void;
@@ -30,16 +31,6 @@ function calculateAge(dateOfBirth: string): number | null {
   let age = now.getFullYear() - birth.getFullYear();
   if (now.getMonth() < birth.getMonth() || (now.getMonth() === birth.getMonth() && now.getDate() < birth.getDate())) age -= 1;
   return age;
-}
-
-function addOneMonth(dateText: string): string {
-  const date = new Date(`${dateText}T00:00:00.000Z`);
-  const day = date.getUTCDate();
-  date.setUTCDate(1);
-  date.setUTCMonth(date.getUTCMonth() + 1);
-  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-  date.setUTCDate(Math.min(day, lastDay));
-  return date.toISOString().slice(0, 10);
 }
 
 export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onCompleted }) => {
@@ -257,7 +248,7 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
           {step === 3 && (
             <div className="enrollment-form-section">
               <h2>Review and sign</h2>
-              {selectedPlan && <div className="enrollment-summary"><strong>{selectedPlan.name} · {money(selectedPlan.monthlyPrice)}/month</strong><span>Requested start date: {startDate}</span><span>First membership period ends: {addOneMonth(startDate)}</span></div>}
+              {selectedPlan && <div className="enrollment-summary"><strong>{selectedPlan.name} · {money(selectedPlan.monthlyPrice)}/month</strong><span>Requested start date: {startDate}</span><span>First membership period ends: {addMonths(startDate, 1)}</span></div>}
               {waiver && (
                 <div className="enrollment-document">
                   <div className="enrollment-document-heading"><ClipboardCheck size={18} /><strong>Sample activity waiver · {waiver.version}</strong></div>
