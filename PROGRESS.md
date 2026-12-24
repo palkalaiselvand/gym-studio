@@ -110,7 +110,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - Not recorded as tests (only under Express 5): under Express 5, which leaves `req.body` undefined when there is no body, `POST /api/members/:id/check-in` (`req.body.activity`) and `PUT /api/members/:id` (`Object.keys(updates)`) would throw and answer 500. Fix these as part of the Express 5 upgrade.
    - (`ui/test/admin-forms.test.tsx`) **The member editor's duration presets land a day early across daylight saving in US time zones.** `MemberModal.handleDurationPreset` parses the start date as UTC midnight and adds months in local time: in `America/New_York`, "+3 Months" from 2027-01-15 gives 2027-04-14. CI runs in UTC and never saw it.
    - (found by reading the code 2026-12-24; no test yet) **Membership changes overwrite the admin notes.** Pause, resume, upgrade, downgrade, cancel-plan-change, and cancel each write a system message to `membership.notes`, the field staff edit as "Admin Notes", so a member who pauses their membership erases what staff wrote.
-10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4) and `qs` (moderate). The unused `mongodb` dependency (critical) was removed on 2026-12-24 (#63). Express 5 is the architecture's target.
 
 ## Scope note (2026-12-24: private data and demo reset, from the platform review)
 
