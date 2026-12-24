@@ -5,6 +5,9 @@ import { hasStudioAccess } from '../membership.js';
 import { repositories } from '../application/persistence.js';
 import type { TenantContext } from '../application/tenancy.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { respondToError } from '../http/errors.js';
+import { readBody } from '../http/request.js';
+import { verifyPassSchema } from '../http/schemas.js';
 
 const router = Router();
 const PASS_LIFETIME_MS = 30_000;
@@ -72,17 +75,13 @@ router.get('/pass', requireAuth, requireRoles('member'), async (req: Request, re
       }
     });
   } catch (error) {
-    console.error('Failed to issue access pass', error);
-    return res.status(500).json({ success: false, error: 'Access pass could not be issued' });
+    respondToError(req, res, error, 'Access pass could not be issued');
   }
 });
 
 router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
-    const token = req.body?.token;
-    if (typeof token !== 'string' || token.length > 2048) {
-      return res.status(400).json({ success: false, error: 'A valid access token is required' });
-    }
+    const { token } = readBody(req, verifyPassSchema);
     const [payloadPart, signaturePart, extra] = token.split('.');
     if (!payloadPart || !signaturePart || extra !== undefined) {
       return res.status(403).json({ success: false, error: 'Access pass is invalid' });
@@ -133,8 +132,7 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
       data: { accessGranted: true, memberId: member.id, memberName: member.name }
     });
   } catch (error) {
-    console.error('Failed to verify studio access', error);
-    return res.status(500).json({ success: false, error: 'Studio access could not be verified' });
+    respondToError(req, res, error, 'Studio access could not be verified');
   }
 });
 

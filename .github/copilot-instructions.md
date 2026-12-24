@@ -63,6 +63,7 @@ Pending work is tracked on the GitHub Project [Gym Studio SaaS Roadmap](https://
 - Preserve the API response envelope in all endpoints: usually `{ success, data }` or `{ success, error }`.
 - When a contract changes, edit `contract/api-contract.d.ts`, raise its `ApiContractVersion`, and fix the API and the UI in the same change.
 - Keep API access centralized in the service layer instead of embedding localStorage or custom fetch logic inside components. When the API fails, show the error; never fall back to sample or cached records.
+- Read request bodies, queries, and ids only through the zod schemas in `api/src/http/schemas.ts` (`readBody`, `readQuery`, `pathId`), and answer failures through `respondToError` (`api/src/http/errors.ts`); never send an unexpected error's message to the client. New environment variables are checked in `api/src/config.ts`.
 - Keep seed changes in `database/seeds/`.
 - When a feature is full-stack, update both the API and UI in the same change; do not leave backend/API work or front-end state mismatched.
 - Prefer implementing the minimum meaningful slice needed for the chosen phase instead of creating a broad, speculative framework.

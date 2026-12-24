@@ -4,7 +4,7 @@
 // Failures are injected with vi.spyOn on the live repositories the routes use (see helpers/in-process.ts),
 // which turns that method of the adapter into a failing one.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Repositories } from '../../src/application/persistence.js';
+import { DuplicateKeyError, type Repositories } from '../../src/application/persistence.js';
 import { ApiClient } from '../helpers/client.js';
 import { activeMember, createStaff, enrollmentBody, MEMBER_PASSWORD, signInAdmin, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { failNthCall, failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
@@ -146,8 +146,51 @@ describe.each(cases)('$route when $repo.$method fails', ({ route, as, body, repo
   });
 });
 
+describe('error details', () => {
+  it.each(cases.filter(({ status }) => status === undefined))('$route keeps them out of the answer when $repo.$method fails, and logs them under the request id', async (failure: FailureCase) => {
+    const [verb, rawPath] = failure.route.split(' ');
+    const path = rawPath.replace(':member', member.memberId).replace(':staff', staffId);
+    const payload = failure.body ? await failure.body() : verb === 'GET' || verb === 'DELETE' ? undefined : {};
+    const error = new Error('connect ECONNREFUSED db.internal:5432 secret detail');
+    failWhen(repos[failure.repo] as object, failure.method as never, failure.when, error);
+    const response = await failure.as().request(verb, path, payload);
+    expect(response.status, response.text).toBe(500);
+    expect(response.text).not.toContain('secret detail');
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`[${response.headers.get('x-request-id')}] ${verb} /api/`), error);
+  });
+});
+
+describe('losing a race for a unique key', () => {
+  const emailTaken = 'An account already exists for this email address';
+  const races: Array<FailureCase & { message: string }> = [
+    { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'users', method: 'insert', message: emailTaken },
+    { route: 'POST /api/auth/users', as: () => admin, body: () => ({ email: uniqueEmail('race'), password: MEMBER_PASSWORD, role: 'staff' }), repo: 'users', method: 'insert', message: emailTaken },
+    { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'classBookings', method: 'insert', message: 'You already have a reservation for this class' }
+  ];
+
+  it.each(races)('answers $route with 409', async (race) => {
+    failWhen(repos[race.repo] as object, race.method as never, undefined, new DuplicateKeyError('unique constraint some_internal_key'));
+    const [verb, path] = race.route.split(' ');
+    const response = await race.as().request(verb, path, race.body ? await race.body() : undefined);
+    expect(response.status, response.text).toBe(409);
+    expect(response.body).toEqual({ success: false, error: race.message });
+  });
+
+  it('stores one of several staff accounts created at once with one email, and answers the others with 409', async () => {
+    const account = { email: uniqueEmail('twin'), password: MEMBER_PASSWORD, role: 'staff' };
+    const answers = await Promise.all(Array.from({ length: 4 }, () => admin.post('/api/auth/users', account)));
+    expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409, 409, 409]);
+  });
+
+  it('stores one of several enrollments made at once with one email, and answers the others with 409', async () => {
+    const enrollment = enrollmentBody();
+    const answers = await Promise.all(Array.from({ length: 4 }, () => new ApiClient(server.baseUrl).post('/api/enrollments', enrollment)));
+    expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409, 409, 409]);
+  });
+});
+
 describe('error messages that cannot be read', () => {
-  // Some routes answer with the thrown error's message, falling back to a fixed text.
+  // The answer is the same fixed text whatever was thrown.
   it.each([
     ['GET', '/api/facility/assets', 'facilityAssets', 'list', 'Facility assets could not be loaded'],
     ['GET', '/api/facility/tickets', 'maintenanceTickets', 'list', 'Maintenance tickets could not be loaded'],
@@ -177,7 +220,9 @@ describe('error messages that cannot be read', () => {
 describe('middleware failures', () => {
   it('passes a session lookup failure to the error handler (500)', async () => {
     failWhen(repos.sessions, 'findByTokenHash');
-    expect((await admin.get('/api/auth/me')).status).toBe(500);
+    const response = await admin.get('/api/auth/me');
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ success: false, error: 'The request could not be completed' });
   });
 
   it('fails sign-out with 500 when the session cannot be removed', async () => {

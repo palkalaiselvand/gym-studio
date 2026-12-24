@@ -1,6 +1,6 @@
 // States and inputs no public API call can produce: accounts without a membership, profiles deleted
 // behind live logins, forged-but-signed access passes, waitlist entries for deleted members, requests
-// with no body at all (what Express 5 sends), races, and clock-dependent behavior. The in-process
+// with no parsed body at all, races, and clock-dependent behavior. The in-process
 // server shares its repositories with the test, so the test can create these states directly.
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import crypto from 'node:crypto';
@@ -417,8 +417,8 @@ describe('lifecycle reconciliation on read and in the background', () => {
 });
 
 describe('requests without a body', () => {
-  // Express 4's JSON parser always sets req.body to {}; Express 5 (the architecture's target) leaves it
-  // undefined when there is no body. This app mounts the real routers without a body parser.
+  // Express leaves req.body undefined when a request has no body. This app mounts the real routers without a
+  // body parser, so the body is undefined whatever the client sends.
   let noBodyServer: Server;
   let base: string;
   let member: EnrolledMember;
@@ -431,7 +431,7 @@ describe('requests without a body', () => {
     app.use('/api/auth', authRouter);
     app.use('/api/enrollments', enrollmentsRouter);
     app.use('/api/access', accessRouter);
-    await new Promise<void>((resolve) => { noBodyServer = app.listen(0, '127.0.0.1', resolve); });
+    await new Promise<void>((resolve) => { noBodyServer = app.listen(0, '127.0.0.1', () => resolve()); });
     const address = noBodyServer.address();
     base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
     member = await activeMember(server, admin);
@@ -456,6 +456,14 @@ describe('requests without a body', () => {
     expect((await as(admin).post(`${path}/activate`)).status).toBe(400);
     expect((await as(admin).post(`${path}/renew`)).status).toBe(400);
     expect((await as(admin).patch(`${path}/duplicate-review`)).status).toBe(400);
+  });
+
+  it('records a check-in, and leaves the member as they are on an edit', async () => {
+    const path = `/api/members/${member.memberId}`;
+    expect((await as(staff).post(`${path}/check-in`)).status).toBe(200);
+    const before = (await admin.get(path)).body.data;
+    for (const client of [staff, member.client]) expect((await as(client).put(path)).status).toBe(200);
+    expect((await admin.get(path)).body.data).toEqual(before);
   });
 
   it('answers facility, orientation, account, enrollment, and access routes sensibly', async () => {

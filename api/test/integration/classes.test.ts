@@ -156,17 +156,29 @@ describe('capacity, waitlist, and promotion', () => {
     expect((await admin.get(`/api/classes/${SMALL_CLASS}/waitlist`)).body.data).toEqual([]);
   });
 
-  // KNOWN DEFECTS (found by this suite, recorded in PROGRESS.md). Waitlist rows keep their unique
-  // `waitlistKey` after they are cancelled or promoted, and both routes look the key up regardless of
-  // status. `it.fails` passes while the defect exists; when it is fixed, turn these into plain `it`.
-  it.fails('KNOWN DEFECT: leaving a waitlist you already left should return 404', async () => {
+  it('answers 404 when leaving a waitlist you already left, or were promoted from', async () => {
+    expect((await third.client.delete(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(404);
     expect((await fourth.client.delete(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(404);
   });
 
-  it.fails('KNOWN DEFECT: a member who left a waitlist should be able to rejoin it', async () => {
+  it('lets a member who left a waitlist rejoin it, once', async () => {
     const rejoin = await fourth.client.post(`/api/classes/${SMALL_CLASS}/waitlist`);
     expect(rejoin.status, rejoin.text).toBe(200);
-    await fourth.client.delete(`/api/classes/${SMALL_CLASS}/waitlist`);
+    expect(rejoin.body.data.position).toBe(1);
+    expect((await fourth.client.post(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(409);
+    expect((await fourth.client.get('/api/classes/waitlist/me')).body.data).toEqual([SMALL_CLASS]);
+  });
+
+  it('lets a promoted member who cancelled their booking join again', async () => {
+    // `third` was promoted from the waitlist above. Their cancellation promotes `fourth` into the spot.
+    const cancelled = await third.client.post(`/api/classes/${SMALL_CLASS}/cancel`);
+    expect(cancelled.body.data.promotedMemberId).toBe(fourth.memberId);
+    const rejoin = await third.client.post(`/api/classes/${SMALL_CLASS}/waitlist`);
+    expect(rejoin.status, rejoin.text).toBe(200);
+    // Promoted a second time.
+    expect((await fourth.client.post(`/api/classes/${SMALL_CLASS}/cancel`)).body.data.promotedMemberId).toBe(third.memberId);
+    expect((await third.client.get('/api/classes/bookings/me')).body.data).toEqual([SMALL_CLASS]);
+    expect((await third.client.get('/api/classes/waitlist/me')).body.data).toEqual([]);
   });
 
   it('frees the spot without promotion when the waitlist is empty', async () => {

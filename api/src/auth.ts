@@ -5,7 +5,7 @@ import {
   timingSafeEqual
 } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { repositories, type SessionRecord, type UserRepository } from './application/persistence.js';
+import { DuplicateKeyError, repositories, type SessionRecord, type UserRepository } from './application/persistence.js';
 import {
   anonymousContext,
   DEFAULT_TENANT_ID,
@@ -86,7 +86,7 @@ export async function createMemberAccount(
 ): Promise<string> {
   const normalizedEmail = email.trim().toLowerCase();
   const existing = await users.findByEmail(ctx, normalizedEmail);
-  if (existing) throw new Error('An account already exists for this email address');
+  if (existing) throw new DuplicateKeyError('An account already exists for this email address');
   const id = `USR-${randomBytes(16).toString('hex')}`;
   await users.insert(ctx, {
     id,

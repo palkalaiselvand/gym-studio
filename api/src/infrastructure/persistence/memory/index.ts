@@ -40,7 +40,7 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { reservationKey } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey } from '../../../application/persistence.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -96,6 +96,7 @@ function allOrNothing(journal: Journal, write: (journal: Journal) => void): void
 
 const copy = <T>(record: T): T => structuredClone(record);
 
+/** A field no two rows may share. A row whose value is undefined is not checked. */
 type Unique<T> = readonly [field: string, valueOf: (row: T) => unknown];
 
 /** Rows by key, with unique fields. Every row read or written is a copy. */
@@ -179,6 +180,7 @@ class Table<T extends object> {
     if (this.refusal !== undefined) throw new Error(`Cannot store the ${this.label}: ${this.refusal}`);
     for (const [field, valueOf] of this.uniques) {
       const value = valueOf(row);
+      if (value === undefined) continue;
       for (const [otherKey, other] of this.rows) {
         if (otherKey !== key && valueOf(other) === value) throw this.conflict(field);
       }
@@ -192,7 +194,7 @@ class Table<T extends object> {
   }
 
   private conflict(field: string): Error {
-    return new Error(`Cannot store the ${this.label}: another ${this.label} has the same ${field} (unique constraint)`);
+    return new DuplicateKeyError(`Cannot store the ${this.label}: another ${this.label} has the same ${field} (unique constraint)`);
   }
 }
 
@@ -208,7 +210,7 @@ function tenantTables(refusal?: string) {
     locations: new Table<LocationRecord>('location', 'id', [], refusal),
     classes: new Table<StudioClass>('class', 'id', [], refusal),
     classBookings: new Table<ClassBooking>('class booking', 'id', [['bookingKey', (row) => row.bookingKey]], refusal),
-    classWaitlist: new Table<ClassWaitlistEntry>('waitlist entry', 'id', [['waitlistKey', (row) => row.waitlistKey]], refusal),
+    classWaitlist: new Table<ClassWaitlistEntry>('waitlist entry', 'id', [['waitlistKey', (row) => row.status === 'waiting' ? row.waitlistKey : undefined]], refusal),
     enrollments: new Table<EnrollmentRecord>('enrollment', 'id', [['memberId', (row) => row.memberId]], refusal),
     users: new Table<UserAccount>('user', 'id', [['email', (row) => row.email]], refusal),
     sessions: new Table<SessionRecord>('session', 'tokenHash', [], refusal),
@@ -360,8 +362,10 @@ function classWaitlistRepository(tables: TablesFor, journal: Journal): ClassWait
       return t(ctx).find((entry) => entry.memberId === memberId && entry.status === 'waiting');
     },
     async findForMember(ctx, memberId, classId) {
-      const key = reservationKey(memberId, classId);
-      return t(ctx).findOne((entry) => entry.waitlistKey === key);
+      const entries = t(ctx).find((entry) => entry.memberId === memberId && entry.classId === classId);
+      const waiting = entries.find((entry) => entry.status === 'waiting');
+      if (waiting) return waiting;
+      return entries.sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())[0] ?? null;
     },
     async count(ctx) { return t(ctx).count(); },
     async insert(ctx, entry) { t(ctx).insert(entry.id, entry, journal); },

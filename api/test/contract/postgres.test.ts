@@ -180,6 +180,21 @@ if (!url) {
       await persistence.close();
     });
 
+    it('lets members rejoin a waitlist they left before version 6, but not wait twice', async () => {
+      const entry = (id: string, status: string) => ({
+        id, waitlistKey: 'MEM-KEPT:CLS-KEPT', memberId: 'MEM-KEPT', classId: 'CLS-KEPT', status, position: 1, createdAt: '2026-12-01T10:00:00.000Z'
+      }) as never;
+      const schema = await version4(
+        `INSERT INTO class_waitlist (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '${JSON.stringify(entry('WL-LEFT', 'cancelled'))}');`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      const { classWaitlist } = persistence.repositories;
+      await classWaitlist.insert(ctx, entry('WL-AGAIN', 'waiting'));
+      await expect(classWaitlist.insert(ctx, entry('WL-TWICE', 'waiting'))).rejects.toThrow(/class_waitlist_waiting_key/);
+      expect(await classWaitlist.count(ctx)).toBe(2);
+      await persistence.close();
+    });
+
     it('stops, applying nothing, when a maintenance ticket names an asset that does not exist', async () => {
       const schema = await version4(
         `INSERT INTO maintenance_tickets (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '{"id": "TKT-ORPHAN", "assetId": "AST-GONE", "locationId": "LOC-1"}');`);

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hashPassword } from '../auth.js';
+import { readBootstrapAdmin, readSeedProfile, type SeedProfile } from '../config.js';
 import type { Member, StudioDetails } from '../types.js';
 import { saveStudio } from './studio.js';
 import { getPersistence, unitOfWork, type Repositories } from './persistence.js';
@@ -12,17 +13,10 @@ import { DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, systemCont
 
 const SEEDS_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds');
 
-export const SEED_PROFILES = ['dev', 'demo'] as const;
-export type SeedProfile = (typeof SEED_PROFILES)[number];
-
 // SEED_PROFILE picks the seed set in database/seeds/<profile>/; unset means demo. It is read on
 // every call, so a reset always uses the profile the API runs with.
 export function getSeedProfile(): SeedProfile {
-  const profile = process.env.SEED_PROFILE?.trim() || 'demo';
-  if (!(SEED_PROFILES as readonly string[]).includes(profile)) {
-    throw new Error(`SEED_PROFILE must be one of: ${SEED_PROFILES.join(', ')}`);
-  }
-  return profile as SeedProfile;
+  return readSeedProfile(process.env);
 }
 
 function seedPath(file: string): string {
@@ -58,26 +52,21 @@ export async function initializeData(): Promise<void> {
   const ctx = systemContext('startup');
   const { users, members } = persistence.repositories;
 
-  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-  const adminPassword = process.env.ADMIN_PASSWORD;
-  if ((adminEmail && !adminPassword) || (!adminEmail && adminPassword)) {
-    throw new Error('Set both ADMIN_EMAIL and ADMIN_PASSWORD to bootstrap the first admin account');
-  }
-  if (adminEmail && adminPassword) {
-    if (adminPassword.length < 12) throw new Error('ADMIN_PASSWORD must contain at least 12 characters');
+  const bootstrapAdmin = readBootstrapAdmin(process.env);
+  if (bootstrapAdmin) {
     const admins = await users.listByRoles(ctx, ['admin']);
-    if (!admins.some((admin) => admin.email === adminEmail)) {
+    if (!admins.some((admin) => admin.email === bootstrapAdmin.email)) {
       await users.insert(ctx, {
         id: `USR-${randomUUID()}`,
-        email: adminEmail,
-        passwordHash: await hashPassword(adminPassword),
+        email: bootstrapAdmin.email,
+        passwordHash: await hashPassword(bootstrapAdmin.password),
         role: 'admin',
         memberId: null,
         studioId: process.env.STUDIO_ID || 'apex-main',
         createdAt: new Date().toISOString(),
         active: true
       });
-      console.log(`🔐 Bootstrapped administrator ${adminEmail}`);
+      console.log(`🔐 Bootstrapped administrator ${bootstrapAdmin.email}`);
     }
   }
 
@@ -155,9 +144,6 @@ export async function resetDemoData(ctx: TenantContext): Promise<void> {
     await repos.classWaitlist.deleteAll(ctx);
     await repos.accessPasses.deleteAll(ctx);
     await repos.orientationRequests.deleteAll(ctx);
-    // KNOWN DEFECT (PROGRESS.md): this removes the facility data seedDefaultData() just restored.
-    await repos.facilityAssets.deleteAll(ctx);
-    await repos.maintenanceTickets.deleteAll(ctx);
     await repos.settings.deleteAccessPassKey(ctx);
     const memberUsers = await repos.users.listByRoles(ctx, ['member']);
     for (const user of memberUsers) {

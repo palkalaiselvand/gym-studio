@@ -43,6 +43,13 @@ describe('studio details', () => {
     expect((await staff.put('/api/studio', { tagline: 'Staff edit' })).status).toBe(403);
   });
 
+  it('are unchanged by an edit that has no body', async () => {
+    const before = (await admin.get('/api/studio')).body.data;
+    const response = await admin.put('/api/studio');
+    expect(response.status, response.text).toBe(200);
+    expect(response.body.data).toEqual(before);
+  });
+
   it('gates partner-network edits on the network-roaming entitlement, ignoring unchanged network data', async () => {
     const current = (await admin.get('/api/studio')).body.data;
     const blocked = await admin.put('/api/studio', { partnerGyms: [] });
@@ -134,6 +141,8 @@ describe('demo data reset', () => {
     expect(response.status).toBe(200);
 
     expect((await admin.get('/api/members')).body.count).toBe(7);
+    expect((await admin.get('/api/facility/assets')).body.data).toHaveLength(3);
+    expect((await admin.get('/api/facility/tickets')).body.data).toHaveLength(2);
     expect((await new ApiClient(server.baseUrl).login(member.email, MEMBER_PASSWORD)).status).toBe(401);
     expect((await staff.get('/api/members')).status).toBe(200);
     expect((await new ApiClient(server.baseUrl).get('/api/branding')).body.data.name).toBe('Suite Studio');

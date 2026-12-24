@@ -19,6 +19,7 @@
 //   check runs when the write's transaction ends: at once for a write outside a unit of work, and when the unit
 //   of work ends otherwise, so its steps may come in any order. A broken reference rejects the write, or the
 //   whole unit of work. (Enrollments and member accounts keep the id of a deleted member on purpose.)
+// - A write that would store a second record with the same id or unique key is rejected with DuplicateKeyError.
 // - A guarantee a caller relies on is stated on the method, and every adapter must provide it. The shared
 //   repository contract suite (api/test/contract/) tests these guarantees on every adapter.
 import type { Branding } from '../branding.js';
@@ -108,7 +109,18 @@ export interface TenantRecord {
   createdAt: string;
 }
 
-/** The key that makes a member's booking, or waitlist entry, unique per class. */
+/**
+ * A write was rejected because another record has the same id or unique key: it was checked for and has been stored
+ * since, by a concurrent request. The message names the key and is for the log, not for clients.
+ */
+export class DuplicateKeyError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'DuplicateKeyError';
+  }
+}
+
+/** The key that makes a member's booking, or waiting waitlist entry, unique per class. */
 export function reservationKey(memberId: string, classId: string): string {
   return `${memberId}:${classId}`;
 }
@@ -191,10 +203,13 @@ export interface ClassWaitlistRepository {
   /** Entries still waiting for the class, oldest first. */
   listWaiting(ctx: TenantContext, classId: string): Promise<ClassWaitlistEntry[]>;
   listWaitingForMember(ctx: TenantContext, memberId: string): Promise<ClassWaitlistEntry[]>;
-  /** The member's entry for the class, whatever its status. */
+  /**
+   * The member's entry for the class, whatever its status: the one still waiting, else the newest. A member who
+   * left, or was promoted, may join again, so older entries stay as history.
+   */
   findForMember(ctx: TenantContext, memberId: string, classId: string): Promise<ClassWaitlistEntry | null>;
   count(ctx: TenantContext): Promise<number>;
-  /** Rejects a second entry with the same waitlistKey. */
+  /** Rejects a waiting entry while another one with the same waitlistKey is waiting. */
   insert(ctx: TenantContext, entry: ClassWaitlistEntry): Promise<void>;
   markCancelled(ctx: TenantContext, id: string, cancelledAt: string): Promise<void>;
   markPromoted(ctx: TenantContext, id: string, promotedAt: string): Promise<void>;
