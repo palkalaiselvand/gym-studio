@@ -17,7 +17,7 @@ describe('loadConfig', () => {
     expect(load()).toEqual(defaults);
     expect(load({
       PORT: '', NODE_ENV: ' ', UI_ORIGINS: '', TRUST_PROXY_HOPS: '', DATABASE_SCHEMA: ' ', STUDIO_ID: '', SEED_PROFILE: '',
-      ADMIN_EMAIL: '', ADMIN_PASSWORD: ''
+      ADMIN_EMAIL: '', ADMIN_PASSWORD: '', PLATFORM_ADMIN_EMAIL: '', PLATFORM_ADMIN_PASSWORD: ''
     })).toEqual(defaults);
   });
 
@@ -56,7 +56,9 @@ describe('loadConfig', () => {
     ['STUDIO_ID', 'two words', 'STUDIO_ID must be up to 64 letters'],
     ['SEED_PROFILE', 'prod', 'SEED_PROFILE must be one of: dev, demo'],
     ['ADMIN_EMAIL', 'admin@example.test', 'Set both ADMIN_EMAIL and ADMIN_PASSWORD'],
-    ['ADMIN_PASSWORD', 'a-long-secret-password', 'Set both ADMIN_EMAIL and ADMIN_PASSWORD']
+    ['ADMIN_PASSWORD', 'a-long-secret-password', 'Set both ADMIN_EMAIL and ADMIN_PASSWORD'],
+    ['PLATFORM_ADMIN_EMAIL', 'owner@vendor.test', 'Set both PLATFORM_ADMIN_EMAIL and PLATFORM_ADMIN_PASSWORD'],
+    ['PLATFORM_ADMIN_PASSWORD', 'a-long-secret-password', 'Set both PLATFORM_ADMIN_EMAIL and PLATFORM_ADMIN_PASSWORD']
   ])('refuses %s=%s, without repeating the value of a secret', (name, value, message) => {
     let error: Error | undefined;
     try {
@@ -73,7 +75,8 @@ describe('loadConfig', () => {
     [{ ADMIN_EMAIL: 'admin', ADMIN_PASSWORD: 'suite-admin-password-1' }, 'ADMIN_EMAIL must be an email address'],
     [{ ADMIN_EMAIL: `${'a'.repeat(250)}@example.test`, ADMIN_PASSWORD: 'suite-admin-password-1' }, 'ADMIN_EMAIL must be an email address'],
     [{ ADMIN_EMAIL: 'admin@example.test', ADMIN_PASSWORD: 'short' }, 'ADMIN_PASSWORD must contain at least 12 characters'],
-    [{ ADMIN_EMAIL: 'admin@example.test', ADMIN_PASSWORD: 'x'.repeat(129) }, 'ADMIN_PASSWORD must contain at most 128 characters']
+    [{ ADMIN_EMAIL: 'admin@example.test', ADMIN_PASSWORD: 'x'.repeat(129) }, 'ADMIN_PASSWORD must contain at most 128 characters'],
+    [{ PLATFORM_ADMIN_EMAIL: 'owner@vendor.test', PLATFORM_ADMIN_PASSWORD: 'short' }, 'PLATFORM_ADMIN_PASSWORD must contain at least 12 characters']
   ])('refuses the first administrator %j', (env, message) => {
     expect(() => load(env as Record<string, string>)).toThrow(message);
   });

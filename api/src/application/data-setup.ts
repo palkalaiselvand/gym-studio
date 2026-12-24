@@ -5,8 +5,9 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hashPassword } from '../auth.js';
-import { readBootstrapAdmin, readSeedProfile, type SeedProfile } from '../config.js';
+import { readBootstrapAdmin, readBootstrapPlatformAdmin, readSeedProfile, type SeedProfile } from '../config.js';
 import type { Member, StudioDetails } from '../types.js';
+import { auditEvent } from './platform.js';
 import { saveStudio } from './studio.js';
 import { getPersistence, unitOfWork, type Repositories } from './persistence.js';
 import { DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, systemContext, type TenantContext } from './tenancy.js';
@@ -42,12 +43,34 @@ async function ensureDefaultTenant({ tenants }: Repositories): Promise<void> {
   }
 }
 
-/** Prepares the store, creates the default tenant, bootstraps the first admin, and seeds an empty database. Runs at startup. */
+/** Creates the configured platform administrator while there is no platform account at all. */
+async function bootstrapPlatformAdmin(): Promise<void> {
+  const configured = readBootstrapPlatformAdmin(process.env);
+  if (!configured) return;
+  const passwordHash = await hashPassword(configured.password);
+  // In one unit of work: another API process may be starting at the same time.
+  const created = await unitOfWork().runPlatform(async ({ platformUsers, platformAudit }) => {
+    if ((await platformUsers.list()).length > 0) return false;
+    const id = `PLU-${randomUUID()}`;
+    await platformUsers.insert({
+      id, email: configured.email, passwordHash, role: 'platform-admin', active: true, mustChangePassword: false,
+      createdAt: new Date().toISOString()
+    });
+    await platformAudit.insert(auditEvent({
+      action: 'platform-user.created', outcome: 'success', actorPlatformUserId: null, targetPlatformUserId: id, details: { role: 'platform-admin' }
+    }));
+    return true;
+  });
+  if (created) console.log(`🔐 Bootstrapped platform administrator ${configured.email}`);
+}
+
+/** Prepares the store, creates the default tenant, bootstraps the first admins, and seeds an empty database. Runs at startup. */
 export async function initializeData(): Promise<void> {
   // Fail at startup, not at the first reset, when SEED_PROFILE is wrong.
   getSeedProfile();
   const persistence = getPersistence();
   await persistence.init();
+  await bootstrapPlatformAdmin();
   await ensureDefaultTenant(persistence.repositories);
   const ctx = systemContext('startup');
   const { users, members } = persistence.repositories;

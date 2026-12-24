@@ -4,7 +4,8 @@
 // - Rules that depend on stored records (a tier above the current one, a free spot) stay in the routes.
 import { z } from 'zod';
 import { isCalendarDate } from '../membership.js';
-import type { MembershipInfo, MembershipTier, StudioDetails } from '../types.js';
+import { TENANT_ID_PATTERN } from '../application/tenancy.js';
+import type { MembershipInfo, MembershipTier, PlatformAuditAction, StudioDetails } from '../types.js';
 
 const TIERS = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'] as const satisfies readonly MembershipTier[];
 const STATUSES = ['active', 'pending', 'expired', 'suspended', 'cancelled', 'frozen'] as const satisfies ReadonlyArray<MembershipInfo['status']>;
@@ -296,3 +297,28 @@ export const studioSchema = z.object({
     currentPoints: amount, streakDays: amount, activeChallenges: amount, challengeTitle: short, referralCode: short, referralsThisMonth: amount
   })
 }, 'Send the request as a JSON object').partial() satisfies z.ZodType<Partial<StudioDetails>>;
+
+// ---------------------------------------------------------------------------------------------------
+// The platform console
+
+export const passwordChangeSchema = object({
+  currentPassword: z.string('Enter your current password').min(1, 'Enter your current password').max(128, 'Enter your current password'),
+  newPassword: password('The new password must contain 12 to 128 characters')
+}).refine(({ currentPassword, newPassword }) => newPassword !== currentPassword, 'The new password must differ from the current one');
+
+const AUDIT_ACTIONS = [
+  'session.signed-in', 'platform-user.listed', 'platform-user.created', 'platform-user.enabled', 'platform-user.disabled',
+  'platform-user.role-changed', 'platform-user.password-reset', 'platform-user.password-changed', 'audit.viewed',
+  'plan.listed', 'plan.updated', 'tenant.listed', 'tenant.viewed', 'tenant.created', 'tenant.plan-changed',
+  'tenant.limits-changed', 'tenant.suspended', 'tenant.reactivated', 'tenant.offboarded', 'tenant.deleted',
+  'demo.created', 'demo.reset', 'demo.deleted'
+] as const satisfies readonly PlatformAuditAction[];
+
+const LIMIT_MESSAGE = 'The limit must be a whole number from 1 to 200';
+export const auditQuery = object({
+  tenantId: z.string('Filter by one tenant id').regex(TENANT_ID_PATTERN, 'Filter by one tenant id').toLowerCase().optional(),
+  action: z.enum(AUDIT_ACTIONS, 'Filter by a known action').optional(),
+  limit: z.string(LIMIT_MESSAGE).regex(/^\d{1,3}$/, LIMIT_MESSAGE).transform(Number)
+    .refine((limit) => limit >= 1 && limit <= 200, LIMIT_MESSAGE).default(50),
+  before: z.uuid('Continue from the id of an audit event').optional()
+});

@@ -3,6 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { repositories, type UserAccount } from '../application/persistence.js';
 import {
   clearSessionCookie,
+  DUMMY_PASSWORD_HASH,
   hashPassword,
   requireAuth,
   requireRoles,
@@ -13,10 +14,10 @@ import {
 import { respondToError } from '../http/errors.js';
 import { pathId, readBody } from '../http/request.js';
 import { createAccountSchema, loginSchema, updateAccountSchema } from '../http/schemas.js';
+import { SignInThrottle } from '../http/sign-in-throttle.js';
 
 const router = Router();
-const attempts = new Map<string, { count: number; resetAt: number }>();
-const dummyPasswordHash = `00000000000000000000000000000000:${'0'.repeat(128)}`;
+const throttle = new SignInThrottle();
 const EMAIL_TAKEN = 'An account already exists for this email address';
 const STAFF_ROLES = ['staff', 'franchise-owner'] as const;
 
@@ -97,31 +98,19 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
 /** Signs in to the request's tenant: the default tenant here, the URL's tenant under /api/public/t/{slug}. */
 export async function login(req: Request, res: Response) {
   try {
-    // Express always sets req.ip for a connected socket; the fallbacks are defensive.
-    /* c8 ignore next */
-    const clientKey = req.ip || req.socket.remoteAddress || 'unknown';
-    const now = Date.now();
-    const attempt = attempts.get(clientKey);
-    if (attempt && attempt.resetAt <= now) attempts.delete(clientKey);
-    const current = attempts.get(clientKey);
-    if (current && current.count >= 10) {
-      res.setHeader('Retry-After', Math.ceil((current.resetAt - now) / 1000));
-      return res.status(429).json({ success: false, error: 'Too many sign-in attempts. Try again later.' });
-    }
-
+    const visitor = throttle.key(req);
+    if (throttle.refuse(visitor, res)) return;
     const { email, password } = readBody(req, loginSchema);
 
     const ctx = tenantContext(req);
     const user = await repositories().users.findActiveByEmail(ctx, email);
-    const passwordMatches = await verifyPassword(password, user?.passwordHash || dummyPasswordHash);
+    const passwordMatches = await verifyPassword(password, user?.passwordHash || DUMMY_PASSWORD_HASH);
     if (!user || !passwordMatches) {
-      const nextAttempt = attempts.get(clientKey) || { count: 0, resetAt: now + 15 * 60 * 1000 };
-      nextAttempt.count += 1;
-      attempts.set(clientKey, nextAttempt);
+      throttle.recordFailure(visitor);
       return res.status(401).json({ success: false, error: 'Invalid email or password' });
     }
 
-    attempts.delete(clientKey);
+    throttle.clear(visitor);
     await repositories().sessions.deleteExpiredForUser(ctx, user.id, new Date().toISOString());
     const csrfToken = await startSession(ctx, user.id, res);
     // The tenant exists: its user was just found in it.

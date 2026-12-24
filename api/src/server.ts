@@ -20,6 +20,8 @@ import facilityRouter from './routes/facility.js';
 import supportRouter from './routes/support.js';
 import orientationsRouter from './routes/orientations.js';
 import publicRouter from './routes/public.js';
+import platformAuthRouter from './routes/platformAuth.js';
+import platformAuditRouter from './routes/platformAudit.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
 /** The checked settings. The API does not start with wrong ones. */
@@ -70,6 +72,9 @@ app.use('/api/facility', facilityRouter);
 app.use('/api/support', supportRouter);
 app.use('/api/orientations', orientationsRouter);
 app.use('/api/public/t/:slug', publicRouter);
+// The vendor's console: platform sessions only (platform-auth.ts).
+app.use('/api/platform/auth', platformAuthRouter);
+app.use('/api/platform/audit', platformAuditRouter);
 
 // 404 Handler
 app.use((_req, res) => {

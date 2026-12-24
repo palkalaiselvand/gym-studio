@@ -7,12 +7,14 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { auditEvent } from '../../src/application/platform.js';
 import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
 import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
 import { getStudio } from '../../src/application/studio.js';
 import { dropSchemas } from '../helpers/database.js';
-import { repositoryContract } from './repository-contract.js';
+import { platformContract } from './platform-contract.js';
+import { repositoryContract, type ContractAdapter } from './repository-contract.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const ctx = systemContext('contract');
@@ -48,9 +50,9 @@ if (!url) {
   });
 
   describe('repository contract: PostgreSQL adapter', () => {
-    repositoryContract({
-      create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() })
-    });
+    const adapter: ContractAdapter = { create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() }) };
+    repositoryContract(adapter);
+    platformContract(adapter);
   });
 
   describe('the PostgreSQL adapter', () => {
@@ -323,13 +325,19 @@ if (!url) {
         'access_passes', 'class_bookings', 'class_waitlist', 'classes', 'enrollments', 'facility_assets', 'locations',
         'maintenance_tickets', 'members', 'orientation_requests', 'tenant_sessions', 'tenant_settings', 'tenant_users'
       ]);
-      // Every table the repositories use, including any a later migration adds, follows the rules.
+      // Every table the repositories use, including any a later migration adds, follows the rules: all four
+      // statements, except on the platform tables, which get only the ones the adapter runs.
+      const LIMITED: Record<string, boolean[]> = {
+        schema_migrations: [false, false, false, false],
+        platform_users: [true, true, true, false],
+        platform_sessions: [true, true, false, true],
+        platform_audit_events: [true, true, false, false]
+      };
       for (const table of tables) {
-        const used = table.name !== 'schema_migrations';
         expect(table, table.name).toMatchObject({
           enabled: table.tenant_owned,
           forced: table.tenant_owned,
-          granted: [used, used, used, used]
+          granted: LIMITED[table.name] ?? [true, true, true, true]
         });
       }
       const policies = await admin<{ tablename: string; qual: string; with_check: string }>(
@@ -339,6 +347,18 @@ if (!url) {
         expect(policy.qual).toBe("(tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)");
         expect(policy.with_check).toBe(policy.qual);
       }
+      await persistence.close();
+    });
+
+    it('lets the runtime role add audit events, but never change or remove one', async () => {
+      const schema = newSchema();
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      await persistence.repositories.platformAudit.insert(auditEvent({ action: 'tenant.viewed', outcome: 'denied', actorPlatformUserId: 'PLU-1' }));
+      for (const sql of ["UPDATE platform_audit_events SET data = '{}'", 'DELETE FROM platform_audit_events', 'TRUNCATE platform_audit_events']) {
+        await expect(asRuntimeRole(schema, null, sql), sql).rejects.toThrow(/permission denied/);
+      }
+      expect(await persistence.repositories.platformAudit.list({ limit: 10 })).toHaveLength(1);
       await persistence.close();
     });
 

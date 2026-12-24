@@ -20,6 +20,11 @@ export const ADMIN = {
   password: 'suite-admin-password-1'
 };
 
+export const PLATFORM_ADMIN = {
+  email: 'platform-admin@suite.test',
+  password: 'suite-platform-password-1'
+};
+
 // Settings the API reads. They are stripped from the inherited environment so a
 // developer's shell or api/.env can never leak into a test run.
 const API_ENV_KEYS = [
@@ -29,6 +34,8 @@ const API_ENV_KEYS = [
   'DATABASE_SCHEMA',
   'ADMIN_EMAIL',
   'ADMIN_PASSWORD',
+  'PLATFORM_ADMIN_EMAIL',
+  'PLATFORM_ADMIN_PASSWORD',
   'UI_ORIGINS',
   'TRUST_PROXY_HOPS',
   'STUDIO_ID',
@@ -73,6 +80,8 @@ export async function startServer(extraEnv: Record<string, string> = {}): Promis
     DATABASE_SCHEMA: schema,
     ADMIN_EMAIL: ADMIN.email,
     ADMIN_PASSWORD: ADMIN.password,
+    PLATFORM_ADMIN_EMAIL: PLATFORM_ADMIN.email,
+    PLATFORM_ADMIN_PASSWORD: PLATFORM_ADMIN.password,
     // Point dotenv at a file that does not exist so api/.env is never loaded.
     DOTENV_CONFIG_PATH: path.join(tmpdir(), `gym-api-tests-no-such-${randomUUID()}.env`)
   }, extraEnv);

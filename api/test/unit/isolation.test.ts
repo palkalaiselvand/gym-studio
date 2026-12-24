@@ -91,7 +91,12 @@ const ROUTES: Record<string, string> = {
   'GET /api/public/t/:slug/facility/assets': 'B\'s address: none of A\'s assets',
   'GET /api/public/t/:slug/enrollments/plans': 'public: the same catalog for every tenant until 6.4',
   'GET /api/public/t/:slug/enrollments/waiver': 'public: the same waiver for every tenant until 6.4',
-  'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)'
+  'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)',
+  'POST /api/platform/auth/login': 'platform: the vendor\'s accounts, no tenant data (platform-auth.test.ts)',
+  'GET /api/platform/auth/me': 'platform: refuses tenant sessions; answers for the platform account (platform-auth.test.ts)',
+  'POST /api/platform/auth/logout': 'platform: refuses tenant sessions; ends the platform session (platform-auth.test.ts)',
+  'POST /api/platform/auth/password': 'platform: refuses tenant sessions; changes the platform account (platform-auth.test.ts)',
+  'GET /api/platform/audit': 'platform: refuses tenant sessions; ids and settings only, no member data (platform-auth.test.ts)'
 };
 
 let server: InProcessServer;

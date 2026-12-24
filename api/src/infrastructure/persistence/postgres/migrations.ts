@@ -329,11 +329,56 @@ ALTER TABLE class_waitlist DROP CONSTRAINT class_waitlist_tenant_id_waitlist_key
 CREATE UNIQUE INDEX class_waitlist_waiting_key ON class_waitlist (tenant_id, waitlist_key) WHERE data->>'status' = 'waiting';
 `;
 
+// 0007: the vendor's accounts and sessions (milestone 6.4, issue #18). Platform tables: they hold no tenant rows, so
+// they have no tenant_id and no row-level security. The runtime role gets only the statements the adapter uses:
+// accounts are disabled, never deleted (audit events name them), and a session is never changed.
+const PLATFORM_USERS = `
+CREATE TABLE platform_users (
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  email text GENERATED ALWAYS AS (data->>'email') STORED NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (email)
+);
+
+CREATE TABLE platform_sessions (
+  data jsonb NOT NULL,
+  token_hash text GENERATED ALWAYS AS (data->>'tokenHash') STORED,
+  user_id text GENERATED ALWAYS AS (data->>'userId') STORED NOT NULL,
+  PRIMARY KEY (token_hash)
+);
+CREATE INDEX platform_sessions_user_idx ON platform_sessions (user_id);
+
+GRANT SELECT, INSERT, UPDATE ON platform_users TO ${APP_ROLE};
+GRANT SELECT, INSERT, DELETE ON platform_sessions TO ${APP_ROLE};
+`;
+
+// 0008: the platform audit log (issue #19). Append-only: the runtime role may read and add events, nothing else.
+// target_tenant_id is no foreign key, because events outlive their tenant, and is not called tenant_id, because the
+// events belong to the platform, not to that tenant. `position` is the order they were stored in.
+const PLATFORM_AUDIT = `
+CREATE TABLE platform_audit_events (
+  position bigint GENERATED ALWAYS AS IDENTITY,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  action text GENERATED ALWAYS AS (data->>'action') STORED NOT NULL,
+  target_tenant_id text GENERATED ALWAYS AS (data->>'tenantId') STORED,
+  PRIMARY KEY (id),
+  UNIQUE (position)
+);
+CREATE INDEX platform_audit_events_tenant_idx ON platform_audit_events (target_tenant_id, position);
+CREATE INDEX platform_audit_events_action_idx ON platform_audit_events (action, position);
+
+GRANT SELECT, INSERT ON platform_audit_events TO ${APP_ROLE};
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
   { version: 3, name: 'row-level security', sql: ROW_LEVEL_SECURITY },
   { version: 4, name: 'locations', sql: LOCATIONS },
   { version: 5, name: 'record references', sql: RECORD_REFERENCES },
-  { version: 6, name: 'waitlist rejoin', sql: WAITLIST_REJOIN }
+  { version: 6, name: 'waitlist rejoin', sql: WAITLIST_REJOIN },
+  { version: 7, name: 'platform users', sql: PLATFORM_USERS },
+  { version: 8, name: 'platform audit log', sql: PLATFORM_AUDIT }
 ];

@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '1.0';
+export type ApiContractVersion = '1.1';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -408,4 +408,96 @@ export interface StudioDetails {
   loyaltySummary?: LoyaltySummary;
   facilityAssets?: FacilityAsset[];
   maintenanceTickets?: MaintenanceTicket[];
+}
+
+// ---------------------------------------------------------------------------------------------------
+// The platform console (/api/platform/...): the vendor's own accounts, and tenant metadata. Never member data.
+
+export type PlatformRole = 'platform-admin' | 'platform-sales';
+
+export interface PlatformUser {
+  id: string;
+  email: string;
+  role: PlatformRole;
+  active: boolean;
+  /** Set while the account has a temporary password: it can only change its password and sign out until then. */
+  mustChangePassword: boolean;
+  createdAt: string;
+}
+
+/** Answers sign-in, "me", and a password change. */
+export interface PlatformSession {
+  user: PlatformUser;
+  /** Send it as X-CSRF-Token with every request that is not a GET. */
+  csrfToken: string;
+}
+
+export interface PlatformLoginRequest {
+  email: string;
+  password: string;
+}
+
+export interface PlatformPasswordChange {
+  currentPassword: string;
+  newPassword: string;
+}
+
+export type PlatformAuditOutcome = 'success' | 'denied' | 'failed';
+
+export type PlatformAuditAction =
+  | 'session.signed-in'
+  | 'platform-user.listed'
+  | 'platform-user.created'
+  | 'platform-user.enabled'
+  | 'platform-user.disabled'
+  | 'platform-user.role-changed'
+  | 'platform-user.password-reset'
+  | 'platform-user.password-changed'
+  | 'audit.viewed'
+  | 'plan.listed'
+  | 'plan.updated'
+  | 'tenant.listed'
+  | 'tenant.viewed'
+  | 'tenant.created'
+  | 'tenant.plan-changed'
+  | 'tenant.limits-changed'
+  | 'tenant.suspended'
+  | 'tenant.reactivated'
+  | 'tenant.offboarded'
+  | 'tenant.deleted'
+  | 'demo.created'
+  | 'demo.reset'
+  | 'demo.deleted';
+
+/** One platform action or attempt. It names accounts and tenants by id only, and never holds member data or secrets. */
+export interface PlatformAuditEvent {
+  id: string;
+  occurredAt: string;
+  /** Null for startup, and for a sign-in that matched no account. */
+  actorPlatformUserId: string | null;
+  action: PlatformAuditAction;
+  outcome: PlatformAuditOutcome;
+  /** The tenant the action was about. It may have been deleted since. */
+  tenantId: string | null;
+  /** The platform account the action was about. */
+  targetPlatformUserId: string | null;
+  /** What changed: roles, plan codes, and limits. */
+  details: Record<string, string | number | boolean | null>;
+}
+
+/** GET /api/platform/audit query. */
+export interface PlatformAuditQuery {
+  tenantId?: string;
+  action?: PlatformAuditAction;
+  /** 1 to 200, default 50. */
+  limit?: number;
+  /** The id of the last event of the previous page. */
+  before?: string;
+}
+
+export interface PlatformAuditPage {
+  /** Newest first. */
+  events: PlatformAuditEvent[];
+  /** Pass it as `before` to read the next page; null on the last page. */
+  nextBefore: string | null;
 }

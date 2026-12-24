@@ -30,6 +30,8 @@ services:
       SEED_PROFILE: ${SEED_PROFILE:-dev}
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@studio.test}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-local-admin-password}
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:-platform@studio.test}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:-local-platform-password}
       # The UI calls the API on its own address (nginx), which needs no CORS; listed for a UI served elsewhere.
       UI_ORIGINS: http://localhost:${UI_PORT:-8080},http://127.0.0.1:${UI_PORT:-8080}
       # nginx in the ui container is the only proxy in front of the API.

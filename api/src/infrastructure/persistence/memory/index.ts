@@ -41,6 +41,7 @@ import type {
   UserRepository
 } from '../../../application/persistence.js';
 import { DuplicateKeyError, reservationKey } from '../../../application/persistence.js';
+import type { PlatformUserRecord } from '../../../application/platform.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -48,13 +49,15 @@ import type {
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  PlatformAuditEvent,
   StudioClass,
 } from '../../../types.js';
+import { platformAuditRepository, platformSessionRepository, platformUserRepository } from './platform.js';
 
 // ---------------------------------------------------------------------------------------------------
 // Undo journal: how a failed unit of work is rolled back
 
-interface Journal {
+export interface Journal {
   /** Remembers how to undo one write. */
   record(undo: () => void): void;
 }
@@ -100,7 +103,7 @@ const copy = <T>(record: T): T => structuredClone(record);
 type Unique<T> = readonly [field: string, valueOf: (row: T) => unknown];
 
 /** Rows by key, with unique fields. Every row read or written is a copy. */
-class Table<T extends object> {
+export class Table<T extends object> {
   private readonly rows = new Map<string, T>();
 
   /** With `refusal`, the table is empty and refuses every write with that reason. */
@@ -224,10 +227,13 @@ function tenantTables(refusal?: string) {
 
 type TenantTables = ReturnType<typeof tenantTables>;
 
-/** Everything the adapter stores: the tenants, one set of tables per tenant, and the deployment-wide license. */
+/** Everything the adapter stores: the platform's records, one set of tables per tenant, and the deployment-wide license. */
 class MemoryState {
   readonly tenantRecords = new Table<TenantRecord>('tenant', 'id', [['slug', (row) => row.slug]]);
   private readonly tenants = new Map<string, TenantTables>();
+  readonly platformUsers = new Table<PlatformUserRecord>('platform user', 'id', [['email', (row) => row.email]]);
+  readonly platformSessions = new Table<SessionRecord>('platform session', 'tokenHash');
+  readonly platformAudit = new Table<PlatformAuditEvent>('platform audit event', 'id');
   readonly license = new Table<Setting>('license', 'key');
 
   /** The tenant's tables; while the tenant does not exist, empty tables that refuse writes. */
@@ -597,7 +603,7 @@ class StatementJournal implements Journal {
 function autocommitRepositories(state: MemoryState): Repositories {
   const statement = new StatementJournal();
   const repos = createRepositories(state, statement);
-  const platform = new Set(['tenants', 'license']);
+  const platform = new Set(['tenants', 'platformUsers', 'platformSessions', 'platformAudit', 'license']);
   const wrapped: Record<string, Record<string, unknown>> = {};
   for (const [name, repository] of Object.entries(repos)) {
     if (platform.has(name)) {
@@ -623,17 +629,20 @@ function autocommitRepositories(state: MemoryState): Repositories {
 
 /**
  * The repositories over the state. `journal` records their writes for a rollback. With `boundTenant`
- * (inside a unit of work), they serve only that tenant.
+ * (inside a unit of work), they serve only that tenant, or no tenant when it is null (the platform's own).
  */
-function createRepositories(state: MemoryState, journal: Journal, boundTenant?: string): Repositories {
+function createRepositories(state: MemoryState, journal: Journal, boundTenant?: string | null): Repositories {
   const tables: TablesFor = (ctx) => {
     if (boundTenant !== undefined && ctx.tenantId !== boundTenant) {
-      throw new Error(`This unit of work belongs to tenant ${boundTenant}; tenant ${ctx.tenantId} cannot use it`);
+      throw new Error(`This unit of work belongs to ${boundTenant === null ? 'the platform' : `tenant ${boundTenant}`}; tenant ${ctx.tenantId} cannot use it`);
     }
     return state.tables(ctx.tenantId);
   };
   return {
     tenants: tenantRepository(state.tenantRecords, journal),
+    platformUsers: platformUserRepository(state.platformUsers, journal),
+    platformSessions: platformSessionRepository(state.platformSessions, journal),
+    platformAudit: platformAuditRepository(state.platformAudit, journal),
     members: memberRepository(tables, journal),
     locations: locationRepository(tables, journal),
     classes: classRepository(tables, journal),
@@ -651,34 +660,36 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
   };
 }
 
-/** Runs a tenant's units of work one at a time, and undoes all of a unit of work's writes when it fails. */
+/** Runs a tenant's (or the platform's) units of work one at a time, and undoes all of a unit of work's writes when it fails. */
 function transactionalUnitOfWork(state: MemoryState): UnitOfWork {
-  const tails = new Map<string, Promise<void>>();
+  const tails = new Map<string | null, Promise<void>>();
   const inUnitOfWork = new AsyncLocalStorage<true>();
-  return {
-    async run(ctx, work) {
-      // It would wait for itself forever.
-      if (inUnitOfWork.getStore()) throw new Error('A unit of work cannot start inside another one');
-      const previous = tails.get(ctx.tenantId) ?? Promise.resolve();
-      let release!: () => void;
-      tails.set(ctx.tenantId, new Promise<void>((resolve) => {
-        release = resolve;
-      }));
-      await previous;
-      const log = new UndoLog();
-      try {
-        const result = await inUnitOfWork.run(true, () => work(createRepositories(state, log, ctx.tenantId)));
-        // The end of the transaction: its references must hold now, whatever order its steps came in.
-        const broken = brokenReferences(state.tables(ctx.tenantId));
-        if (broken.length > 0) throw referenceError(broken);
-        return result;
-      } catch (error) {
-        log.rollback();
-        throw error;
-      } finally {
-        release();
-      }
+  async function run<T>(tenantId: string | null, work: (repos: Repositories) => Promise<T>): Promise<T> {
+    // It would wait for itself forever.
+    if (inUnitOfWork.getStore()) throw new Error('A unit of work cannot start inside another one');
+    const previous = tails.get(tenantId) ?? Promise.resolve();
+    let release!: () => void;
+    tails.set(tenantId, new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    await previous;
+    const log = new UndoLog();
+    try {
+      const result = await inUnitOfWork.run(true, () => work(createRepositories(state, log, tenantId)));
+      // The end of the transaction: its references must hold now, whatever order its steps came in.
+      const broken = tenantId === null ? [] : brokenReferences(state.tables(tenantId));
+      if (broken.length > 0) throw referenceError(broken);
+      return result;
+    } catch (error) {
+      log.rollback();
+      throw error;
+    } finally {
+      release();
     }
+  }
+  return {
+    run: (ctx, work) => run(ctx.tenantId, work),
+    runPlatform: (work) => run(null, work)
   };
 }
 

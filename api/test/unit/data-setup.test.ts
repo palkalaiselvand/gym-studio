@@ -18,7 +18,7 @@ const realReadFileSync = fs.readFileSync;
 
 beforeAll(async () => {
   silenceConsole();
-  for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
+  for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'PLATFORM_ADMIN_EMAIL', 'PLATFORM_ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
   shared = createMemoryPersistence();
   setPersistence(shared);
   repos = shared.repositories;
@@ -27,7 +27,7 @@ beforeAll(async () => {
 afterEach(() => {
   vi.mocked(fs.existsSync).mockRestore?.();
   vi.mocked(fs.readFileSync).mockRestore?.();
-  for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
+  for (const key of ['ADMIN_EMAIL', 'ADMIN_PASSWORD', 'PLATFORM_ADMIN_EMAIL', 'PLATFORM_ADMIN_PASSWORD', 'STUDIO_ID']) delete process.env[key];
 });
 
 function withSeedFiles(files: Record<string, unknown>): void {
@@ -51,12 +51,14 @@ describe('initializeData', () => {
     expect(await repos.members.count(ctx)).toBe(7);
     expect(await repos.classes.count(ctx)).toBe(5);
     expect(await repos.users.count(ctx)).toBe(0);
+    expect(await repos.platformUsers.list()).toEqual([]);
   });
 
   it.each([
     ['only ADMIN_EMAIL is set', { ADMIN_EMAIL: 'admin@suite.test' }, 'Set both ADMIN_EMAIL and ADMIN_PASSWORD'],
     ['only ADMIN_PASSWORD is set', { ADMIN_PASSWORD: 'suite-admin-password-1' }, 'Set both ADMIN_EMAIL and ADMIN_PASSWORD'],
-    ['ADMIN_PASSWORD is too short', { ADMIN_EMAIL: 'admin@suite.test', ADMIN_PASSWORD: 'short' }, 'ADMIN_PASSWORD must contain at least 12 characters']
+    ['ADMIN_PASSWORD is too short', { ADMIN_EMAIL: 'admin@suite.test', ADMIN_PASSWORD: 'short' }, 'ADMIN_PASSWORD must contain at least 12 characters'],
+    ['only PLATFORM_ADMIN_EMAIL is set', { PLATFORM_ADMIN_EMAIL: 'owner@vendor.test' }, 'Set both PLATFORM_ADMIN_EMAIL and PLATFORM_ADMIN_PASSWORD']
   ])('refuses to start when %s', async (_label, env, error) => {
     Object.assign(process.env, env);
     await expect(setup.initializeData()).rejects.toThrow(error);
@@ -74,6 +76,21 @@ describe('initializeData', () => {
     await setup.initializeData();
     expect(await repos.users.listByRoles(ctx, ['admin'])).toHaveLength(1);
     expect(await repos.members.count(ctx)).toBe(6);
+  });
+
+  it('bootstraps the platform admin only while there is no platform account, and records it', async () => {
+    Object.assign(process.env, { PLATFORM_ADMIN_EMAIL: ' Owner@Vendor.Test ', PLATFORM_ADMIN_PASSWORD: 'suite-platform-password-1' });
+    await setup.initializeData();
+    const [first, ...others] = await repos.platformUsers.list();
+    expect(others).toEqual([]);
+    expect(first).toMatchObject({ email: 'owner@vendor.test', role: 'platform-admin', active: true, mustChangePassword: false });
+    expect(await repos.platformAudit.list({ limit: 10 })).toEqual([expect.objectContaining({
+      action: 'platform-user.created', outcome: 'success', actorPlatformUserId: null, targetPlatformUserId: first.id
+    })]);
+
+    process.env.PLATFORM_ADMIN_EMAIL = 'second@vendor.test';
+    await setup.initializeData();
+    expect(await repos.platformUsers.list()).toEqual([first]);
   });
 
   it('refuses to bootstrap the admin over an existing non-admin account with that email', async () => {

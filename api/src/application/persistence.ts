@@ -8,7 +8,7 @@
 // - Tenant-owned repositories take a TenantContext first and see only that tenant's records. A tenant's
 //   records can be written only once the tenant exists (TenantRepository).
 // - Platform repositories take no TenantContext and hold platform metadata, never member data:
-//   TenantRepository. LicenseRepository is a deployment-wide store of the retired licensing model and is
+//   TenantRepository, and the ones in platform.ts. LicenseRepository is a deployment-wide store of the retired licensing model and is
 //   removed in milestone 6.6.
 // - Records are values: changing a record a repository returned, or one a caller passed in, never changes
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
@@ -33,6 +33,7 @@ import type {
   StudioClass,
   StudioDetails
 } from '../types.js';
+import type { PlatformAuditRepository, PlatformSessionRepository, PlatformUserRepository } from './platform.js';
 import type { TenantContext, TenantStatus, UserRole } from './tenancy.js';
 
 // ---------------------------------------------------------------------------------------------------
@@ -329,8 +330,15 @@ export interface OrientationRequestRepository {
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
-export interface Repositories {
+/** The repositories that belong to no tenant. */
+export interface PlatformRepositories {
   tenants: TenantRepository;
+  platformUsers: PlatformUserRepository;
+  platformSessions: PlatformSessionRepository;
+  platformAudit: PlatformAuditRepository;
+}
+
+export interface Repositories extends PlatformRepositories {
   members: MemberRepository;
   locations: LocationRepository;
   classes: ClassRepository;
@@ -361,6 +369,12 @@ export interface Repositories {
  */
 export interface UnitOfWork {
   run<T>(ctx: TenantContext, work: (repos: Repositories) => Promise<T>): Promise<T>;
+  /**
+   * The same guarantees for a change to the platform's own records: these units of work never interleave with each
+   * other, and they serve no tenant. A change to one tenant's plan or status belongs in that tenant's `run`, which
+   * serves the platform repositories too.
+   */
+  runPlatform<T>(work: (repos: PlatformRepositories) => Promise<T>): Promise<T>;
 }
 
 export interface Persistence {
