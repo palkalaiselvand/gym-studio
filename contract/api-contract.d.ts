@@ -501,3 +501,19 @@ export interface PlatformAuditPage {
   /** Pass it as `before` to read the next page; null on the last page. */
   nextBefore: string | null;
 }
+
+export interface PlatformUserCreate {
+  email: string;
+  role: PlatformRole;
+}
+
+export interface PlatformUserRoleChange {
+  role: PlatformRole;
+}
+
+/** Answers account creation and a password reset. */
+export interface PlatformUserCredentials {
+  user: PlatformUser;
+  /** Shown this once and stored only as a hash. The account must change it at its next sign-in. */
+  temporaryPassword: string;
+}

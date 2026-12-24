@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { isCalendarDate } from '../membership.js';
 import { TENANT_ID_PATTERN } from '../application/tenancy.js';
-import type { MembershipInfo, MembershipTier, PlatformAuditAction, StudioDetails } from '../types.js';
+import type { MembershipInfo, MembershipTier, PlatformAuditAction, PlatformRole, StudioDetails } from '../types.js';
 
 const TIERS = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'] as const satisfies readonly MembershipTier[];
 const STATUSES = ['active', 'pending', 'expired', 'suspended', 'cancelled', 'frozen'] as const satisfies ReadonlyArray<MembershipInfo['status']>;
@@ -305,6 +305,11 @@ export const passwordChangeSchema = object({
   currentPassword: z.string('Enter your current password').min(1, 'Enter your current password').max(128, 'Enter your current password'),
   newPassword: password('The new password must contain 12 to 128 characters')
 }).refine(({ currentPassword, newPassword }) => newPassword !== currentPassword, 'The new password must differ from the current one');
+
+const platformRole = z.enum(['platform-admin', 'platform-sales'] as const satisfies readonly PlatformRole[], 'Role must be platform-admin or platform-sales');
+
+export const platformUserSchema = object({ email: email.toLowerCase(), role: platformRole });
+export const platformUserRoleSchema = object({ role: platformRole });
 
 const AUDIT_ACTIONS = [
   'session.signed-in', 'platform-user.listed', 'platform-user.created', 'platform-user.enabled', 'platform-user.disabled',

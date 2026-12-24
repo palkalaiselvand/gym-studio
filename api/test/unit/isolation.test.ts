@@ -96,6 +96,12 @@ const ROUTES: Record<string, string> = {
   'GET /api/platform/auth/me': 'platform: refuses tenant sessions; answers for the platform account (platform-auth.test.ts)',
   'POST /api/platform/auth/logout': 'platform: refuses tenant sessions; ends the platform session (platform-auth.test.ts)',
   'POST /api/platform/auth/password': 'platform: refuses tenant sessions; changes the platform account (platform-auth.test.ts)',
+  'GET /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'POST /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'POST /api/platform/users/:id/disable': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'POST /api/platform/users/:id/enable': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'PUT /api/platform/users/:id/role': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
+  'POST /api/platform/users/:id/reset-password': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
   'GET /api/platform/audit': 'platform: refuses tenant sessions; ids and settings only, no member data (platform-auth.test.ts)'
 };
 
