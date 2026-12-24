@@ -3,7 +3,7 @@ import { useBranding } from '../../branding/branding';
 import { Dumbbell, LoaderCircle, QrCode, Wifi } from 'lucide-react';
 import QRCode from 'qrcode';
 import type { Member } from '../../types';
-import { TIER_CONFIG } from '../../data/mockData';
+import { TIER_CONFIG } from '../../data/tiers';
 import { apiService } from '../../services/apiService';
 import { hasStudioAccess } from '../../utils/membership';
 

@@ -15,14 +15,17 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
   const [resetPasswords, setResetPasswords] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const loadAccounts = useCallback(async () => {
     setIsLoading(true);
     try {
       setAccounts(await apiService.getStaffAccounts());
+      setLoadFailed(false);
       setError('');
     } catch (loadError) {
+      setLoadFailed(true);
       setError(loadError instanceof Error ? loadError.message : 'Staff accounts could not be loaded.');
     } finally {
       setIsLoading(false);
@@ -34,7 +37,9 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
     apiService.getStaffAccounts()
       .then((users) => { if (!cancelled) setAccounts(users); })
       .catch((loadError: unknown) => {
-        if (!cancelled) setError(loadError instanceof Error ? loadError.message : 'Staff accounts could not be loaded.');
+        if (cancelled) return;
+        setLoadFailed(true);
+        setError(loadError instanceof Error ? loadError.message : 'Staff accounts could not be loaded.');
       })
       .finally(() => { if (!cancelled) setIsLoading(false); });
     return () => { cancelled = true; };
@@ -100,7 +105,9 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
       </form>
 
       <h3 style={{ marginBottom: '0.75rem' }}>Existing staff accounts</h3>
-      {isLoading ? <p className="enrollment-muted">Loading team accounts…</p> : accounts.length === 0 ? (
+      {isLoading ? <p className="enrollment-muted">Loading team accounts…</p> : loadFailed ? (
+        <p className="enrollment-muted">The account list is not available. Refresh the page to try again.</p>
+      ) : accounts.length === 0 ? (
         <p className="enrollment-muted">No staff accounts have been created.</p>
       ) : (
         <div className="table-container">

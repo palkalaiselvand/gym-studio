@@ -1,17 +1,8 @@
 import { repositories } from './application/persistence.js';
 import type { TenantContext } from './application/tenancy.js';
+import type { Branding } from './types.js';
 
-export interface Branding {
-  name: string;
-  tagline: string;
-  logo: string | null;
-  primaryColor: string;
-  theme: 'dark' | 'light';
-  fontFamily: 'modern' | 'system' | 'arial' | 'georgia';
-  countryCode: string;
-  currency: string;
-  locale: string;
-}
+export type { Branding };
 
 export const COUNTRIES: Array<{ code: string; name: string; currency: string; locale: string }> = [
   { code: 'US', name: 'United States', currency: 'USD', locale: 'en-US' },

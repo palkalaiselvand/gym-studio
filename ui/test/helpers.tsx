@@ -1,6 +1,6 @@
 // Shared factories and a routable fetch stub for UI tests.
 import { vi } from 'vitest';
-import { INITIAL_MEMBERS, INITIAL_STUDIO_DETAILS } from '../src/data/mockData';
+import { INITIAL_MEMBERS, INITIAL_STUDIO_DETAILS } from './sample-data';
 import type { AuthenticatedUser, Member, StudioDetails } from '../src/types';
 
 export const TODAY = new Date().toISOString().slice(0, 10);

@@ -1,0 +1,16 @@
+{
+  // Type-checks the shared API contract itself. The other projects set skipLibCheck, which skips every .d.ts file, so
+  // without this one a mistake inside the contract would silently turn into `any`.
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.contract.tsbuildinfo",
+    "target": "es2023",
+    "lib": ["ES2023"],
+    "types": [],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "skipLibCheck": false,
+    "noEmit": true
+  },
+  "files": ["../contract/api-contract.d.ts"]
+}

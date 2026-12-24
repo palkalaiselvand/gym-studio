@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_BRANDING } from '../src/branding/branding';
-import { INITIAL_STUDIO_DETAILS } from '../src/data/mockData';
+import { INITIAL_STUDIO_DETAILS } from './sample-data';
 import { apiService } from '../src/services/apiService';
-import { storageService } from '../src/services/storageService';
 import { fail, makeMember, makeUser, mockFetch, ok, requests } from './helpers';
 
 const member = makeMember();
@@ -10,7 +9,6 @@ const member = makeMember();
 beforeEach(() => {
   apiService.setCsrfToken(null);
   apiService.isApiOnline = false;
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -67,6 +65,20 @@ describe('requests and the response envelope', () => {
     await expect(apiService.getMember('A')).rejects.toThrow('Member A not found');
     await expect(apiService.getMember('B')).rejects.toThrow('Request failed (500)');
     await expect(apiService.getMember('C')).rejects.toThrow('Request failed (200)');
+  });
+
+  it('reports the status when the answer is not JSON, such as an error page from a proxy', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('<html>Bad gateway</html>', { status: 502 })));
+    await expect(apiService.getMembers()).rejects.toThrow('Request failed (502)');
+  });
+
+  it('explains when the API cannot be reached or does not answer in time, and marks it offline', async () => {
+    apiService.isApiOnline = true;
+    mockFetch({ 'GET /members': { networkError: true } });
+    await expect(apiService.getMembers()).rejects.toThrow('The studio service could not be reached. Check your connection and try again.');
+    expect(apiService.isApiOnline).toBe(false);
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new DOMException('signal timed out', 'TimeoutError'); }));
+    await expect(apiService.getMembers()).rejects.toThrow('The studio service did not answer in time. Please try again.');
   });
 });
 
@@ -171,35 +183,39 @@ describe('members', () => {
 });
 
 describe('studio and facility', () => {
-  it('loads studio details from the API and caches them locally', async () => {
+  it('loads studio details and keeps no copy in the browser', async () => {
     mockFetch({ 'GET /public/t/studio/studio': ok({ ...INITIAL_STUDIO_DETAILS, name: 'Live Studio' }) });
     expect((await apiService.getStudioDetails()).name).toBe('Live Studio');
-    expect(storageService.getStudioDetails().name).toBe('Live Studio');
+    expect(apiService.isApiOnline).toBe(true);
+    expect(localStorage).toHaveLength(0);
   });
 
-  it('falls back to the local copy when the API fails, errors, or returns no data', async () => {
+  it('fails, without sample or older data, when the studio cannot be loaded', async () => {
+    mockFetch({ 'GET /public/t/studio/studio': ok(INITIAL_STUDIO_DETAILS) });
+    await apiService.getStudioDetails();
     mockFetch({ 'GET /public/t/studio/studio': { networkError: true } });
-    expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
+    await expect(apiService.getStudioDetails()).rejects.toThrow('could not be reached');
     expect(apiService.isApiOnline).toBe(false);
     mockFetch({ 'GET /public/t/studio/studio': fail('Studio information not found', 404) });
-    expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
+    await expect(apiService.getStudioDetails()).rejects.toThrow('Studio information not found');
     mockFetch({ 'GET /public/t/studio/studio': { status: 200, body: { success: true } } });
-    expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
+    await expect(apiService.getStudioDetails()).rejects.toThrow('The studio details could not be loaded.');
   });
 
-  it('loads facility data, tolerating missing lists and summary', async () => {
+  it('loads facility data, tolerating a missing summary', async () => {
     mockFetch({ 'GET /public/t/studio/facility/assets': ok([{ id: 'A' }]), 'GET /facility/tickets': ok([{ id: 'T' }]), 'GET /facility/summary': ok({ totalAssets: 1 }) });
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A' }], tickets: [{ id: 'T' }], summary: { totalAssets: 1 } });
-    mockFetch({ 'GET /public/t/studio/facility/assets': ok(null), 'GET /facility/tickets': ok('x'), 'GET /facility/summary': { status: 200, body: {} } });
-    expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: {} });
+    mockFetch({ 'GET /public/t/studio/facility/assets': ok([]), 'GET /facility/tickets': ok([]), 'GET /facility/summary': ok(undefined) });
+    expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: undefined });
   });
 
-  it('falls back to the cached studio equipment, without tickets, when a request fails', async () => {
-    mockFetch({ 'GET /public/t/studio/facility/assets': ok([]), 'GET /facility/tickets': fail('down', 500), 'GET /facility/summary': ok({}) });
-    storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: [{ id: 'A1' }] } as never);
-    expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A1' }], tickets: [], summary: {} });
-    storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: undefined } as never);
-    expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: {} });
+  it.each([
+    ['a request fails', ok([]), fail('Tickets are down', 500), 'Tickets are down'],
+    ['the equipment list is missing', ok(null), ok([]), 'The equipment and maintenance data is invalid.'],
+    ['the ticket list is missing', ok([]), ok('x'), 'The equipment and maintenance data is invalid.']
+  ])('fails instead of reporting no tickets when %s', async (_label, assets, tickets, message) => {
+    mockFetch({ 'GET /public/t/studio/facility/assets': assets, 'GET /facility/tickets': tickets, 'GET /facility/summary': ok({}) });
+    await expect(apiService.getFacilitySummary()).rejects.toThrow(message);
   });
 });
 
@@ -229,15 +245,15 @@ describe('enrollment', () => {
   });
 
   it.each([
-    ['an error status', { 'GET /public/t/studio/enrollments/plans': fail('x', 500), 'GET /public/t/studio/enrollments/waiver': fail('x', 500) }],
-    ['an invalid payload', { 'GET /public/t/studio/enrollments/plans': ok({}), 'GET /public/t/studio/enrollments/waiver': ok({ text: 1 }) }],
-    ['a waiver without a version', { 'GET /public/t/studio/enrollments/plans': ok({}), 'GET /public/t/studio/enrollments/waiver': ok({ text: 'only text' }) }],
-    ['a missing waiver', { 'GET /public/t/studio/enrollments/plans': ok({}), 'GET /public/t/studio/enrollments/waiver': { status: 200, body: {} } }]
-  ])('falls back to the local plan catalog and sample waiver on %s', async (_label, routes) => {
-    mockFetch(routes);
-    const plans = await apiService.getEnrollmentPlans();
-    expect(plans.map((plan) => plan.id)).toEqual(['Basic', 'Silver', 'Gold', 'Platinum', 'VIP']);
-    expect((await apiService.getEnrollmentWaiver()).version).toBe('demo-v1');
+    ['an error status', fail('Plans are down', 500), fail('Waiver is down', 500), 'Plans are down', 'Waiver is down'],
+    ['a network error', { networkError: true }, { networkError: true }, 'could not be reached', 'could not be reached'],
+    ['an invalid payload', ok({}), ok({ text: 1 }), 'The membership plans could not be loaded.', 'The enrollment waiver could not be loaded.'],
+    ['a waiver without a version', ok({}), ok({ text: 'only text' }), 'The membership plans could not be loaded.', 'The enrollment waiver could not be loaded.'],
+    ['a missing waiver', ok({}), ok(undefined), 'The membership plans could not be loaded.', 'The enrollment waiver could not be loaded.']
+  ])('fails, without sample plans or a sample waiver, on %s', async (_label, plans, waiver, planError, waiverError) => {
+    mockFetch({ 'GET /public/t/studio/enrollments/plans': plans, 'GET /public/t/studio/enrollments/waiver': waiver });
+    await expect(apiService.getEnrollmentPlans()).rejects.toThrow(planError);
+    await expect(apiService.getEnrollmentWaiver()).rejects.toThrow(waiverError);
   });
 
   it('submits an enrollment and adopts the new session token', async () => {
@@ -288,8 +304,11 @@ describe('classes, waitlist, orientations, staff, access, and reset', () => {
     expect(requests(fetch)).toHaveLength(16);
   });
 
-  it('resets the demo data and reloads members and studio', async () => {
-    mockFetch({ 'POST /seed/reset': ok(undefined), 'GET /members': ok([member]), 'GET /public/t/studio/studio': ok(INITIAL_STUDIO_DETAILS) });
-    expect(await apiService.resetData()).toEqual({ members: [member], studio: INITIAL_STUDIO_DETAILS });
+  it('resets the demo data, and reports a failed reset', async () => {
+    const fetch = mockFetch({ 'POST /seed/reset': ok(undefined) });
+    await apiService.resetData();
+    expect(requests(fetch)).toEqual(['POST /seed/reset']);
+    mockFetch({ 'POST /seed/reset': fail('Forbidden', 403) });
+    await expect(apiService.resetData()).rejects.toThrow('Forbidden');
   });
 });

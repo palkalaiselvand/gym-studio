@@ -3,8 +3,12 @@ import { Activity, AlertTriangle, Gauge, Wrench } from 'lucide-react';
 import type { FacilityAsset, MaintenanceTicket } from '../../types';
 
 interface FacilityOperationsPanelProps {
-  assets: FacilityAsset[];
-  tickets: MaintenanceTicket[];
+  /** Undefined until loaded. */
+  assets?: FacilityAsset[];
+  tickets?: MaintenanceTicket[];
+  /** Why the data could not be loaded, or empty. */
+  loadError?: string;
+  onRetry?: () => void;
 }
 
 const severityColor: Record<string, string> = {
@@ -21,7 +25,35 @@ const statusColor: Record<string, string> = {
   Decommissioned: '#94a3b8'
 };
 
-export const FacilityOperationsPanel: React.FC<FacilityOperationsPanelProps> = ({ assets, tickets }) => {
+const heading = (
+  <div>
+    <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.75rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
+      Facility operations
+    </p>
+    <h2 style={{ margin: '0.35rem 0 0', fontSize: '1.2rem' }}>Equipment monitoring & maintenance</h2>
+  </div>
+);
+
+export const FacilityOperationsPanel: React.FC<FacilityOperationsPanelProps> = ({ assets, tickets, loadError, onRetry }) => {
+  if (assets && tickets) return <FacilityOverview assets={assets} tickets={tickets} />;
+  // Without the data, show no counts and no "no open tickets": staff would read them as "nothing is broken".
+  return (
+    <div className="glass-panel" style={{ marginBottom: '1.5rem', padding: '1.5rem' }}>
+      {heading}
+      {loadError ? (
+        <div className="enrollment-error" role="alert" style={{ marginTop: '1rem' }}>
+          <AlertTriangle size={19} />
+          <p style={{ flex: 1 }}>Equipment and maintenance tickets could not be loaded, so open tickets may be missing here. {loadError}</p>
+          <button className="btn-secondary-sm" onClick={onRetry}>Try again</button>
+        </div>
+      ) : (
+        <p role="status" style={{ color: 'var(--text-secondary)', margin: '1rem 0 0' }}>Loading equipment and maintenance tickets…</p>
+      )}
+    </div>
+  );
+};
+
+const FacilityOverview: React.FC<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[] }> = ({ assets, tickets }) => {
   const openTickets = useMemo(() => tickets.filter((ticket) => !['Resolved', 'Closed'].includes(ticket.status)), [tickets]);
   const assetStatusCounts = useMemo(() => {
     const counts: Record<string, number> = {
@@ -42,12 +74,7 @@ export const FacilityOperationsPanel: React.FC<FacilityOperationsPanelProps> = (
   return (
     <div className="glass-panel" style={{ marginBottom: '1.5rem', padding: '1.5rem' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-        <div>
-          <p style={{ margin: 0, color: 'var(--text-secondary)', fontSize: '0.75rem', letterSpacing: '0.08em', textTransform: 'uppercase' }}>
-            Facility operations
-          </p>
-          <h2 style={{ margin: '0.35rem 0 0', fontSize: '1.2rem' }}>Equipment monitoring & maintenance</h2>
-        </div>
+        {heading}
         <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
           <span className="badge badge-info">{assets.length} assets</span>
           <span className="badge badge-warning">{openTickets.length} active tickets</span>

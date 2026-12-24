@@ -6,6 +6,7 @@ import { MemberModal } from '../src/components/admin/MemberModal';
 import { DEFAULT_BRANDING } from '../src/branding/branding';
 import { apiService } from '../src/services/apiService';
 import type { LicenseConfig } from '../src/types';
+import { addMonths } from '../src/utils/dates';
 import { makeMember, TODAY } from './helpers';
 
 describe('MemberModal', () => {
@@ -106,20 +107,34 @@ describe('MemberModal', () => {
     expect(onSave.mock.calls[0][0].membership.id).toMatch(/^MS-/);
   });
 
-  // KNOWN DEFECT (recorded in PROGRESS.md): the duration presets parse the start date as UTC midnight
-  // and add months in local time, so across a daylight-saving change in a US time zone the end date
-  // lands a day early. `it.fails` passes while the defect exists; when it is fixed, make it a plain `it`.
-  it.fails('KNOWN DEFECT: "+3 Months" from Jan 15 should end on Apr 15 in a US time zone', async () => {
+  // New York changes its clocks between January and April, and is behind UTC; Kolkata is ahead of UTC and never
+  // changes them. The presets work on calendar dates, so both give the same end dates.
+  it.each(['America/New_York', 'Asia/Kolkata'])('extends by whole calendar months in %s', async (timeZone) => {
     const savedTz = process.env.TZ;
-    process.env.TZ = 'America/New_York';
+    process.env.TZ = timeZone;
     try {
       render(<MemberModal isOpen memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
-      fireEvent.change(dateInputs()[0], { target: { value: '2027-01-15' } });
-      await userEvent.click(screen.getByRole('button', { name: '+3 Months' }));
-      expect(dateInputs()[1]).toHaveValue('2027-04-15');
+      for (const [start, label, expected] of [
+        ['2027-01-15', '+3 Months', '2027-04-15'],
+        ['2027-04-01', '+6 Months', '2027-10-01'],
+        ['2027-09-30', '+1 Year', '2028-09-30'],
+        // A day the target month lacks becomes its last day, as the API does for renewals.
+        ['2027-01-31', '+1 Month', '2027-02-28'],
+        ['2027-11-30', '+3 Months', '2028-02-29']
+      ]) {
+        fireEvent.change(dateInputs()[0], { target: { value: start } });
+        await userEvent.click(screen.getByRole('button', { name: label }));
+        expect(dateInputs()[1]).toHaveValue(expected);
+      }
     } finally {
       process.env.TZ = savedTz;
     }
+  });
+
+  it('proposes a one-year term for a new registration, starting today', () => {
+    render(<MemberModal isOpen memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(dateInputs()[0]).toHaveValue(TODAY);
+    expect(dateInputs()[1]).toHaveValue(addMonths(TODAY, 12));
   });
 
   it('keeps automatic renewal off, closes from cancel, the icon, and the backdrop', async () => {

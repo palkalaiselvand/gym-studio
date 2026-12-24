@@ -23,7 +23,7 @@ import { ClassScheduleView } from './ClassScheduleView';
 import { EditProfileModal } from './EditProfileModal';
 import { MembershipLifecyclePanel } from './MembershipLifecyclePanel';
 import { OrientationRequestPanel } from './OrientationRequestPanel';
-import { TIER_CONFIG } from '../../data/mockData';
+import { TIER_CONFIG } from '../../data/tiers';
 import { apiService } from '../../services/apiService';
 import { hasStudioAccess } from '../../utils/membership';
 
@@ -47,6 +47,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [bookedClassIds, setBookedClassIds] = useState<string[]>([]);
   const [waitlistedClassIds, setWaitlistedClassIds] = useState<string[]>([]);
+  const [reservationsUnavailable, setReservationsUnavailable] = useState(false);
   const onToastRef = useRef(onToast);
 
   const tierInfo = TIER_CONFIG[member.membership.tier] || TIER_CONFIG.Gold;
@@ -66,10 +67,13 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
         if (!cancelled) {
           setBookedClassIds(bookings);
           setWaitlistedClassIds(waitlist);
+          setReservationsUnavailable(false);
         }
       })
       .catch((error: unknown) => {
-        if (!cancelled) onToastRef.current('Class schedule unavailable', error instanceof Error ? error.message : 'Could not load reservations.', 'error');
+        if (cancelled) return;
+        setReservationsUnavailable(true);
+        onToastRef.current('Class schedule unavailable', error instanceof Error ? error.message : 'Could not load reservations.', 'error');
       });
     return () => { cancelled = true; };
   }, [member.id]);
@@ -450,6 +454,11 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
             <div className="enrollment-notice enrollment-notice-warning" role="status">
               <Shield size={19} />
               <p>Your screening recommends physician clearance before high-intensity classes. Please contact the studio before booking those classes.</p>
+            </div>
+          )}
+          {reservationsUnavailable && (
+            <div className="enrollment-error" role="alert">
+              Your reservations could not be loaded, so classes you already booked may look open. Refresh the page to try again.
             </div>
           )}
           <ClassScheduleView
