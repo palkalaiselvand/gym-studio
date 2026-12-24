@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemberPortal } from '../src/components/member/MemberPortal';
 import { apiService } from '../src/services/apiService';
-import type { Member } from '../src/types';
+import type { Member, ScheduledClass } from '../src/types';
 import { makeMember, makeStudio } from './helpers';
 
 vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(async () => 'data:image/png;base64,QR') } }));
@@ -18,8 +18,10 @@ function deferred<T>() {
 const studio = makeStudio();
 const firstClass = studio.classes.find((cls) => cls.spotsLeft > 0 && !['High', 'Extreme'].includes(cls.intensity))!;
 
-function renderPortal(member: Member = makeMember(), overrides: Partial<React.ComponentProps<typeof MemberPortal>> = {}) {
+function renderPortal(member: Member = makeMember(), { classes = studio.classes, ...overrides }: Partial<React.ComponentProps<typeof MemberPortal>> & { classes?: ScheduledClass[] } = {}) {
   const props = { member, studio, onUpdateMember: vi.fn().mockResolvedValue(undefined), onMemberChanged: vi.fn(), onToast: vi.fn(), ...overrides };
+  // The class tab reads the live class list, not the studio record; each test's classes come from there.
+  vi.spyOn(apiService, 'getClasses').mockResolvedValue(classes);
   return { props, ...render(<MemberPortal {...props} />) };
 }
 
@@ -31,6 +33,7 @@ beforeEach(() => {
   vi.spyOn(apiService, 'getClassBookings').mockResolvedValue([]);
   vi.spyOn(apiService, 'getMyWaitlistedClasses').mockResolvedValue([]);
   vi.spyOn(apiService, 'getMyOrientationRequests').mockResolvedValue([]);
+  vi.spyOn(apiService, 'getCancelledClasses').mockResolvedValue([]);
 });
 
 describe('profile tab', () => {
@@ -101,13 +104,13 @@ describe('other tabs', () => {
 describe('class schedule tab', () => {
   it('loads existing bookings and waitlists, books, cancels, joins, and leaves', async () => {
     const full = studio.classes.find((cls) => cls.id !== firstClass.id && !['High', 'Extreme'].includes(cls.intensity)) ?? studio.classes[1];
-    const fullStudio = makeStudio({ classes: studio.classes.map((cls) => cls.id === full.id ? { ...cls, spotsLeft: 0, intensity: 'Low' } : cls) });
+    const classes = studio.classes.map((cls): ScheduledClass => cls.id === full.id ? { ...cls, spotsLeft: 0, intensity: 'Low' } : cls);
     vi.spyOn(apiService, 'getMyWaitlistedClasses').mockResolvedValue([]);
     vi.spyOn(apiService, 'bookClass').mockResolvedValue(undefined);
     vi.spyOn(apiService, 'cancelClass').mockResolvedValue(undefined);
     vi.spyOn(apiService, 'joinWaitlist').mockResolvedValue({ classId: full.id, position: 1 });
     vi.spyOn(apiService, 'leaveWaitlist').mockResolvedValue(undefined);
-    const { props } = renderPortal(makeMember(), { studio: fullStudio });
+    const { props } = renderPortal(makeMember(), { classes });
     await userEvent.click(tab(/class schedule/i));
     expect(screen.queryByText(/class booking is unavailable/i)).not.toBeInTheDocument();
 
@@ -127,7 +130,7 @@ describe('class schedule tab', () => {
 
   it('keeps one entry when a booking or waitlist list loads while the request is in flight', async () => {
     const full = studio.classes.find((cls) => cls.id !== firstClass.id)!;
-    const fullStudio = makeStudio({ classes: studio.classes.map((cls) => cls.id === full.id ? { ...cls, spotsLeft: 0, intensity: 'Low' } : cls) });
+    const classes = studio.classes.map((cls): ScheduledClass => cls.id === full.id ? { ...cls, spotsLeft: 0, intensity: 'Low' } : cls);
     const bookings = deferred<string[]>();
     const waitlist = deferred<string[]>();
     vi.spyOn(apiService, 'getClassBookings').mockReturnValue(bookings.promise);
@@ -136,7 +139,7 @@ describe('class schedule tab', () => {
     const join = deferred<{ classId: string; position: number }>();
     vi.spyOn(apiService, 'bookClass').mockReturnValue(book.promise);
     vi.spyOn(apiService, 'joinWaitlist').mockReturnValue(join.promise);
-    renderPortal(makeMember(), { studio: fullStudio });
+    renderPortal(makeMember(), { classes });
     await userEvent.click(tab(/class schedule/i));
     await userEvent.click(within(classCard(firstClass.name)).getByRole('button', { name: 'Book Spot' }));
     await userEvent.click(within(classCard(full.name)).getByRole('button', { name: 'Join Waitlist' }));
@@ -148,12 +151,12 @@ describe('class schedule tab', () => {
 
   it('reports booking, cancellation, and waitlist failures', async () => {
     const full = studio.classes.find((cls) => cls.id !== firstClass.id)!;
-    const fullStudio = makeStudio({ classes: studio.classes.map((cls) => cls.id === full.id ? { ...cls, spotsLeft: 0, intensity: 'Low' } : cls) });
+    const classes = studio.classes.map((cls): ScheduledClass => cls.id === full.id ? { ...cls, spotsLeft: 0, intensity: 'Low' } : cls);
     vi.spyOn(apiService, 'getClassBookings').mockResolvedValue([firstClass.id]);
     vi.spyOn(apiService, 'getMyWaitlistedClasses').mockResolvedValue([]);
     vi.spyOn(apiService, 'cancelClass').mockRejectedValueOnce(new Error('Class reservation was not found')).mockRejectedValueOnce('boom');
     vi.spyOn(apiService, 'joinWaitlist').mockRejectedValueOnce(new Error('This class still has open spots')).mockRejectedValueOnce('boom');
-    const { props } = renderPortal(makeMember(), { studio: fullStudio });
+    const { props } = renderPortal(makeMember(), { classes });
     await userEvent.click(tab(/class schedule/i));
     const booked = await within(classCard(firstClass.name)).findByRole('button', { name: 'Booked' });
     await userEvent.click(booked);
@@ -181,6 +184,26 @@ describe('class schedule tab', () => {
     await waitFor(() => expect(props.onToast).toHaveBeenLastCalledWith('Waitlist update failed', 'You are not on the waitlist for this class', 'error'));
     await userEvent.click(within(classCard(studio.classes[1].name)).getByRole('button', { name: 'On Waitlist' }));
     await waitFor(() => expect(props.onToast).toHaveBeenLastCalledWith('Waitlist update failed', 'The waitlist could not be updated.', 'error'));
+  });
+
+  it('shows the open spots of the live class list, not of the studio record, and reads them again after each action', async () => {
+    vi.spyOn(apiService, 'bookClass').mockResolvedValue(undefined);
+    renderPortal(makeMember(), { classes: [{ ...firstClass, spotsLeft: 7 }] });
+    vi.mocked(apiService.getClasses).mockResolvedValueOnce([{ ...firstClass, spotsLeft: 7 }]).mockResolvedValueOnce([{ ...firstClass, spotsLeft: 6 }]);
+    await userEvent.click(tab(/class schedule/i));
+    expect(await screen.findByText('7 spots available')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Book Spot' }));
+    expect(await screen.findByText('6 spots available')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Booked' })).toBeInTheDocument();
+  });
+
+  it('offers the waitlist when the last spot went to someone else', async () => {
+    vi.spyOn(apiService, 'bookClass').mockRejectedValueOnce(new Error('Class is completely booked'));
+    renderPortal(makeMember(), { classes: [{ ...firstClass, spotsLeft: 0 }] });
+    vi.mocked(apiService.getClasses).mockResolvedValueOnce([{ ...firstClass, spotsLeft: 1 }]);
+    await userEvent.click(tab(/class schedule/i));
+    await userEvent.click(await screen.findByRole('button', { name: 'Book Spot' }));
+    expect(await screen.findByRole('button', { name: 'Join Waitlist' })).toBeInTheDocument();
   });
 
   it('blocks booking for an inactive membership and flags classes that need clearance', async () => {

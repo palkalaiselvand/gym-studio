@@ -3,14 +3,15 @@ import {
   Calendar,
   Clock,
   User,
+  UserCheck,
   MapPin,
   Filter,
   Check
 } from 'lucide-react';
-import type { StudioClass } from '../../types';
+import type { ScheduledClass } from '../../types';
 
 interface ClassScheduleViewProps {
-  classes: StudioClass[];
+  classes: ScheduledClass[];
   bookedClassIds: string[];
   waitlistedClassIds?: string[];
   bookingDisabled?: boolean;
@@ -36,14 +37,14 @@ export const ClassScheduleView: React.FC<ClassScheduleViewProps> = ({
   const [busyClassIds, setBusyClassIds] = useState<string[]>([]);
   const [bookingError, setBookingError] = useState('');
 
-  const categories = ['ALL', 'HIIT', 'Strength', 'Yoga', 'Boxing', 'Spin'];
+  const categories = ['ALL', 'HIIT', 'Strength', 'Yoga', 'Boxing', 'Spin', 'Pilates'];
 
   const filteredClasses = classes.filter((cls) => {
     if (selectedCategory === 'ALL') return true;
     return cls.category === selectedCategory;
   });
 
-  const toggleBooking = async (cls: StudioClass) => {
+  const toggleBooking = async (cls: ScheduledClass) => {
     const isBooked = bookedClassIds.includes(cls.id);
     const isWaitlisted = waitlistedClassIds.includes(cls.id);
     // The button is disabled while its class is busy, and this closure sees the state from before the
@@ -117,7 +118,6 @@ export const ClassScheduleView: React.FC<ClassScheduleViewProps> = ({
           const isBooked = bookedClassIds.includes(cls.id);
           const isWaitlisted = waitlistedClassIds.includes(cls.id);
           const requiresClearance = highIntensityRestricted && ['High', 'Extreme'].includes(cls.intensity);
-          const dynamicSpotsLeft = isBooked ? cls.spotsLeft - 1 : cls.spotsLeft;
           const intensityStyle = getIntensityBadge(cls.intensity);
 
           return (
@@ -143,8 +143,18 @@ export const ClassScheduleView: React.FC<ClassScheduleViewProps> = ({
 
                 <div className="class-meta-row">
                   <User size={15} color="var(--accent-primary)" />
-                  <span>Instructor: <strong>{cls.trainer}</strong></span>
+                  <span>
+                    Instructor: <strong>{cls.trainer}</strong>
+                    {cls.instructorSpecialties && cls.instructorSpecialties.length > 0 && ` (teaches ${cls.instructorSpecialties.join(', ')})`}
+                  </span>
                 </div>
+
+                {cls.substitutes?.map((substitute) => (
+                  <div key={substitute.date} className="class-meta-row">
+                    <UserCheck size={15} />
+                    <span>On {substitute.date}: <strong>{substitute.trainer}</strong> stands in</span>
+                  </div>
+                ))}
 
                 <div className="class-meta-row">
                   <Clock size={15} />
@@ -165,8 +175,8 @@ export const ClassScheduleView: React.FC<ClassScheduleViewProps> = ({
               <div className="class-footer">
                 <div>
                   <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Capacity</div>
-                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: dynamicSpotsLeft <= 2 ? '#fbbf24' : 'var(--text-main)' }}>
-                    {isWaitlisted ? 'Waitlist active' : `${dynamicSpotsLeft} spots available`}
+                  <div style={{ fontSize: '0.85rem', fontWeight: 600, color: cls.spotsLeft <= 2 ? '#fbbf24' : 'var(--text-main)' }}>
+                    {isWaitlisted ? 'Waitlist active' : `${cls.spotsLeft} spots available`}
                   </div>
                 </div>
 
@@ -196,7 +206,7 @@ export const ClassScheduleView: React.FC<ClassScheduleViewProps> = ({
                     <span>Activation Required</span>
                   ) : requiresClearance ? (
                     <span>Clearance Required</span>
-                  ) : dynamicSpotsLeft <= 0 ? (
+                  ) : cls.spotsLeft <= 0 ? (
                     <span>Join Waitlist</span>
                   ) : (
                     <span>Book Spot</span>

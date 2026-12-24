@@ -217,7 +217,7 @@ export const App: React.FC = () => {
   // Reset Demo Data
   const handleResetData = async () => {
     const confirmed = window.confirm(
-      'Reset this studio to the demo data? This permanently deletes every member, member sign-in, enrollment, booking, waitlist entry, orientation request, equipment record, and maintenance ticket, and replaces the studio details. Staff accounts and branding are kept. It cannot be undone.'
+      'Reset this studio to the demo data? This permanently deletes every member, member sign-in, enrollment, booking, waitlist entry, orientation request, class, room, instructor, substitute request, equipment record, and maintenance ticket, and replaces them and the studio details with sample data. Staff accounts and branding are kept. It cannot be undone.'
     );
     if (!confirmed) return;
     try {

@@ -312,3 +312,44 @@ describe('classes, waitlist, orientations, staff, access, and reset', () => {
     await expect(apiService.resetData()).rejects.toThrow('Forbidden');
   });
 });
+
+describe('the class schedule', () => {
+  it('reads the live classes of the studio the address names, and the member\'s cancelled ones', async () => {
+    window.history.replaceState(null, '', '/t/tenant-b');
+    mockFetch({ 'GET /public/t/tenant-b/classes': ok([{ id: 'CLS-1' }]), 'GET /classes/cancelled/me': ok([{ classId: 'CLS-2' }]) });
+    expect(await apiService.getClasses()).toEqual([{ id: 'CLS-1' }]);
+    expect(await apiService.getCancelledClasses()).toEqual([{ classId: 'CLS-2' }]);
+  });
+
+  it('sends each change to its route, and passes on why one was refused', async () => {
+    const sent: unknown[] = [];
+    const record = (request: { method: string; url: string; body: unknown }) => {
+      sent.push([request.method, new URL(request.url, 'http://localhost').pathname.replace(/^\/api\/schedule/, ''), request.body]);
+      return ok({ id: 'saved' });
+    };
+    mockFetch({
+      'GET /schedule': ok({ classes: [] }),
+      'POST /schedule/classes': record, 'PUT /schedule/classes/C%201': record, 'PATCH /schedule/classes/C1/status': record,
+      'POST /schedule/rooms': record, 'PUT /schedule/rooms/R1': record,
+      'POST /schedule/instructors': record, 'PUT /schedule/instructors/I1': record,
+      'POST /schedule/substitutions': record, 'PATCH /schedule/substitutions/S1': fail('The class is cancelled', 409)
+    });
+    const details = { name: 'Flow' } as never;
+    expect(await apiService.getClassPlan()).toEqual({ classes: [] });
+    expect(await apiService.createClass(details)).toEqual({ id: 'saved' });
+    await apiService.updateClass('C 1', details);
+    await apiService.setClassStatus('C1', 'cancelled');
+    await apiService.createRoom({ name: 'Loft' });
+    await apiService.updateRoom('R1', { name: 'Loft', active: false });
+    await apiService.createInstructor({ name: 'Asha', specialties: [] });
+    await apiService.updateInstructor('I1', { name: 'Asha', specialties: [], active: true });
+    await apiService.requestSubstitute({ classId: 'C1', date: '2026-12-28' });
+    expect(sent).toEqual([
+      ['POST', '/classes', { name: 'Flow' }], ['PUT', '/classes/C%201', { name: 'Flow' }], ['PATCH', '/classes/C1/status', { status: 'cancelled' }],
+      ['POST', '/rooms', { name: 'Loft' }], ['PUT', '/rooms/R1', { name: 'Loft', active: false }],
+      ['POST', '/instructors', { name: 'Asha', specialties: [] }], ['PUT', '/instructors/I1', { name: 'Asha', specialties: [], active: true }],
+      ['POST', '/substitutions', { classId: 'C1', date: '2026-12-28' }]
+    ]);
+    await expect(apiService.updateSubstitution('S1', { status: 'open' })).rejects.toThrow('The class is cancelled');
+  });
+});
