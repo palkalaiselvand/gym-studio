@@ -1,6 +1,7 @@
-// The studio comes from the address (milestone 6.3, #15): /t/{slug}, /t/{slug}/join, and / moving to the default.
+// The studio comes from the address (milestone 6.3, #15): /t/{slug} and /t/{slug}/join. Other addresses
+// lead to the platform console or the landing page (#20).
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_TENANT_SLUG, ensureTenantAddress, isJoinAddress, showJoinAddress, tenantSlug } from '../src/services/tenantAddress';
+import { DEFAULT_TENANT_SLUG, entryArea, isJoinAddress, readStudioAddress, showJoinAddress, skipLandingPage, tenantSlug } from '../src/services/tenantAddress';
 
 const at = (path: string) => window.history.replaceState(null, '', path);
 
@@ -28,13 +29,43 @@ describe('the studio address', () => {
     expect(isJoinAddress()).toBe(false);
   });
 
-  it('moves an address that names no studio to the default studio, and leaves a studio address alone', () => {
+  it('tells the three entry areas apart', () => {
+    for (const path of ['/t/tenant-b', '/t/tenant-b/join']) {
+      at(path);
+      expect(entryArea()).toBe('studio');
+    }
+    for (const path of ['/platform', '/platform/', '/platform/tenants/1']) {
+      at(path);
+      expect(entryArea()).toBe('platform');
+    }
+    for (const path of ['/', '/platforms', '/t', '/t/Not_A_Slug']) {
+      at(path);
+      expect(entryArea()).toBe('landing');
+    }
+  });
+
+  it('keeps the landing page unless the deployment names its one studio', async () => {
     at('/');
-    ensureTenantAddress();
+    skipLandingPage();
+    expect(window.location.pathname).toBe('/');
+
+    vi.stubEnv('VITE_DEFAULT_TENANT_SLUG', 'studio');
+    skipLandingPage();
     expect(window.location.pathname).toBe('/t/studio');
-    at('/t/tenant-b/join');
-    ensureTenantAddress();
-    expect(window.location.pathname).toBe('/t/tenant-b/join');
+    for (const path of ['/t/tenant-b/join', '/platform/users']) {
+      at(path);
+      skipLandingPage();
+      expect(window.location.pathname).toBe(path);
+    }
+  });
+
+  it('reads a slug, or a studio link, as a visitor types it', () => {
+    expect(readStudioAddress(' Iron-Works ')).toBe('iron-works');
+    expect(readStudioAddress('https://app.example.com/t/iron-works/join?from=mail')).toBe('iron-works');
+    expect(readStudioAddress('/t/iron-works')).toBe('iron-works');
+    for (const typed of ['Iron Works', 'iron-works/join', 'https://app.example.com/', '/t/', '-']) {
+      expect(readStudioAddress(typed)).toBeNull();
+    }
   });
 
   it('shows the join address while enrollment is open', () => {

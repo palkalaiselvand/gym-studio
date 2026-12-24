@@ -1,0 +1,135 @@
+/* The platform console's own look. Everything is inside .pc-root and uses its own colors, so no studio's branding
+   reaches it and nothing here reaches a studio. Text on every background below has a contrast of at least 4.5:1. */
+.pc-root {
+  color-scheme: light;
+  --pc-ink: #0e1430;
+  --pc-slate: #4a5170;
+  --pc-floor: #edf0f6;
+  --pc-line: #c9cfdf;
+  --pc-field-line: #767e9c;
+  --pc-action: #2438e8;
+  --pc-danger: #b3142a;
+  min-height: 100vh;
+  background: var(--pc-floor);
+  color: var(--pc-ink);
+  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.pc-root h1, .pc-root h2, .pc-root h3 { color: inherit; font-family: inherit; line-height: 1.25; }
+.pc-root h1 { font-size: 1.75rem; }
+.pc-root h1:focus { outline: none; }
+.pc-root h2 { font-size: 1.2rem; }
+.pc-root h3 { font-size: 1rem; }
+.pc-root small { display: block; color: var(--pc-slate); font-size: 0.85rem; }
+.pc-root ul { padding-left: 1.25rem; }
+.pc-root a { color: var(--pc-action); }
+.pc-root code { font-size: 0.85rem; overflow-wrap: anywhere; }
+.pc-root :is(a, button, input, select, .pc-table, .pc-main, .pc-dialog):focus-visible { outline: 3px solid var(--pc-action); outline-offset: 2px; }
+
+/* Layout */
+.pc-shell { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); min-height: 100vh; }
+.pc-side { position: sticky; top: 0; display: flex; flex-direction: column; height: 100vh; overflow-y: auto; gap: 1.5rem; padding: 1.5rem 1rem; background: var(--pc-ink); color: #fff; }
+.pc-side a { color: #fff; }
+.pc-side :is(a, button):focus-visible { outline-color: #ffcb2e; }
+.pc-brand { padding: 0 0.75rem; font-size: 1.15rem; font-weight: 700; }
+.pc-brand span { display: block; color: #c5cbe3; font-size: 0.85rem; font-weight: 400; }
+.pc-side nav ul { display: grid; gap: 0.25rem; padding: 0; list-style: none; }
+.pc-side nav a { display: flex; align-items: center; gap: 0.6rem; min-height: 44px; padding: 0.5rem 0.75rem; border-radius: 10px; text-decoration: none; }
+.pc-side nav a:hover { background: #262d50; }
+.pc-side nav a[aria-current] { background: #fff; color: var(--pc-ink); font-weight: 600; }
+.pc-account { display: grid; gap: 0.75rem; margin-top: auto; padding: 0 0.75rem; font-size: 0.875rem; }
+.pc-account p { color: #c5cbe3; }
+.pc-account strong { display: block; color: #fff; overflow-wrap: anywhere; }
+.pc-main { display: grid; gap: 1.25rem; align-content: start; width: 100%; max-width: 84rem; padding: 2rem; }
+.pc-main > div[role='status']:empty { display: contents; }
+.pc-entry { display: grid; gap: 1rem; justify-items: center; align-content: start; padding: clamp(1.5rem, 10vh, 6rem) 1rem; }
+.pc-entry > * { width: 100%; max-width: 28rem; }
+.pc-entry > .pc-button { width: auto; }
+.pc-narrow { max-width: 28rem; }
+.pc-eyebrow { color: var(--pc-slate); font-size: 0.875rem; font-weight: 600; }
+.pc-skip { position: absolute; left: -100vw; z-index: 60; padding: 0.75rem 1rem; background: #fff; }
+.pc-skip:focus { left: 0.5rem; top: 0.5rem; }
+
+/* Cards, messages, badges */
+.pc-card { display: grid; gap: 1rem; align-content: start; justify-items: start; padding: 1.5rem; border-radius: 16px; background: #fff; }
+.pc-card > * { min-width: 0; }
+.pc-card > :is(form, dl) { width: 100%; }
+.pc-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.25rem; }
+.pc-plans .pc-button { align-self: end; }
+.pc-notice, .pc-error, .pc-warning { padding: 0.75rem 1rem; border-radius: 10px; }
+.pc-notice { background: #e0e5ff; }
+.pc-error { background: #ffe0e3; }
+.pc-warning { background: #ffedb3; }
+.pc-root ul.pc-warning { display: grid; gap: 0.5rem; padding-left: 2rem; }
+/* It stays in sight when the change was made far down the page. */
+.pc-main > .pc-notice[role='status'] { position: sticky; top: 0.75rem; z-index: 10; box-shadow: 0 2px 8px rgb(14 20 48 / 20%); }
+.pc-badge { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 8px; font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
+.pc-good { background: #d9f5e3; }
+.pc-careful { background: #ffedb3; }
+.pc-problem { background: #ffe0e3; }
+.pc-note { background: #e0e5ff; }
+.pc-plain { background: #e3e6ef; }
+.pc-facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 1rem 1.5rem; }
+.pc-facts dt { color: var(--pc-slate); font-size: 0.85rem; }
+.pc-facts dd { font-weight: 600; }
+
+/* Tables */
+.pc-table { overflow-x: auto; border-radius: 16px; background: #fff; }
+.pc-table table { width: 100%; border-collapse: collapse; font-size: 0.925rem; text-align: left; }
+.pc-table th { padding: 0.85rem 1rem; color: var(--pc-slate); font-size: 0.85rem; font-weight: 600; white-space: nowrap; }
+.pc-table td { padding: 0.85rem 1rem; border-top: 1px solid var(--pc-line); vertical-align: top; }
+.pc-table td.pc-date { white-space: nowrap; }
+.pc-row-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.pc-toolbar { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 1rem; }
+.pc-toolbar label { min-width: min(18rem, 100%); }
+.pc-toolbar label + label { margin-right: auto; }
+
+/* Forms */
+.pc-root form { display: grid; gap: 1rem; justify-items: start; }
+.pc-root label:not(.pc-check) { display: grid; gap: 0.35rem; font-size: 0.925rem; font-weight: 600; }
+.pc-root form > label { width: 100%; }
+.pc-root :is(input:not([type='checkbox']), select) {
+  width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; border: 1px solid var(--pc-field-line); border-radius: 10px;
+  background: #fff; color: var(--pc-ink); font-size: 1rem;
+}
+.pc-root input[hidden] { display: none; }
+.pc-root .pc-secret { font-family: ui-monospace, Consolas, monospace; }
+.pc-root fieldset { width: 100%; min-width: 0; border: 0; }
+.pc-root legend { margin-bottom: 0.5rem; font-weight: 700; }
+.pc-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 1rem; width: 100%; align-items: end; }
+.pc-check { display: flex; align-items: center; gap: 0.6rem; min-height: 36px; }
+.pc-check input { width: 20px; height: 20px; accent-color: var(--pc-action); }
+.pc-root .pc-inline-form { grid-template-columns: minmax(0, 18rem) auto; align-items: end; }
+.pc-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; min-height: 44px; padding: 0.5rem 1rem;
+  border: 1px solid var(--pc-field-line); border-radius: 10px; background: #fff; color: var(--pc-ink); font-size: 0.925rem; font-weight: 600; cursor: pointer;
+}
+.pc-button:hover { background: #e3e6ef; }
+.pc-primary { border-color: var(--pc-action); background: var(--pc-action); color: #fff; }
+.pc-primary:hover { background: #1a2ab8; }
+.pc-danger { border-color: var(--pc-danger); color: var(--pc-danger); }
+.pc-danger:hover { background: #ffe0e3; }
+.pc-dialog-actions .pc-danger { background: var(--pc-danger); color: #fff; }
+.pc-dialog-actions .pc-danger:hover { background: #8e0f21; }
+/* Still readable: it says what the button would do. */
+.pc-button[aria-disabled='true'] { border-color: var(--pc-line); background: #e3e6ef; color: var(--pc-slate); cursor: default; }
+
+/* Dialogs */
+.pc-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 1rem; background: rgb(14 20 48 / 60%); }
+.pc-dialog { display: grid; gap: 1rem; width: 100%; max-width: 34rem; max-height: calc(100vh - 2rem); overflow-y: auto; padding: 1.5rem; border-radius: 20px; background: #fff; }
+.pc-dialog p, .pc-dialog h2 { overflow-wrap: anywhere; }
+.pc-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.75rem; width: 100%; }
+
+@media (max-width: 860px) {
+  .pc-shell { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .pc-side { position: static; height: auto; gap: 0.75rem; padding: 1rem; }
+  .pc-side nav ul { display: flex; flex-wrap: wrap; }
+  .pc-account { display: flex; flex-wrap: wrap; align-items: center; margin-top: 0; }
+  .pc-main { padding: 1.25rem 1rem; }
+}
+
+@media (max-width: 480px) {
+  .pc-root .pc-inline-form { grid-template-columns: minmax(0, 1fr); }
+}

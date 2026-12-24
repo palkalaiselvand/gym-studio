@@ -317,7 +317,8 @@ async function runLocal({ profile, reset }) {
   banner([
     `Gym Studio is running locally (${profile} seed)`,
     '',
-    `UI:       http://localhost:${UI_PORT}`,
+    `Studio:   http://localhost:${UI_PORT}/t/studio`,
+    `Console:  http://localhost:${UI_PORT}/platform (the vendor's platform console)`,
     `API:      http://localhost:${apiPort}/api`,
     `Data:     ${where} (PostgreSQL)`,
     usingLocalAdmin ? signInLine(LOCAL_ADMIN) : 'Sign in:  ADMIN_EMAIL / ADMIN_PASSWORD from your env or api/.env',
@@ -394,7 +395,8 @@ async function runDocker({ profile, reset }) {
   banner([
     `Gym Studio is running in Docker (${profile} seed)`,
     '',
-    `UI:       http://localhost:${DOCKER_UI_PORT}`,
+    `Studio:   http://localhost:${DOCKER_UI_PORT}/t/studio`,
+    `Console:  http://localhost:${DOCKER_UI_PORT}/platform (the vendor's platform console)`,
     `API:      http://localhost:${DOCKER_UI_PORT}/api (through the UI's nginx)`,
     `Data:     Docker volume ${project}_pgdata (PostgreSQL)`,
     signInLine(env),
