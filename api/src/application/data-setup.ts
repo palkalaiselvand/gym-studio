@@ -155,9 +155,6 @@ export async function resetDemoData(ctx: TenantContext): Promise<void> {
     await repos.classWaitlist.deleteAll(ctx);
     await repos.accessPasses.deleteAll(ctx);
     await repos.orientationRequests.deleteAll(ctx);
-    // KNOWN DEFECT (PROGRESS.md): this removes the facility data seedDefaultData() just restored.
-    await repos.facilityAssets.deleteAll(ctx);
-    await repos.maintenanceTickets.deleteAll(ctx);
     await repos.settings.deleteAccessPassKey(ctx);
     const memberUsers = await repos.users.listByRoles(ctx, ['member']);
     for (const user of memberUsers) {

@@ -141,6 +141,8 @@ describe('demo data reset', () => {
     expect(response.status).toBe(200);
 
     expect((await admin.get('/api/members')).body.count).toBe(7);
+    expect((await admin.get('/api/facility/assets')).body.data).toHaveLength(3);
+    expect((await admin.get('/api/facility/tickets')).body.data).toHaveLength(2);
     expect((await new ApiClient(server.baseUrl).login(member.email, MEMBER_PASSWORD)).status).toBe(401);
     expect((await staff.get('/api/members')).status).toBe(200);
     expect((await new ApiClient(server.baseUrl).get('/api/branding')).body.data.name).toBe('Suite Studio');
