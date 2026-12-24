@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminDashboard } from '../src/components/admin/AdminDashboard';
 import { apiService } from '../src/services/apiService';
 import type { LicenseConfig, Member } from '../src/types';
-import { daysFromToday, makeMember, TODAY } from './helpers';
+import { daysFromToday, makeMember, makePlanSummary, TODAY } from './helpers';
 
 const members: Member[] = [
   makeMember({ id: 'M-ANNA', name: 'Anna Active', email: 'anna@example.com', phone: '555-1111' }, { tier: 'Gold', endDate: daysFromToday(10), paymentStatus: 'paid', autoRenew: true }),
@@ -47,6 +47,8 @@ beforeEach(() => {
   vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'active' } as LicenseConfig);
   vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
   vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([]);
+  vi.spyOn(apiService, 'getPlanSummary').mockResolvedValue(makePlanSummary());
+  vi.spyOn(apiService, 'getLocations').mockResolvedValue([]);
 });
 
 describe('member table', () => {
@@ -185,6 +187,17 @@ describe('row actions', () => {
 });
 
 describe('panels and facility data', () => {
+  it('opens and closes the locations', async () => {
+    renderDashboard();
+    await userEvent.click(screen.getByRole('button', { name: 'Locations' }));
+    expect(await screen.findByText('0 of 1 locations used.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide locations' }));
+    expect(screen.queryByText('0 of 1 locations used.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Locations' }));
+    await userEvent.click(screen.getByRole('button', { name: /back to directory/i }));
+    expect(screen.queryByText('0 of 1 locations used.')).not.toBeInTheDocument();
+  });
+
   it('opens and closes team access and branding', async () => {
     renderDashboard();
     await userEvent.click(screen.getByRole('button', { name: /manage team access/i }));

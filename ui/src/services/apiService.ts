@@ -13,12 +13,15 @@ import type {
   OrientationRequest,
   StaffAccount,
   StudioDetails,
+  StudioLocation,
+  LocationCreate,
+  LocationUpdate,
+  TenantPlanSummary,
   LicenseConfig,
   SignedLicenseFile
 } from '../types';
+import { API_BASE_URL } from './apiBaseUrl';
 import { tenantSlug } from './tenantAddress';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api');
 
 let csrfToken: string | null = null;
 
@@ -507,6 +510,38 @@ export const apiService = {
       signal: AbortSignal.timeout(4000)
     });
     return readResponse<Member>(response);
+  },
+
+  /** The studio's plan, its limits, and how much of them is used. Administrators only. */
+  async getPlanSummary(): Promise<TenantPlanSummary> {
+    const response = await apiFetch('/plan', { signal: AbortSignal.timeout(3000) });
+    return readResponse<TenantPlanSummary>(response);
+  },
+
+  /** The studio's sites, the main one first. */
+  async getLocations(): Promise<StudioLocation[]> {
+    const response = await apiFetch('/locations', { signal: AbortSignal.timeout(3000) });
+    return readResponse<StudioLocation[]>(response);
+  },
+
+  async createLocation(input: LocationCreate): Promise<StudioLocation> {
+    const response = await apiFetch('/locations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(4000)
+    });
+    return readResponse<StudioLocation>(response);
+  },
+
+  async updateLocation(id: string, changes: LocationUpdate): Promise<StudioLocation> {
+    const response = await apiFetch(`/locations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(changes),
+      signal: AbortSignal.timeout(4000)
+    });
+    return readResponse<StudioLocation>(response);
   },
 
   /** Replaces the studio's data with the demo data. The caller reloads what it shows. */
