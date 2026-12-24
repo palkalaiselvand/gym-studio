@@ -195,6 +195,8 @@ describe('class schedule tab', () => {
     vi.spyOn(apiService, 'getClassBookings').mockRejectedValueOnce(new Error('Forbidden')).mockRejectedValueOnce('boom');
     const first = renderPortal();
     await waitFor(() => expect(first.props.onToast).toHaveBeenCalledWith('Class schedule unavailable', 'Forbidden', 'error'));
+    await userEvent.click(tab(/class schedule/i));
+    expect(screen.getByRole('alert')).toHaveTextContent(/your reservations could not be loaded/i);
     first.unmount();
     const second = renderPortal();
     await waitFor(() => expect(second.props.onToast).toHaveBeenCalledWith('Class schedule unavailable', 'Could not load reservations.', 'error'));

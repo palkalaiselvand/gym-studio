@@ -6,7 +6,6 @@ import { applyBranding, DEFAULT_BRANDING, formatMoney, useBranding } from '../sr
 import { Header } from '../src/components/Header';
 import { LoginScreen } from '../src/components/LoginScreen';
 import { Toast } from '../src/components/Toast';
-import { INITIAL_MEMBERS, INITIAL_STUDIO_DETAILS } from '../src/data/mockData';
 import { storageService } from '../src/services/storageService';
 import { getMembershipTierPrice, hasStudioAccess } from '../src/utils/membership';
 import { daysFromToday, makeMember, makeUser, mockFetch, ok } from './helpers';
@@ -109,67 +108,21 @@ describe('BrandingProvider', () => {
   });
 });
 
-describe('storageService (offline fallback store)', () => {
-  it('seeds members and studio details on first read, then returns what was saved', () => {
-    expect(storageService.getMembers()).toEqual(INITIAL_MEMBERS);
-    expect(storageService.getStudioDetails()).toEqual(INITIAL_STUDIO_DETAILS);
-    storageService.saveMembers([INITIAL_MEMBERS[1]]);
-    expect(storageService.getMembers()).toEqual([INITIAL_MEMBERS[1]]);
-    expect(storageService.getMember(INITIAL_MEMBERS[1].id)).toEqual(INITIAL_MEMBERS[1]);
-    expect(storageService.getMember('nope')).toBeUndefined();
+describe('storageService', () => {
+  it('deletes the member and studio data that earlier versions left in the browser, and nothing else', () => {
+    localStorage.setItem('apex_gym_members_v1', '[{"name":"Old Member"}]');
+    localStorage.setItem('apex_gym_members_v1:studio', '[{"name":"Old Member"}]');
+    localStorage.setItem('apex_gym_studio_v1:tenant-b', '{}');
+    localStorage.setItem('another-app', 'kept');
+    storageService.removeLegacyData();
+    expect(Object.keys(localStorage)).toEqual(['another-app']);
   });
 
-  it('recovers from unreadable stored data', () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    localStorage.setItem('apex_gym_members_v1:studio', '{not json');
-    localStorage.setItem('apex_gym_studio_v1:studio', '{not json');
-    expect(storageService.getMembers()).toEqual(INITIAL_MEMBERS);
-    expect(storageService.getStudioDetails()).toEqual(INITIAL_STUDIO_DETAILS);
-    expect(error).toHaveBeenCalledTimes(2);
-  });
-
-  it('logs instead of throwing when storage is full', () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceeded'); });
-    storageService.saveMembers([]);
-    storageService.saveStudioDetails(INITIAL_STUDIO_DETAILS);
-    expect(error).toHaveBeenCalledWith('Failed to save members to localStorage', expect.any(Error));
-    expect(error).toHaveBeenCalledWith('Failed to save studio details', expect.any(Error));
-  });
-
-  it('adds members with generated defaults or the given values', () => {
-    const { id: _id, avatar: _avatar, recentVisits: _visits, ...rest } = INITIAL_MEMBERS[0];
-    // Omits avatar and visit history on purpose, to check the defaults the store fills in.
-    const generated = storageService.addMember(rest as Parameters<typeof storageService.addMember>[0]);
-    expect(generated.id).toMatch(/^MEM-\d{4}$/);
-    expect(generated.avatar).toContain('images.unsplash.com');
-    expect(generated.recentVisits[0].activity).toContain('Welcome Orientation');
-    const explicit = storageService.addMember({ ...rest, id: 'MEM-X', avatar: 'a.png', recentVisits: [] });
-    expect(explicit).toMatchObject({ id: 'MEM-X', avatar: 'a.png', recentVisits: [] });
-    expect(storageService.getMembers()[0].id).toBe('MEM-X');
-  });
-
-  it('updates, merges, and deletes members', () => {
-    const target = INITIAL_MEMBERS[0];
-    storageService.getMembers();
-    const renamed = storageService.updateMember(target.id, { name: 'Renamed' });
-    expect(renamed.name).toBe('Renamed');
-    expect(renamed.membership).toEqual(target.membership);
-    const merged = storageService.updateMember(target.id, {
-      emergencyContact: { ...target.emergencyContact, phone: '1' },
-      membership: { ...target.membership, notes: 'n' }
-    });
-    expect(merged.emergencyContact.phone).toBe('1');
-    expect(merged.membership.notes).toBe('n');
-    expect(() => storageService.updateMember('nope', {})).toThrow('Member with id nope not found');
-    storageService.deleteMember(target.id);
-    expect(storageService.getMember(target.id)).toBeUndefined();
-  });
-
-  it('resets to the defaults', () => {
-    storageService.saveMembers([]);
-    expect(storageService.resetToDefaults()).toEqual({ members: INITIAL_MEMBERS, studio: INITIAL_STUDIO_DETAILS });
-    expect(storageService.getMembers()).toEqual(INITIAL_MEMBERS);
+  it('carries on when the browser blocks storage', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(window, 'localStorage', 'get').mockImplementationOnce(() => { throw new Error('SecurityError'); });
+    expect(() => storageService.removeLegacyData()).not.toThrow();
+    expect(warn).toHaveBeenCalledWith('Browser storage is not available', expect.any(Error));
   });
 });
 
@@ -282,15 +235,16 @@ describe('LoginScreen', () => {
 });
 
 describe('entry point', () => {
-  it('mounts the app inside the branding provider', async () => {
+  it('mounts the app inside the branding provider, and clears data cached by earlier versions', async () => {
+    localStorage.setItem('apex_gym_members_v1:studio', '[]');
     mockFetch({
       'GET /health': { status: 200, body: { status: 'online' } },
       'GET /public/t/studio/branding': ok(DEFAULT_BRANDING),
-      'GET /auth/me': { status: 401, body: { success: false, error: 'Authentication required' } },
-      'GET /public/t/studio/studio': ok(INITIAL_STUDIO_DETAILS)
+      'GET /auth/me': { status: 401, body: { success: false, error: 'Authentication required' } }
     });
     document.body.innerHTML = '<div id="root"></div>';
     await act(async () => { await import('../src/main'); });
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(localStorage).toHaveLength(0);
   });
 });

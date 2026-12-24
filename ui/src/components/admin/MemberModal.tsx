@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useBranding } from '../../branding/branding';
 import { X, UserPlus, Save, Sparkles } from 'lucide-react';
 import type { Member, MembershipTier, MembershipStatus, PaymentStatus } from '../../types';
-import { TIER_CONFIG } from '../../data/mockData';
+import { TIER_CONFIG } from '../../data/tiers';
 import { addMonths } from '../../utils/dates';
 
 interface MemberModalProps {

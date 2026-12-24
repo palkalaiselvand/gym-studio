@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useBranding } from '../../branding/branding';
-import { TIER_CONFIG } from '../../data/mockData';
+import { TIER_CONFIG } from '../../data/tiers';
 import type { Member, MembershipCancellationReason, MembershipFreezeReason, MembershipTier } from '../../types';
 import { apiService } from '../../services/apiService';
 

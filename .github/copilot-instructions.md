@@ -53,7 +53,7 @@ Pending work is tracked on the GitHub Project [Gym Studio SaaS Roadmap](https://
 - `contract/api-contract.d.ts` is the shared, versioned API contract: every type the API and the UI exchange. `api/src/types.ts` and `ui/src/types/index.ts` re-export it.
 - `ui/src/App.tsx` owns global state and orchestration.
 - `ui/src/components/admin/` and `ui/src/components/member/` contain view logic and feature UI.
-- `ui/src/services/apiService.ts` and `ui/src/services/storageService.ts` are the integration points for all API and offline-cache access.
+- `ui/src/services/apiService.ts` is the integration point for all API access. `ui/src/services/storageService.ts` is the only module that touches localStorage; the app stores no studio or member data in the browser.
 
 ## Coding standards for this repo
 
@@ -62,7 +62,7 @@ Pending work is tracked on the GitHub Project [Gym Studio SaaS Roadmap](https://
 - Use NodeNext module resolution in API TypeScript files. Keep `.js` extensions on relative imports.
 - Preserve the API response envelope in all endpoints: usually `{ success, data }` or `{ success, error }`.
 - When a contract changes, edit `contract/api-contract.d.ts`, raise its `ApiContractVersion`, and fix the API and the UI in the same change.
-- Keep persistence and offline-fallback behavior centralized in the service layer instead of embedding localStorage or custom fetch logic inside components.
+- Keep API access centralized in the service layer instead of embedding localStorage or custom fetch logic inside components. When the API fails, show the error; never fall back to sample or cached records.
 - Keep seed changes in `database/seeds/`.
 - When a feature is full-stack, update both the API and UI in the same change; do not leave backend/API work or front-end state mismatched.
 - Prefer implementing the minimum meaningful slice needed for the chosen phase instead of creating a broad, speculative framework.

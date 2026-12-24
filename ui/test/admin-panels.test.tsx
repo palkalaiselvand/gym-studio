@@ -214,6 +214,8 @@ describe('TeamAccessPanel', () => {
     first.unmount();
     const second = render(<TeamAccessPanel onBack={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Forbidden');
+    expect(await screen.findByText('The account list is not available. Refresh the page to try again.')).toBeInTheDocument();
+    expect(screen.queryByText('No staff accounts have been created.')).not.toBeInTheDocument();
     second.unmount();
     render(<TeamAccessPanel onBack={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Staff accounts could not be loaded.');

@@ -627,7 +627,7 @@ Other prototype gaps to close along the way:
 
 - Request validation, safe API errors, per-tenant rate limits, and secret/config validation.
 - Replace class `spotsLeft` read-modify-write with transactional booking records and database-enforced capacity constraints.
-- Remove silent browser-local mutation fallback from production mode; only enable explicit demo behavior behind a build/runtime flag with non-production sample data.
+- **Done (#68):** The browser-local fallback is removed in every build, so no flag is needed: an API failure shows an error, never sample or cached data.
 - Add transactional audit/outbox, idempotency, financial ledgers, and webhook verification before billing and cross-system workflows.
 - Replace `console` logging with Pino and add redaction/correlation; do not log request bodies or health data.
 - Add integration tests using PostgreSQL and security/tenant-isolation tests before adopting prototype endpoints as contracts.

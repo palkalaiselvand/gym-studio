@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Search,
   UserPlus,
@@ -67,22 +67,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [memberToDelete, setMemberToDelete] = useState<Member | null>(null);
   const [isTeamAccessOpen, setIsTeamAccessOpen] = useState(false);
   const [isBrandingOpen, setIsBrandingOpen] = useState(false);
-  const [facilityAssets, setFacilityAssets] = useState<FacilityAsset[]>([]);
-  const [maintenanceTickets, setMaintenanceTickets] = useState<MaintenanceTicket[]>([]);
+  // Null until loaded, and after a failed load.
+  const [facility, setFacility] = useState<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[] } | null>(null);
+  const [facilityError, setFacilityError] = useState('');
   const [license, setLicense] = useState<LicenseConfig | null>(null);
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const summary = await apiService.getFacilitySummary();
-        setFacilityAssets(summary.assets ?? []);
-        setMaintenanceTickets(summary.tickets ?? []);
-      } catch {
-        setFacilityAssets([]);
-        setMaintenanceTickets([]);
-      }
-    })();
+  const loadFacility = useCallback(() => {
+    apiService.getFacilitySummary()
+      .then(setFacility)
+      .catch((error: unknown) => setFacilityError(error instanceof Error ? error.message : 'Please try again.'));
   }, []);
+
+  useEffect(loadFacility, [loadFacility]);
 
   useEffect(() => {
     if (!canManageTeam) return;
@@ -265,7 +261,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Metrics Row */}
       <StatsOverview members={members} />
 
-      <FacilityOperationsPanel assets={facilityAssets} tickets={maintenanceTickets} />
+      <FacilityOperationsPanel
+        assets={facility?.assets}
+        tickets={facility?.tickets}
+        loadError={facilityError}
+        onRetry={() => { setFacilityError(''); loadFacility(); }}
+      />
       {canManageMembers && <OrientationRequestsPanel onToast={onToast} />}
 
       {/* Filter and Search Bar */}

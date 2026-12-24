@@ -204,19 +204,27 @@ describe('panels and facility data', () => {
     expect(screen.queryByText(/branding & localization/i)).not.toBeInTheDocument();
   });
 
-  it('shows facility data, tolerating missing lists or a failed load', async () => {
+  it('shows facility data, or that it could not be loaded, and never "no open tickets" without data', async () => {
     vi.spyOn(apiService, 'getFacilitySummary')
       .mockResolvedValueOnce({ assets: [{ id: 'A', tagCode: 'TAG-A', model: 'M', locationZone: 'Z', status: 'Operational', totalRunHours: 5 }] as never, tickets: [] })
-      .mockResolvedValueOnce({ assets: undefined, tickets: undefined } as never)
-      .mockRejectedValueOnce(new Error('down'));
+      .mockRejectedValueOnce(new Error('Tickets are down'))
+      .mockRejectedValueOnce('boom')
+      .mockResolvedValueOnce({ assets: [], tickets: [] });
     const first = renderDashboard();
+    expect(screen.getByText('Loading equipment and maintenance tickets…')).toBeInTheDocument();
+    expect(screen.queryByText('No open maintenance tickets.')).not.toBeInTheDocument();
     expect(await screen.findByText('TAG-A')).toBeInTheDocument();
     first.unmount();
-    const second = renderDashboard();
-    expect(await screen.findByText('No facility assets are configured yet.')).toBeInTheDocument();
-    second.unmount();
+
     renderDashboard();
-    expect(await screen.findByText('No facility assets are configured yet.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be loaded, so open tickets may be missing here. Tickets are down/);
+    expect(screen.queryByText('No open maintenance tickets.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/active tickets/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Please try again.'));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No open maintenance tickets.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 
