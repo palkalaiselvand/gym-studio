@@ -49,9 +49,11 @@ import type {
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  Plan,
   PlatformAuditEvent,
   StudioClass,
 } from '../../../types.js';
+import { initialPlans, planRepository, tenantUsageRepository } from './plans.js';
 import { platformAuditRepository, platformSessionRepository, platformUserRepository } from './platform.js';
 
 // ---------------------------------------------------------------------------------------------------
@@ -225,12 +227,13 @@ function tenantTables(refusal?: string) {
   };
 }
 
-type TenantTables = ReturnType<typeof tenantTables>;
+export type TenantTables = ReturnType<typeof tenantTables>;
 
 /** Everything the adapter stores: the platform's records, one set of tables per tenant, and the deployment-wide license. */
 class MemoryState {
   readonly tenantRecords = new Table<TenantRecord>('tenant', 'id', [['slug', (row) => row.slug]]);
   private readonly tenants = new Map<string, TenantTables>();
+  readonly plans = initialPlans(new Table<Plan>('plan', 'code'));
   readonly platformUsers = new Table<PlatformUserRecord>('platform user', 'id', [['email', (row) => row.email]]);
   readonly platformSessions = new Table<SessionRecord>('platform session', 'tokenHash');
   readonly platformAudit = new Table<PlatformAuditEvent>('platform audit event', 'id');
@@ -251,14 +254,24 @@ class MemoryState {
 // ---------------------------------------------------------------------------------------------------
 // Repositories
 
-type TablesFor = (ctx: TenantContext) => TenantTables;
+export type TablesFor = (ctx: TenantContext) => TenantTables;
 
-function tenantRepository(table: Table<TenantRecord>, journal: Journal): TenantRepository {
+function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, journal: Journal): TenantRepository {
+  const planExists = (code: string) => {
+    if (!plans.has(code)) throw new Error(`Cannot store the tenant: plan ${code} does not exist (foreign key)`);
+  };
   return {
     async list() { return table.all(); },
     async findById(id) { return table.get(id); },
     async findBySlug(slug) { return table.findOne((tenant) => tenant.slug === slug); },
-    async insert(tenant) { table.insert(tenant.id, tenant, journal); }
+    async insert(tenant) {
+      planExists(tenant.planCode);
+      table.insert(tenant.id, tenant, journal);
+    },
+    async update(id, changes) {
+      if (changes.planCode !== undefined) planExists(changes.planCode);
+      table.update(id, (tenant) => ({ ...tenant, ...changes }), journal);
+    }
   };
 }
 
@@ -603,7 +616,7 @@ class StatementJournal implements Journal {
 function autocommitRepositories(state: MemoryState): Repositories {
   const statement = new StatementJournal();
   const repos = createRepositories(state, statement);
-  const platform = new Set(['tenants', 'platformUsers', 'platformSessions', 'platformAudit', 'license']);
+  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit', 'license']);
   const wrapped: Record<string, Record<string, unknown>> = {};
   for (const [name, repository] of Object.entries(repos)) {
     if (platform.has(name)) {
@@ -639,7 +652,9 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     return state.tables(ctx.tenantId);
   };
   return {
-    tenants: tenantRepository(state.tenantRecords, journal),
+    tenants: tenantRepository(state.tenantRecords, state.plans, journal),
+    plans: planRepository(state.plans, journal),
+    usage: tenantUsageRepository(tables),
     platformUsers: platformUserRepository(state.platformUsers, journal),
     platformSessions: platformSessionRepository(state.platformSessions, journal),
     platformAudit: platformAuditRepository(state.platformAudit, journal),

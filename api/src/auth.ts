@@ -10,7 +10,7 @@ import {
   type UserRole
 } from './application/tenancy.js';
 import { clearCookie, hasCsrfToken, isExpired, isWrite, newSession, readCookie, setCookie, tokenHash, type SessionCookie } from './http/session-cookie.js';
-import { getLicense, type LicenseConfig, type LicenseFeature } from './license.js';
+import { getLicense, type LicenseConfig } from './license.js';
 import type { AuthenticatedUser } from './types.js';
 
 export type { UserRole } from './application/tenancy.js';
@@ -191,28 +191,6 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   } catch (error) {
     next(error);
   }
-}
-
-export function requireLicenseFeature(feature: LicenseFeature) {
-  return async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const license = await getLicense();
-      if (!license.features.includes(feature)) {
-        res.status(403).json({
-          success: false,
-          error: `This feature is not included in the deployment's ${license.sku} license.`
-        });
-        return;
-      }
-      next();
-    } catch (error) {
-      console.error(`Unable to verify deployment license for feature ${feature}`, error);
-      res.status(503).json({
-        success: false,
-        error: 'The deployment license could not be verified; retry after the license configuration is checked.'
-      });
-    }
-  };
 }
 
 export function optionalAuth(req: Request, res: Response, next: NextFunction): void {

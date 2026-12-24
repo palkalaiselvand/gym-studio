@@ -21,6 +21,7 @@ import type { FacilityAsset, StudioDetails } from '../../src/types.js';
 import { ApiClient } from '../helpers/client.js';
 import { activeMember, createStaff, enrollmentBody, signInAdmin, STAFF_PASSWORD, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const seedStudio = JSON.parse(fs.readFileSync(path.resolve(HERE, '../../../database/seeds/demo/studio.json'), 'utf-8')) as StudioDetails;
@@ -96,6 +97,13 @@ const ROUTES: Record<string, string> = {
   'GET /api/platform/auth/me': 'platform: refuses tenant sessions; answers for the platform account (platform-auth.test.ts)',
   'POST /api/platform/auth/logout': 'platform: refuses tenant sessions; ends the platform session (platform-auth.test.ts)',
   'POST /api/platform/auth/password': 'platform: refuses tenant sessions; changes the platform account (platform-auth.test.ts)',
+  'GET /api/plan': 'answers for the caller\'s own tenant only (plans.test.ts)',
+  'GET /api/platform/plans': 'platform: refuses tenant sessions; plan definitions only (plans.test.ts)',
+  'PUT /api/platform/plans/:code': 'platform: refuses tenant sessions; plan definitions only (plans.test.ts)',
+  'GET /api/platform/tenants': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
+  'GET /api/platform/tenants/:id': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
+  'PUT /api/platform/tenants/:id/plan': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
+  'PUT /api/platform/tenants/:id/limits': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
   'GET /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
   'POST /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
   'POST /api/platform/users/:id/disable': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
@@ -146,7 +154,7 @@ beforeAll(async () => {
   aTicketId = (await aStaff.client.post('/api/facility/tickets', { assetId: A_ASSET, issueType: 'Noise', description: 'Squeaks' })).body.data.id;
   aPassToken = (await aMember.client.get('/api/access/pass')).body.data.token;
 
-  await repos.tenants.insert({ id: TENANT_B, slug: 'tenant-b', name: 'Tenant B', status: 'active', createdAt: new Date().toISOString() });
+  await repos.tenants.insert(tenantRecord(TENANT_B, 'tenant-b', { name: 'Tenant B' }));
   tenantB = systemContext('test', TENANT_B);
   const locationId = await unitOfWork().run(tenantB, (tx) => saveStudio(tenantB, { ...seedStudio, name: 'Tenant B Studio' }, tx));
   await repos.classes.insertMany(tenantB, [{ ...seedStudio.classes[0], id: 'CLS-B1', locationId }]);

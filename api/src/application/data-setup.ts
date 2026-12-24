@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { hashPassword } from '../auth.js';
 import { readBootstrapAdmin, readBootstrapPlatformAdmin, readSeedProfile, type SeedProfile } from '../config.js';
 import type { Member, StudioDetails } from '../types.js';
+import { NO_OVERRIDES } from './plans.js';
 import { auditEvent } from './platform.js';
 import { saveStudio } from './studio.js';
 import { getPersistence, unitOfWork, type Repositories } from './persistence.js';
@@ -36,6 +37,10 @@ async function ensureDefaultTenant({ tenants }: Repositories): Promise<void> {
       slug: DEFAULT_TENANT_SLUG,
       name: DEFAULT_TENANT_NAME,
       status: 'active',
+      isDemo: false,
+      // The features it had under the retired license, which was STARTER unless another one was installed.
+      planCode: 'STARTER',
+      overrides: NO_OVERRIDES,
       createdAt: new Date().toISOString()
     });
   } catch (error) {
@@ -143,19 +148,16 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
   }
 }
 
-export function getDefaultSeedCounts(): { members: number; studios: number } {
+/** How many members a reset would leave. */
+export function getSeedMemberCount(): number {
   const membersSeedPath = seedPath('members.json');
-  const studioSeedPath = seedPath('studio.json');
   const members: unknown = fs.existsSync(membersSeedPath)
     ? JSON.parse(fs.readFileSync(membersSeedPath, 'utf-8'))
     : [];
   if (!Array.isArray(members)) {
     throw new Error('The default member seed must be a JSON array.');
   }
-  return {
-    members: members.length,
-    studios: fs.existsSync(studioSeedPath) ? 1 : 0
-  };
+  return members.length;
 }
 
 /** Restores the seed data and removes member accounts and member activity, keeping staff and branding. */

@@ -5,7 +5,7 @@
 import { z } from 'zod';
 import { isCalendarDate } from '../membership.js';
 import { TENANT_ID_PATTERN } from '../application/tenancy.js';
-import type { MembershipInfo, MembershipTier, PlatformAuditAction, PlatformRole, StudioDetails } from '../types.js';
+import type { MembershipInfo, MembershipTier, PlanCode, PlanFeature, PlatformAuditAction, PlatformRole, StudioDetails } from '../types.js';
 
 const TIERS = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'] as const satisfies readonly MembershipTier[];
 const STATUSES = ['active', 'pending', 'expired', 'suspended', 'cancelled', 'frozen'] as const satisfies ReadonlyArray<MembershipInfo['status']>;
@@ -327,3 +327,27 @@ export const auditQuery = object({
     .refine((limit) => limit >= 1 && limit <= 200, LIMIT_MESSAGE).default(50),
   before: z.uuid('Continue from the id of an audit event').optional()
 });
+
+const COUNT_MESSAGE = 'Each limit must be a whole number from 1 to 1,000,000';
+const count = z.int(COUNT_MESSAGE).min(1, COUNT_MESSAGE).max(1_000_000, COUNT_MESSAGE);
+const FEATURES_MESSAGE = 'List each plan feature once, by its name';
+const FEATURES = [
+  'member-directory', 'class-booking', 'facility-ops', 'brand-customization', 'network-roaming', 'advanced-admin', 'support-portal'
+] as const satisfies readonly PlanFeature[];
+
+export const planSchema = object({
+  maxLocations: count,
+  includedSeats: count,
+  maxActiveMembers: count,
+  features: z.array(z.enum(FEATURES, FEATURES_MESSAGE), FEATURES_MESSAGE)
+    .refine((features) => new Set(features).size === features.length, FEATURES_MESSAGE)
+});
+
+export const tenantPlanSchema = object({
+  planCode: z.enum(['STARTER', 'GROWTH', 'ENTERPRISE'] as const satisfies readonly PlanCode[], 'Choose the STARTER, GROWTH, or ENTERPRISE plan')
+});
+
+/** All three are required, so that leaving one out cannot remove an override unnoticed. */
+const OVERRIDE_MESSAGE = 'Give each limit as a whole number from 1 to 1,000,000, or null for the limit of the plan';
+const override = z.int(OVERRIDE_MESSAGE).min(1, OVERRIDE_MESSAGE).max(1_000_000, OVERRIDE_MESSAGE).nullable();
+export const planOverridesSchema = object({ maxSeats: override, maxLocations: override, maxActiveMembers: override });

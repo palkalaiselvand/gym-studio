@@ -52,6 +52,7 @@ import type {
   OrientationRequest
 } from '../../../types.js';
 import { APP_ROLE, MIGRATIONS } from './migrations.js';
+import { planRepository, tenantUsageRepository } from './plans.js';
 import { platformAuditRepository, platformSessionRepository, platformUserRepository } from './platform.js';
 import { json, record, records, type Queryable } from './queries.js';
 
@@ -105,14 +106,15 @@ function statements(table: string) {
  * Runs statements for one tenant. `$1` is always the tenant id, put before the caller's parameters, so every
  * statement filters by the tenant itself (the first isolation layer); row-level security is the second.
  */
-type TenantScope = (ctx: TenantContext) => Queryable;
+export type TenantScope = (ctx: TenantContext) => Queryable;
 
 function tenantRepository(db: Queryable): TenantRepository {
   return {
     list: () => records<TenantRecord>(db, 'SELECT data FROM tenants', []),
     findById: (id) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE id = $1', [id]),
     findBySlug: (slug) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE slug = $1', [slug]),
-    async insert(tenant) { await db.query('INSERT INTO tenants (data) VALUES ($1::jsonb)', [json(tenant)]); }
+    async insert(tenant) { await db.query('INSERT INTO tenants (data) VALUES ($1::jsonb)', [json(tenant)]); },
+    async update(id, changes) { await db.query('UPDATE tenants SET data = data || $2::jsonb WHERE id = $1', [id, json(changes)]); }
   };
 }
 
@@ -415,6 +417,8 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
   const on: TenantScope = (ctx) => ({ query: (sql, params = []) => query(ctx.tenantId, sql, [ctx.tenantId, ...params]) });
   return {
     tenants: tenantRepository(platform),
+    plans: planRepository(platform),
+    usage: tenantUsageRepository(on),
     platformUsers: platformUserRepository(platform),
     platformSessions: platformSessionRepository(platform),
     platformAudit: platformAuditRepository(platform),

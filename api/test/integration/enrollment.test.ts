@@ -5,7 +5,7 @@ import {
   addDays,
   enrollmentBody,
   enrollMember,
-  setLicense,
+  setPlan,
   signInAdmin,
   todayUtc
 } from '../helpers/fixtures.js';
@@ -175,26 +175,26 @@ describe('activation and renewal (offline payment confirmation only)', () => {
 });
 
 describe('member cap', () => {
-  it('denies enrollment once the licensed member limit is reached, and allows it again when raised', async () => {
+  it('denies enrollment once the plan\'s member limit is reached, and allows it again when raised', async () => {
     const count = await memberCount();
-    await setLicense(admin, { maxMembers: count });
+    await setPlan(server, { maxActiveMembers: count });
 
     const denied = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody());
     expect(denied.status).toBe(403);
     expect(denied.body.error).toMatch(/member limit/);
     expect(await memberCount()).toBe(count);
 
-    await setLicense(admin, { maxMembers: count + 1 });
+    await setPlan(server, { maxActiveMembers: count + 1 });
     expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(201);
     expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(403);
     expect(await memberCount()).toBe(count + 1);
 
-    await setLicense(admin);
+    await setPlan(server);
   });
 
   it('never exceeds the limit when enrollments race', async () => {
     const count = await memberCount();
-    await setLicense(admin, { maxMembers: count + 2 });
+    await setPlan(server, { maxActiveMembers: count + 2 });
 
     const results = await Promise.all(
       Array.from({ length: 6 }, () => new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody()))
@@ -203,6 +203,6 @@ describe('member cap', () => {
     expect(statuses).toEqual([201, 201, 403, 403, 403, 403]);
     expect(await memberCount()).toBe(count + 2);
 
-    await setLicense(admin);
+    await setPlan(server);
   });
 });

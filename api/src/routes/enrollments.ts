@@ -2,9 +2,9 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { memberForViewer } from '../application/member-view.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
+import { claimMember } from '../application/plans.js';
 import { createMemberAccount, optionalAuth, startSession, tenantContext } from '../auth.js';
 import { formatMoney, getBranding } from '../branding.js';
-import { getLicense } from '../license.js';
 import type { Member, MembershipTier } from '../types.js';
 import { respondToError } from '../http/errors.js';
 import { readBody } from '../http/request.js';
@@ -170,21 +170,9 @@ export async function enroll(req: Request, res: Response) {
       }
     };
 
-    let memberLimit: number;
-    try {
-      memberLimit = (await getLicense()).maxMembers;
-    } catch (error) {
-      console.error('Unable to verify member capacity before enrollment', error);
-      return res.status(503).json({
-        success: false,
-        error: 'The deployment license could not be verified; retry after the license configuration is checked.'
-      });
-    }
     // The account, member, and enrollment are written in one transaction: a failure stores none of them.
     const userId = await unitOfWork().run(ctx, async (repos) => {
-      // Counted here because a tenant's units of work run one at a time: the count includes every
-      // enrollment before this one, so two of them cannot both take the last place.
-      if (await repos.members.count(ctx) >= memberLimit) return null;
+      await claimMember(ctx, repos);
       const createdUserId = await createMemberAccount(ctx, repos.users, normalizedEmail, password, memberId);
       await repos.members.insert(ctx, member);
       await repos.enrollments.insert(ctx, {
@@ -225,12 +213,6 @@ export async function enroll(req: Request, res: Response) {
       });
       return createdUserId;
     });
-    if (userId === null) {
-      return res.status(403).json({
-        success: false,
-        error: 'The deployment has reached its licensed member limit. Contact the deployment administrator.'
-      });
-    }
 
     const csrfToken = req.authUser
       ? req.authSession!.csrfToken

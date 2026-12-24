@@ -31,6 +31,7 @@ import type {
   StudioDetails
 } from '../../src/types.js';
 import { getStudio, saveStudio } from '../../src/application/studio.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 export interface ContractAdapter {
   /** A new, empty store. Every adapter holds any number of tenants and rolls back failed units of work. */
@@ -144,9 +145,6 @@ function location(id: string, tenantId: string, overrides: Partial<LocationRecor
   };
 }
 
-function tenant(id: string, slug: string, overrides: Partial<TenantRecord> = {}): TenantRecord {
-  return { id, slug, name: `Tenant ${slug}`, status: 'active', createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
-}
 
 const TENANT_C = '00000000-0000-4000-8000-0000000000c3';
 
@@ -174,8 +172,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
     await persistence.init();
     repos = persistence.repositories;
     // A tenant's records can be written only once the tenant exists.
-    await repos.tenants.insert(tenant(ctx.tenantId, 'tenant-a'));
-    await repos.tenants.insert(tenant(tenantB.tenantId, 'tenant-b'));
+    await repos.tenants.insert(tenantRecord(ctx.tenantId, 'tenant-a'));
+    await repos.tenants.insert(tenantRecord(tenantB.tenantId, 'tenant-b'));
     await repos.locations.insert(ctx, location(MAIN, ctx.tenantId));
     await repos.locations.insert(tenantB, location(MAIN, tenantB.tenantId));
   });
@@ -200,20 +198,38 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
   describe('tenants', () => {
     it('stores, finds, and lists tenants, as copies', async () => {
-      const third = tenant(TENANT_C, 'tenant-c', { status: 'suspended' });
+      const third = tenantRecord(TENANT_C, 'tenant-c', { status: 'suspended' });
       await repos.tenants.insert(third);
       third.name = 'changed by the caller';
-      expect(await repos.tenants.findById(TENANT_C)).toEqual(tenant(TENANT_C, 'tenant-c', { status: 'suspended' }));
+      expect(await repos.tenants.findById(TENANT_C)).toEqual(tenantRecord(TENANT_C, 'tenant-c', { status: 'suspended' }));
       expect(await repos.tenants.findById('00000000-0000-4000-8000-0000000000ff')).toBeNull();
-      expect(await repos.tenants.findBySlug('tenant-c')).toEqual(tenant(TENANT_C, 'tenant-c', { status: 'suspended' }));
+      expect(await repos.tenants.findBySlug('tenant-c')).toEqual(tenantRecord(TENANT_C, 'tenant-c', { status: 'suspended' }));
       expect(await repos.tenants.findBySlug('no-such-tenant')).toBeNull();
       expect((await repos.tenants.list()).map((row) => row.slug).sort()).toEqual(['tenant-a', 'tenant-b', 'tenant-c']);
     });
 
     it('rejects a tenant whose id or slug is taken', async () => {
-      await expect(repos.tenants.insert(tenant(ctx.tenantId, 'other-slug'))).rejects.toThrow(DuplicateKeyError);
-      await expect(repos.tenants.insert(tenant(TENANT_C, 'tenant-a'))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.tenants.insert(tenantRecord(ctx.tenantId, 'other-slug'))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.tenants.insert(tenantRecord(TENANT_C, 'tenant-a'))).rejects.toThrow(DuplicateKeyError);
       expect(await repos.tenants.list()).toHaveLength(2);
+    });
+
+    it('changes the given fields of a tenant, and ignores a tenant that does not exist', async () => {
+      const overrides = { maxSeats: 12, maxLocations: null, maxActiveMembers: null };
+      await repos.tenants.update(ctx.tenantId, { planCode: 'GROWTH', overrides });
+      await repos.tenants.update(ctx.tenantId, { status: 'suspended', name: 'Renamed' });
+      expect(await repos.tenants.findById(ctx.tenantId)).toEqual(
+        tenantRecord(ctx.tenantId, 'tenant-a', { planCode: 'GROWTH', overrides, status: 'suspended', name: 'Renamed' }));
+      expect(await repos.tenants.findById(tenantB.tenantId)).toEqual(tenantRecord(tenantB.tenantId, 'tenant-b'));
+      await repos.tenants.update(TENANT_C, { name: 'Nobody' });
+      expect(await repos.tenants.list()).toHaveLength(2);
+    });
+
+    it('refuses a tenant on a plan that does not exist', async () => {
+      const planCode = 'MISSING' as never;
+      await expect(repos.tenants.insert(tenantRecord(TENANT_C, 'tenant-c', { planCode }))).rejects.toThrow(/foreign key/);
+      await expect(repos.tenants.update(ctx.tenantId, { planCode })).rejects.toThrow(/foreign key/);
+      expect(await repos.tenants.findById(ctx.tenantId)).toEqual(tenantRecord(ctx.tenantId, 'tenant-a'));
     });
 
     it("refuses writes for a tenant that does not exist, and shows it no records", async () => {
@@ -233,7 +249,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.settings.getBranding(missing)).toBeNull();
 
       // Once the tenant exists, its records can be written.
-      await repos.tenants.insert(tenant(TENANT_C, 'tenant-c'));
+      await repos.tenants.insert(tenantRecord(TENANT_C, 'tenant-c'));
       await repos.members.insert(missing, seedMembers[0]);
       expect(await repos.members.count(missing)).toBe(1);
     });
@@ -241,7 +257,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
     it('undoes a tenant created in a unit of work that fails, with its records', async () => {
       const created = { ...ctx, tenantId: TENANT_C };
       await expect(persistence.unitOfWork.run(created, async (tx) => {
-        await tx.tenants.insert(tenant(TENANT_C, 'tenant-c'));
+        await tx.tenants.insert(tenantRecord(TENANT_C, 'tenant-c'));
         await tx.members.insert(created, seedMembers[0]);
         throw new Error('provisioning failed');
       })).rejects.toThrow('provisioning failed');

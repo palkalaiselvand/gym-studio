@@ -127,10 +127,13 @@ const cases: FailureCase[] = [
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'settings', method: 'saveStudioProfile' },
   { route: 'GET /api/support/diagnostics', as: () => admin, repo: 'members', method: 'count' },
   { route: 'GET /api/support/export', as: () => admin, repo: 'members', method: 'list' },
-  // License verification failures answer 503.
+  // The admin-write check in requireAuth answers 503 when the (retired) license cannot be verified.
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'license', method: 'getLegacyLicense', status: 503 },
-  { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'license', method: 'getLegacyLicense', status: 503 },
-  { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'license', method: 'getLegacyLicense', status: 503 }
+  // Checks of the plan's features and limits.
+  { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'plans', method: 'findByCode' },
+  { route: 'PUT /api/studio', as: () => admin, body: () => ({ partnerGyms: [] }), repo: 'plans', method: 'findByCode' },
+  { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'usage', method: 'get' },
+  { route: 'GET /api/plan', as: () => admin, repo: 'usage', method: 'get' }
 ];
 
 describe.each(cases)('$route when $repo.$method fails', ({ route, as, body, repo, method, when, status = 500 }) => {
@@ -231,18 +234,6 @@ describe('middleware failures', () => {
     const response = await client.post('/api/auth/logout');
     expect(response.status).toBe(500);
     expect(response.body).toEqual({ success: false, error: 'Sign-out failed' });
-  });
-
-  it('answers 503 when the license cannot be verified for a partner-network edit', async () => {
-    // The first license read is the admin-write check in requireAuth; the second is the route's own.
-    failNthCall(repos.license, 'getLegacyLicense', 2);
-    expect((await admin.put('/api/studio', { partnerGyms: [] })).status).toBe(503);
-  });
-
-  it('answers 503 when studio capacity cannot be verified before creating the studio', async () => {
-    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
-    failNthCall(repos.license, 'getLegacyLicense', 2);
-    expect((await admin.put('/api/studio', { name: 'New studio' })).status).toBe(503);
   });
 
   it('keeps both parts of the studio record when saving one of them fails', async () => {

@@ -372,6 +372,38 @@ CREATE INDEX platform_audit_events_action_idx ON platform_audit_events (action, 
 GRANT SELECT, INSERT ON platform_audit_events TO ${APP_ROLE};
 `;
 
+// 0009: plans, and each tenant's plan (issue #22). `plans` is a platform table whose three codes are fixed, so the
+// runtime role may read and edit it only. A tenant names its plan (a foreign key) and may override its limits.
+// Existing tenants keep the features they had: they take the plan of the license this deployment stored, or STARTER,
+// which a deployment without one ran with. The values must not change here; INITIAL_PLANS in application/plans.ts
+// repeats them for the in-memory adapter.
+const PLANS = `
+CREATE TABLE plans (
+  data jsonb NOT NULL,
+  code text GENERATED ALWAYS AS (data->>'code') STORED,
+  PRIMARY KEY (code)
+);
+INSERT INTO plans (data) VALUES
+  ('{"code": "STARTER", "maxLocations": 1, "includedSeats": 3, "maxActiveMembers": 500,
+     "features": ["member-directory", "class-booking", "brand-customization"]}'),
+  ('{"code": "GROWTH", "maxLocations": 3, "includedSeats": 10, "maxActiveMembers": 5000,
+     "features": ["member-directory", "class-booking", "brand-customization", "facility-ops", "network-roaming"]}'),
+  ('{"code": "ENTERPRISE", "maxLocations": 25, "includedSeats": 50, "maxActiveMembers": 25000,
+     "features": ["member-directory", "class-booking", "brand-customization", "facility-ops", "network-roaming", "advanced-admin", "support-portal"]}');
+GRANT SELECT, UPDATE ON plans TO ${APP_ROLE};
+
+UPDATE tenants SET data = data || jsonb_build_object(
+  'isDemo', false,
+  'planCode', COALESCE(
+    (SELECT code FROM plans JOIN deployment_settings ON key = 'signed-license' AND value->'payload'->>'sku' = code),
+    (SELECT code FROM plans JOIN deployment_settings ON key = 'license' AND value->>'sku' = code),
+    'STARTER'),
+  'overrides', '{"maxSeats": null, "maxLocations": null, "maxActiveMembers": null}'::jsonb
+);
+ALTER TABLE tenants ADD COLUMN plan_code text GENERATED ALWAYS AS (data->>'planCode') STORED NOT NULL;
+ALTER TABLE tenants ADD CONSTRAINT tenants_plan_fk FOREIGN KEY (plan_code) REFERENCES plans (code);
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -380,5 +412,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 5, name: 'record references', sql: RECORD_REFERENCES },
   { version: 6, name: 'waitlist rejoin', sql: WAITLIST_REJOIN },
   { version: 7, name: 'platform users', sql: PLATFORM_USERS },
-  { version: 8, name: 'platform audit log', sql: PLATFORM_AUDIT }
+  { version: 8, name: 'platform audit log', sql: PLATFORM_AUDIT },
+  { version: 9, name: 'plans', sql: PLANS }
 ];

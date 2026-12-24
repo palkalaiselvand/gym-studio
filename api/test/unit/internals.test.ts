@@ -17,7 +17,7 @@ import facilityRouter from '../../src/routes/facility.js';
 import membersRouter from '../../src/routes/members.js';
 import orientationsRouter from '../../src/routes/orientations.js';
 import { ApiClient, signIn } from '../helpers/client.js';
-import { activeMember, createStaff, setLicense, signInAdmin, todayUtc, addDays, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
+import { activeMember, createStaff, signInAdmin, todayUtc, addDays, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import type { Member } from '../../src/types.js';
 
@@ -314,25 +314,17 @@ describe('studio record', () => {
     expect((await new ApiClient(server.baseUrl).get('/api/studio')).status).toBe(404);
   });
 
-  it('creates the studio record when none exists, within the licensed studio limit', async () => {
+  it('creates the studio record when none exists, around the location the tenant already has', async () => {
     const profile = await repos.settings.getStudioProfile(ctx);
     const [mainBefore] = await repos.locations.list(ctx);
-    // The main location already counts against the cap (one studio on STARTER).
-    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
-    const blocked = await admin.put('/api/studio', { name: 'Second Studio' });
-    expect(blocked.status).toBe(403);
-    expect(blocked.body.error).toBe('The deployment has reached its licensed studio limit.');
-
-    await setLicense(admin, { sku: 'GROWTH', maxStudios: 3, features: ['member-directory', 'class-booking', 'facility-ops', 'brand-customization', 'network-roaming'] });
     vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
     const created = await admin.put('/api/studio', { name: 'Second Studio', phone: '555-0199' });
     expect(created.status, created.text).toBe(200);
     expect(created.body.data).toMatchObject({ name: 'Second Studio', phone: '555-0199' });
-    // The tenant's main location is reused, not duplicated.
+    // Reused, not duplicated: STARTER, which the tenant is on, allows one location.
     expect(await repos.locations.list(ctx)).toEqual([{ ...mainBefore, phone: '555-0199' }]);
     await repos.settings.saveStudioProfile(ctx, profile!);
     await repos.locations.save(ctx, mainBefore);
-    await setLicense(admin);
   });
 
   it('exports no studio record when there is none', async () => {

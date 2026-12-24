@@ -13,8 +13,11 @@ import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postg
 import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
 import { getStudio } from '../../src/application/studio.js';
 import { dropSchemas } from '../helpers/database.js';
+import { limitsContract } from './limits-contract.js';
 import { platformContract } from './platform-contract.js';
 import { repositoryContract, type ContractAdapter } from './repository-contract.js';
+import type { PlanCode } from '../../src/types.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const ctx = systemContext('contract');
@@ -53,6 +56,7 @@ if (!url) {
     const adapter: ContractAdapter = { create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() }) };
     repositoryContract(adapter);
     platformContract(adapter);
+    limitsContract(adapter);
   });
 
   describe('the PostgreSQL adapter', () => {
@@ -119,8 +123,8 @@ if (!url) {
 
       const tenants = await persistence.repositories.tenants.list();
       expect(tenants.sort((a, b) => a.slug.localeCompare(b.slug))).toEqual([
-        { id: DEFAULT_TENANT_ID, slug: 'studio', name: 'Default studio', status: 'active', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) },
-        { id: otherTenant, slug: 'tenant-000000000000400080000000000000b2', name: `Tenant ${otherTenant}`, status: 'active', createdAt: expect.any(String) }
+        tenantRecord(DEFAULT_TENANT_ID, 'studio', { name: 'Default studio', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) as unknown as string }),
+        tenantRecord(otherTenant, 'tenant-000000000000400080000000000000b2', { name: `Tenant ${otherTenant}`, createdAt: expect.any(String) as unknown as string })
       ]);
       expect(await persistence.repositories.members.findById(ctx, 'MEM-1')).toEqual({ id: 'MEM-1' });
       await expect(admin(`INSERT INTO ${schema}.members (tenant_id, data) VALUES ('00000000-0000-4000-8000-0000000000ff', '{"id": "MEM-2"}')`))
@@ -207,11 +211,30 @@ if (!url) {
       await persistence.close();
     });
 
+    it.each([
+      ['no license', [], 'STARTER'],
+      ['an unsigned license', [['license', { sku: 'GROWTH' }]], 'GROWTH'],
+      ['a signed license, which wins over an unsigned one', [['license', { sku: 'STARTER' }], ['signed-license', { payload: { sku: 'ENTERPRISE' }, signature: 's' }]], 'ENTERPRISE'],
+      ['a license for no plan', [['license', { sku: 'CUSTOM' }]], 'STARTER']
+    ] as Array<[string, Array<[string, unknown]>, string]>)('gives an earlier tenant the plan of its deployment\'s license: %s', async (_label, settings, planCode) => {
+      const schema = newSchema();
+      await admin(`CREATE SCHEMA ${schema}; SET search_path TO ${schema};
+        ${MIGRATIONS.slice(0, 8).map((migration) => migration.sql).join('\n')}
+        CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+        INSERT INTO schema_migrations (version, name) SELECT n, 'earlier' FROM generate_series(1, 8) AS n;
+        INSERT INTO tenants (data) VALUES ('{"id": "${ctx.tenantId}", "slug": "studio", "name": "Tenant studio", "status": "active", "createdAt": "2026-12-01T10:00:00.000Z"}');
+        ${settings.map(([key, value]) => `INSERT INTO deployment_settings (key, value) VALUES ('${key}', '${JSON.stringify(value)}');`).join('\n')}`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      expect(await persistence.repositories.tenants.list()).toEqual([tenantRecord(ctx.tenantId, 'studio', { planCode: planCode as PlanCode })]);
+      await persistence.close();
+    });
+
     it('lets repository calls inside a unit of work join its transaction', async () => {
       const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
       await persistence.init();
       const { members, tenants } = persistence.repositories;
-      await tenants.insert({ id: ctx.tenantId, slug: 'studio', name: 'Studio', status: 'active', createdAt: '2026-12-01T10:00:00.000Z' });
+      await tenants.insert(tenantRecord(ctx.tenantId, 'studio'));
       await expect(persistence.unitOfWork.run(ctx, async (tx) => {
         expect(tx).toBe(persistence.repositories);
         await members.insert(ctx, { id: 'MEM-JOINED' } as never);
@@ -269,7 +292,7 @@ if (!url) {
       await persistence.init();
       const { tenants, members } = persistence.repositories;
       for (const [tenant, slug] of [[ctx, 'tenant-a'], [tenantB, 'tenant-b']] as const) {
-        await tenants.insert({ id: tenant.tenantId, slug, name: slug, status: 'active', createdAt: '2026-12-18T10:00:00.000Z' });
+        await tenants.insert(tenantRecord(tenant.tenantId, slug));
       }
       await members.insert(ctx, { id: 'MEM-A' } as never);
       await members.insert(tenantB, { id: 'MEM-B' } as never);
@@ -331,7 +354,8 @@ if (!url) {
         schema_migrations: [false, false, false, false],
         platform_users: [true, true, true, false],
         platform_sessions: [true, true, false, true],
-        platform_audit_events: [true, true, false, false]
+        platform_audit_events: [true, true, false, false],
+        plans: [true, false, true, false]
       };
       for (const table of tables) {
         expect(table, table.name).toMatchObject({

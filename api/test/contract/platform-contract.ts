@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { DuplicateKeyError, type Persistence, type Repositories, type SessionRecord } from '../../src/application/persistence.js';
 import { auditEvent, type PlatformUserRecord } from '../../src/application/platform.js';
 import { systemContext } from '../../src/application/tenancy.js';
+import type { Plan } from '../../src/types.js';
 import type { ContractAdapter } from './repository-contract.js';
 
 const TENANT_1 = '00000000-0000-4000-8000-0000000000d1';
@@ -124,6 +125,34 @@ export function platformContract(adapter: ContractAdapter): void {
       await repos.platformAudit.insert(event('E1', { tenantId: TENANT_1 }));
       expect(await repos.tenants.findById(TENANT_1)).toBeNull();
       expect(await repos.platformAudit.list({ tenantId: TENANT_1, limit: 1 })).toHaveLength(1);
+    });
+  });
+
+  describe('plans', () => {
+    it('start with the three plans of Pillar 8 Epic 8.4', async () => {
+      const plans = await repos.plans.list();
+      expect(plans).toHaveLength(3);
+      expect(plans).toEqual(expect.arrayContaining([
+        { code: 'STARTER', maxLocations: 1, includedSeats: 3, maxActiveMembers: 500, features: ['member-directory', 'class-booking', 'brand-customization'] },
+        {
+          code: 'GROWTH', maxLocations: 3, includedSeats: 10, maxActiveMembers: 5_000,
+          features: ['member-directory', 'class-booking', 'brand-customization', 'facility-ops', 'network-roaming']
+        },
+        {
+          code: 'ENTERPRISE', maxLocations: 25, includedSeats: 50, maxActiveMembers: 25_000,
+          features: ['member-directory', 'class-booking', 'brand-customization', 'facility-ops', 'network-roaming', 'advanced-admin', 'support-portal']
+        }
+      ]));
+    });
+
+    it('can be replaced, but not added', async () => {
+      const starter = (await repos.plans.findByCode('STARTER'))!;
+      const edited: Plan = { ...starter, includedSeats: 5, features: ['member-directory'] };
+      await repos.plans.save(edited);
+      expect(await repos.plans.findByCode('STARTER')).toEqual(edited);
+      await repos.plans.save({ ...edited, code: 'OTHER' as never });
+      expect(await repos.plans.findByCode('OTHER' as never)).toBeNull();
+      expect(await repos.plans.list()).toHaveLength(3);
     });
   });
 

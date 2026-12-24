@@ -7,13 +7,13 @@
 // request acts for its session's tenant; a public request for the tenant of the URL slug
 // (/api/public/t/{slug}/...), or for the default tenant on the unprefixed public routes (aliases until 6.5).
 
-import type { UserRole } from '../types.js';
+import type { TenantStatus, UserRole } from '../types.js';
 
 /** The roles of a tenant's users, as the API contract defines them. */
 export type { UserRole };
 
 /** Pillar 8 Epic 8.3. */
-export type TenantStatus = 'active' | 'suspended' | 'offboarding' | 'deleted';
+export type { TenantStatus };
 
 export type Actor =
   | { readonly kind: 'user'; readonly userId: string; readonly role: UserRole }

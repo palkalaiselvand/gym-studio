@@ -10,8 +10,9 @@ import { systemContext, type TenantContext } from '../../src/application/tenancy
 import { hashPassword } from '../../src/auth.js';
 import type { Member, StudioDetails } from '../../src/types.js';
 import { ApiClient } from '../helpers/client.js';
-import { enrollmentBody, setLicense, signInAdmin } from '../helpers/fixtures.js';
+import { enrollmentBody, setPlan, signInAdmin } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 const SEEDS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds/demo');
 const seedStudio = JSON.parse(fs.readFileSync(path.join(SEEDS, 'studio.json'), 'utf-8')) as StudioDetails;
@@ -39,7 +40,7 @@ beforeAll(async () => {
   server = await startInProcessServer();
   repos = server.repos;
   admin = await signInAdmin(server);
-  await repos.tenants.insert({ id: TENANT_B, slug: 'tenant-b', name: 'tenant-b', status: 'active', createdAt: new Date().toISOString() });
+  await repos.tenants.insert(tenantRecord(TENANT_B, 'tenant-b', { name: 'tenant-b' }));
   tenantB = systemContext('test', TENANT_B);
   await unitOfWork().run(tenantB, (tx) => saveStudio(tenantB, { ...seedStudio, name: 'Tenant B Studio' }, tx));
   await repos.members.insert(tenantB, { ...seedMember, id: 'MEM-B-1' });
@@ -110,20 +111,22 @@ describe('access passes', () => {
 describe('member caps', () => {
   it('count each tenant\'s own members', async () => {
     const membersInB = await repos.members.count(tenantB);
-    await setLicense(admin, { maxMembers: membersInB + 1 });
+    await setPlan(server, { maxActiveMembers: membersInB + 1 });
+    await setPlan(server, { slug: 'tenant-b', maxActiveMembers: membersInB + 1 });
     try {
       // The default tenant, far over this cap, cannot enroll; tenant B can, once.
       expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(403);
       expect((await new ApiClient(server.baseUrl).post(`${B}/enrollments`, enrollmentBody())).status).toBe(201);
       expect((await new ApiClient(server.baseUrl).post(`${B}/enrollments`, enrollmentBody())).status).toBe(403);
     } finally {
-      await setLicense(admin);
+      await setPlan(server);
+      await setPlan(server, { slug: 'tenant-b' });
     }
   });
 
   it('never let two enrollments take the last place, even while the first is still being saved', async () => {
     const membersInB = await repos.members.count(tenantB);
-    await setLicense(admin, { maxMembers: membersInB + 1 });
+    await setPlan(server, { slug: 'tenant-b', maxActiveMembers: membersInB + 1 });
     try {
       // The first enrollment stops after storing its member, before its transaction commits.
       const memberStored = deferred();
@@ -147,7 +150,7 @@ describe('member caps', () => {
       expect([(await first).status, (await second).status]).toEqual([201, 403]);
       expect(await repos.members.count(tenantB)).toBe(membersInB + 1);
     } finally {
-      await setLicense(admin);
+      await setPlan(server, { slug: 'tenant-b' });
     }
   });
 });

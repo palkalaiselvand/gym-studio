@@ -517,3 +517,79 @@ export interface PlatformUserCredentials {
   /** Shown this once and stored only as a hash. The account must change it at its next sign-in. */
   temporaryPassword: string;
 }
+
+// ---------------------------------------------------------------------------------------------------
+// Plans, limits, and tenants
+
+export type PlanCode = 'STARTER' | 'GROWTH' | 'ENTERPRISE';
+
+export type PlanFeature =
+  | 'member-directory'
+  | 'class-booking'
+  | 'facility-ops'
+  | 'brand-customization'
+  | 'network-roaming'
+  | 'advanced-admin'
+  | 'support-portal';
+
+export interface Plan {
+  code: PlanCode;
+  maxLocations: number;
+  includedSeats: number;
+  maxActiveMembers: number;
+  features: PlanFeature[];
+}
+
+/** Replaces a plan's definition, for every tenant on it. */
+export type PlanUpdate = Omit<Plan, 'code'>;
+
+/** A tenant's own limits, each null where the plan's applies. */
+export interface PlanOverrides {
+  maxSeats: number | null;
+  maxLocations: number | null;
+  maxActiveMembers: number | null;
+}
+
+/** The limits that apply to a tenant: its plan's, or its own where it has an override. */
+export interface PlanLimits {
+  maxSeats: number;
+  maxLocations: number;
+  maxActiveMembers: number;
+}
+
+/** How much of its limits a tenant uses. It can be over a limit that was lowered since: what exists stays. */
+export interface TenantUsage {
+  /** Active admin, staff, and franchise-owner accounts. */
+  seats: number;
+  locations: number;
+  /** Every member record, whatever its status. */
+  members: number;
+}
+
+export type TenantStatus = 'active' | 'suspended' | 'offboarding' | 'deleted';
+
+/** A tenant as the platform console sees it. */
+export interface PlatformTenant {
+  id: string;
+  slug: string;
+  name: string;
+  status: TenantStatus;
+  isDemo: boolean;
+  createdAt: string;
+  planCode: PlanCode;
+  overrides: PlanOverrides;
+  limits: PlanLimits;
+  usage: TenantUsage;
+}
+
+export interface TenantPlanChange {
+  planCode: PlanCode;
+}
+
+/** What a tenant's admin sees of its own plan (GET /api/plan), for example "1 of 3 seats used". */
+export interface TenantPlanSummary {
+  planCode: PlanCode;
+  features: PlanFeature[];
+  limits: PlanLimits;
+  usage: TenantUsage;
+}

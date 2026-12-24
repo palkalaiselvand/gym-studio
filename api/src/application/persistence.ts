@@ -8,7 +8,7 @@
 // - Tenant-owned repositories take a TenantContext first and see only that tenant's records. A tenant's
 //   records can be written only once the tenant exists (TenantRepository).
 // - Platform repositories take no TenantContext and hold platform metadata, never member data:
-//   TenantRepository, and the ones in platform.ts. LicenseRepository is a deployment-wide store of the retired licensing model and is
+//   TenantRepository, PlanRepository, and the ones in platform.ts. LicenseRepository is a deployment-wide store of the retired licensing model and is
 //   removed in milestone 6.6.
 // - Records are values: changing a record a repository returned, or one a caller passed in, never changes
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
@@ -30,9 +30,12 @@ import type {
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  PlanCode,
+  PlanOverrides,
   StudioClass,
   StudioDetails
 } from '../types.js';
+import type { PlanRepository, TenantUsageRepository } from './plans.js';
 import type { PlatformAuditRepository, PlatformSessionRepository, PlatformUserRepository } from './platform.js';
 import type { TenantContext, TenantStatus, UserRole } from './tenancy.js';
 
@@ -107,6 +110,12 @@ export interface TenantRecord {
   slug: string;
   name: string;
   status: TenantStatus;
+  /** A sales demo with sample data only (milestone 6.5). */
+  isDemo: boolean;
+  /** Names a stored plan. */
+  planCode: PlanCode;
+  /** The tenant's own limits in place of the plan's. */
+  overrides: PlanOverrides;
   createdAt: string;
 }
 
@@ -135,8 +144,13 @@ export interface TenantRepository {
   findById(id: string): Promise<TenantRecord | null>;
   /** The tenant a public URL names (/api/public/t/{slug}/…). */
   findBySlug(slug: string): Promise<TenantRecord | null>;
-  /** Rejects a tenant whose id or slug is taken. */
+  /** Rejects a tenant whose id or slug is taken, or whose plan does not exist. */
   insert(tenant: TenantRecord): Promise<void>;
+  /**
+   * Sets the given fields and leaves the others unchanged; does nothing when there is no such tenant. Rejects a plan
+   * that does not exist.
+   */
+  update(id: string, changes: Partial<Pick<TenantRecord, 'name' | 'status' | 'planCode' | 'overrides'>>): Promise<void>;
 }
 
 export interface MemberRepository {
@@ -333,12 +347,14 @@ export interface OrientationRequestRepository {
 /** The repositories that belong to no tenant. */
 export interface PlatformRepositories {
   tenants: TenantRepository;
+  plans: PlanRepository;
   platformUsers: PlatformUserRepository;
   platformSessions: PlatformSessionRepository;
   platformAudit: PlatformAuditRepository;
 }
 
 export interface Repositories extends PlatformRepositories {
+  usage: TenantUsageRepository;
   members: MemberRepository;
   locations: LocationRepository;
   classes: ClassRepository;

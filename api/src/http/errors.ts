@@ -2,6 +2,7 @@
 // answers 500 with a fixed text, and the details go to the log only, under the request's id.
 import type { NextFunction, Request, Response } from 'express';
 import { DuplicateKeyError } from '../application/persistence.js';
+import { LimitReachedError } from '../application/plans.js';
 
 /**
  * A refusal the client should read. Thrown inside a unit of work, it also rolls back every write the work
@@ -22,6 +23,10 @@ export class HttpError extends Error {
 export function respondToError(req: Request, res: Response, error: unknown, failure: string, duplicate?: string): void {
   if (error instanceof HttpError) {
     res.status(error.status).json({ success: false, error: error.message });
+    return;
+  }
+  if (error instanceof LimitReachedError) {
+    res.status(403).json({ success: false, error: error.message });
     return;
   }
   if (duplicate !== undefined && error instanceof DuplicateKeyError) {

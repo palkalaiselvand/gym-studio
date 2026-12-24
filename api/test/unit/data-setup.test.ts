@@ -46,7 +46,10 @@ describe('initializeData', () => {
   it('creates the default tenant, seeds an empty database, and skips the admin bootstrap when no admin is configured', async () => {
     await setup.initializeData();
     expect(await repos.tenants.list()).toEqual([
-      { id: DEFAULT_TENANT_ID, slug: 'studio', name: 'Default studio', status: 'active', createdAt: expect.any(String) }
+      {
+        id: DEFAULT_TENANT_ID, slug: 'studio', name: 'Default studio', status: 'active', isDemo: false, planCode: 'STARTER',
+        overrides: { maxSeats: null, maxLocations: null, maxActiveMembers: null }, createdAt: expect.any(String)
+      }
     ]);
     expect(await repos.members.count(ctx)).toBe(7);
     expect(await repos.classes.count(ctx)).toBe(5);
@@ -184,19 +187,19 @@ describe('seedDefaultData', () => {
   });
 });
 
-describe('getDefaultSeedCounts', () => {
-  it('counts the default seed members and studio', () => {
-    expect(setup.getDefaultSeedCounts()).toEqual({ members: 7, studios: 1 });
+describe('getSeedMemberCount', () => {
+  it('counts the seed members', () => {
+    expect(setup.getSeedMemberCount()).toBe(7);
   });
 
-  it('counts zero when the seed files are missing', () => {
-    withSeedFiles({ 'members.json': undefined, 'studio.json': undefined });
-    expect(setup.getDefaultSeedCounts()).toEqual({ members: 0, studios: 0 });
+  it('counts zero when the seed file is missing', () => {
+    withSeedFiles({ 'members.json': undefined });
+    expect(setup.getSeedMemberCount()).toBe(0);
   });
 
   it('rejects a member seed that is not an array', () => {
     withSeedFiles({ 'members.json': { not: 'an array' } });
-    expect(() => setup.getDefaultSeedCounts()).toThrow('The default member seed must be a JSON array.');
+    expect(() => setup.getSeedMemberCount()).toThrow('The default member seed must be a JSON array.');
   });
 });
 
@@ -273,7 +276,7 @@ describe('seed profiles', () => {
 
   it('seeds and counts from database/seeds/dev/ with the dev profile', async () => {
     process.env.SEED_PROFILE = 'dev';
-    expect(setup.getDefaultSeedCounts()).toEqual({ members: 7, studios: 1 });
+    expect(setup.getSeedMemberCount()).toBe(7);
     await setup.seedDefaultData(ctx, repos);
     expect(await getStudio(ctx, repos)).toMatchObject({ name: 'DEV LOCAL STUDIO' });
     expect(await repos.members.findById(ctx, 'MEM-2001')).toMatchObject({ email: 'alex@dev.test' });

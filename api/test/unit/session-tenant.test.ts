@@ -13,6 +13,7 @@ import type { Member } from '../../src/types.js';
 import { ApiClient } from '../helpers/client.js';
 import { failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { ADMIN } from '../helpers/server.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds/demo/members.json');
 const seedMember = (JSON.parse(fs.readFileSync(SEED, 'utf-8')) as Member[])[0];
@@ -28,7 +29,7 @@ beforeAll(async () => {
   silenceConsole();
   server = await startInProcessServer();
   repos = server.repos;
-  await repos.tenants.insert({ id: TENANT_B, slug: 'tenant-b', name: 'Tenant B', status: 'active', createdAt: new Date().toISOString() });
+  await repos.tenants.insert(tenantRecord(TENANT_B, 'tenant-b', { name: 'Tenant B' }));
   tenantB = systemContext('test', TENANT_B);
   await repos.users.insert(tenantB, {
     id: 'USR-B-ADMIN',
