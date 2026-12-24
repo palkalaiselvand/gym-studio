@@ -102,6 +102,9 @@ The earlier self-hosted tooling (Docker Compose installer, offline signed licens
 | `GET` | `/api/classes/bookings/me` | List the signed-in member's class reservations |
 | `POST` | `/api/classes/:id/book` | Reserve a spot (active, paid member only) |
 | `POST` | `/api/classes/:id/cancel` | Cancel the signed-in member's reservation |
+| `GET` | `/api/classes/cancelled/me` | List the signed-in member's places in classes the studio has cancelled |
+| `GET` | `/api/schedule` | Class plan for staff: classes, rooms, instructors, substitute requests |
+| `POST`, `PUT`, `PATCH` | `/api/schedule/...` | Create, edit, cancel, and restore classes; manage rooms, instructors, and substitutes (admin and staff) |
 | `GET` | `/api/access/pass` | Issue a short-lived signed QR access token |
 | `POST` | `/api/access/verify` | Validate and consume a QR token (staff/admin access reader) |
 | `POST` | `/api/seed/reset` | Reset demo data (admin) |

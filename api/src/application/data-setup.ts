@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { hashPassword } from '../auth.js';
 import { readBootstrapAdmin, readSeedProfile, type SeedProfile } from '../config.js';
 import type { Member, StudioDetails } from '../types.js';
+import { rosterFromClasses } from './schedule.js';
 import { saveStudio } from './studio.js';
 import { getPersistence, unitOfWork, type Repositories } from './persistence.js';
 import { DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, systemContext, type TenantContext } from './tenancy.js';
@@ -91,10 +92,13 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
   }
 
   if (fs.existsSync(studioSeedPath)) {
-    const studioData: StudioDetails = JSON.parse(fs.readFileSync(studioSeedPath, 'utf-8'));
+    const { classes, ...studioData }: StudioDetails = JSON.parse(fs.readFileSync(studioSeedPath, 'utf-8'));
 
     // Records that name a location go before the locations, and come back after the main location.
+    await repos.classSubstitutions.deleteAll(ctx);
     await repos.classes.deleteAll(ctx);
+    await repos.rooms.deleteAll(ctx);
+    await repos.instructors.deleteAll(ctx);
     await repos.maintenanceTickets.deleteAll(ctx);
     await repos.facilityAssets.deleteAll(ctx);
     await repos.locations.deleteAll(ctx);
@@ -111,9 +115,12 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
       console.log(`🌱 Seeded ${studioData.maintenanceTickets.length} maintenance tickets.`);
     }
 
-    if (studioData.classes && studioData.classes.length > 0) {
-      await repos.classes.insertMany(ctx, atMainLocation(studioData.classes));
-      console.log(`🌱 Seeded ${studioData.classes.length} classes.`);
+    if (classes && classes.length > 0) {
+      const roster = rosterFromClasses(classes, locationId);
+      await repos.rooms.insertMany(ctx, roster.rooms);
+      await repos.instructors.insertMany(ctx, roster.instructors);
+      await repos.classes.insertMany(ctx, roster.classes);
+      console.log(`🌱 Seeded ${classes.length} classes, with their rooms and instructors.`);
     }
 
     console.log(`🌱 Seeded studio details.`);

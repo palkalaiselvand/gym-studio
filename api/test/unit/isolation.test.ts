@@ -53,11 +53,22 @@ const ROUTES: Record<string, string> = {
   'GET /api/classes': 'public alias of the default tenant: holds none of B\'s classes',
   'GET /api/classes/bookings/me': 'holds only the member\'s own bookings',
   'GET /api/classes/waitlist/me': 'holds only the member\'s own waitlist entries',
+  'GET /api/classes/cancelled/me': 'holds only the member\'s own places in cancelled classes',
   'GET /api/classes/:id/waitlist': '404 for A\'s class',
   'POST /api/classes/:id/waitlist': '404 for A\'s class',
   'DELETE /api/classes/:id/waitlist': '404 for A\'s class',
   'POST /api/classes/:id/book': '404 for A\'s class',
   'POST /api/classes/:id/cancel': '404 for A\'s class',
+  'GET /api/schedule': 'plan holds none of A\'s classes, rooms, instructors, requests, or locations',
+  'POST /api/schedule/classes': 'creates in B only; A\'s location, room, and instructor are unknown there',
+  'PUT /api/schedule/classes/:id': '404 for A\'s class',
+  'PATCH /api/schedule/classes/:id/status': '404 for A\'s class',
+  'POST /api/schedule/rooms': 'creates in B only; A\'s location is unknown there',
+  'PUT /api/schedule/rooms/:id': '404 for A\'s room',
+  'POST /api/schedule/instructors': 'creates in B only',
+  'PUT /api/schedule/instructors/:id': '404 for A\'s instructor',
+  'POST /api/schedule/substitutions': '404 for A\'s class',
+  'PATCH /api/schedule/substitutions/:id': '404 for A\'s request',
   'GET /api/facility/assets': 'public alias of the default tenant: holds none of B\'s assets',
   'GET /api/facility/tickets': 'list holds none of A\'s tickets',
   'GET /api/facility/summary': 'counts only B\'s assets and tickets',
@@ -106,6 +117,7 @@ let aMember: EnrolledMember;
 let aOrientationId: string;
 let aTicketId: string;
 let aPassToken: string;
+let aSubstitutionId: string;
 const A_CLASS = 'CLS-3';
 const A_ASSET = 'AST-1001';
 
@@ -134,6 +146,11 @@ beforeAll(async () => {
   aOrientationId = (await aMember.client.post('/api/orientations', { preferredDate: '2099-01-01', preferredTime: '10:00' })).body.data.id;
   aTicketId = (await aStaff.client.post('/api/facility/tickets', { assetId: A_ASSET, issueType: 'Noise', description: 'Squeaks' })).body.data.id;
   aPassToken = (await aMember.client.get('/api/access/pass')).body.data.token;
+
+  // The seeded class CLS-3 meets on Mondays; 2099-01-05 is one.
+  const requested = await aStaff.client.post('/api/schedule/substitutions', { classId: A_CLASS, date: '2099-01-05' });
+  expect(requested.status, requested.text).toBe(201);
+  aSubstitutionId = requested.body.data.id;
 
   await repos.tenants.insert({ id: TENANT_B, slug: 'tenant-b', name: 'Tenant B', status: 'active', createdAt: new Date().toISOString() });
   tenantB = systemContext('test', TENANT_B);
@@ -267,6 +284,47 @@ function isolationCases(): void {
     expect((await repos.maintenanceTickets.findById(server.ctx, aTicketId))!.status).toBe('Open');
     expect((await repos.orientationRequests.findPending(server.ctx, aOrientationId))).not.toBeNull();
     expect(await repos.classBookings.findForMember(server.ctx, aMember.memberId, A_CLASS)).not.toBeNull();
+  });
+
+  it('keeps the class schedule apart: B\'s staff neither see, change, nor use A\'s classes, rooms, instructors, and requests', async () => {
+    const plan = (await aStaff.client.get('/api/schedule')).body.data;
+    const [aRoom, aInstructor, aLocation] = [plan.rooms[0], plan.instructors[0], plan.locations[0]];
+    const known = new Set([...plan.classes, ...plan.rooms, ...plan.instructors, ...plan.substitutions, ...plan.locations].map(({ id }: { id: string }) => id));
+    expect(known).toContain(aSubstitutionId);
+    const details = { name: 'B', category: 'Yoga', intensity: 'Low', days: ['Mon'], startTime: '10:00', durationMinutes: 30, capacity: 5 };
+    const cases: Array<[number, string, string, unknown]> = [
+      [404, 'PUT', `/classes/${A_CLASS}`, details],
+      [404, 'PATCH', `/classes/${A_CLASS}/status`, { status: 'cancelled' }],
+      [404, 'PUT', `/rooms/${aRoom.id}`, { name: 'B', active: false }],
+      [404, 'PUT', `/instructors/${aInstructor.id}`, { name: 'From B', specialties: [], active: false }],
+      [404, 'POST', '/substitutions', { classId: A_CLASS, date: '2099-01-12' }],
+      [404, 'PATCH', `/substitutions/${aSubstitutionId}`, { status: 'cancelled' }],
+      // A record of A named in the body reads like one that does not exist.
+      [400, 'POST', '/classes', { ...details, locationId: aLocation.id }],
+      [400, 'POST', '/classes', { ...details, roomId: aRoom.id }],
+      [400, 'POST', '/classes', { ...details, instructorId: aInstructor.id }],
+      [400, 'POST', '/rooms', { name: 'B', locationId: aLocation.id }]
+    ];
+    for (const [status, method, route, body] of cases) {
+      const response = await bStaff.request(method, `/api/schedule${route}`, body);
+      expect(response.status, `${method} ${route}: ${response.text}`).toBe(status);
+    }
+
+    // What B creates, even with a name A uses, is B's alone.
+    const created = [
+      await bStaff.post('/api/schedule/rooms', { name: `${aRoom.name} ${Date.now()}` }),
+      await bStaff.post('/api/schedule/instructors', { name: aInstructor.name, specialties: [] })
+    ];
+    for (const response of created) expect(response.status, response.text).toBe(201);
+    const bPlan = (await bStaff.get('/api/schedule')).body.data;
+    for (const records of Object.values(bPlan) as Array<Array<{ id: string }>>) expect(noneOf(records, known)).toEqual([]);
+    expect(bPlan.rooms.length).toBeGreaterThan(0);
+    const after = (await aStaff.client.get('/api/schedule')).body.data;
+    expect(after).toEqual(plan);
+    expect((await bMember.get('/api/classes/cancelled/me')).body.data).toEqual([]);
+
+    const exported = (await bAdmin.get('/api/support/export')).body.data;
+    for (const records of [exported.rooms, exported.instructors, exported.classSubstitutions]) expect(noneOf(records, known)).toEqual([]);
   });
 
   it('refuses A\'s access pass to B\'s staff', async () => {

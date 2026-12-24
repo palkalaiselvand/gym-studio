@@ -170,8 +170,9 @@ if (!url) {
         `SELECT conname AS name, condeferred AS deferred, pg_get_constraintdef(oid) AS columns FROM pg_constraint
          WHERE connamespace = $1::regnamespace AND contype = 'f' AND condeferrable ORDER BY 1`, [schema]);
       expect(keys.map((key) => key.name)).toEqual([
-        'access_passes_member_fk', 'class_bookings_class_fk', 'class_bookings_member_fk', 'class_waitlist_class_fk',
-        'class_waitlist_member_fk', 'maintenance_tickets_asset_fk', 'orientation_requests_member_fk'
+        'access_passes_member_fk', 'class_bookings_class_fk', 'class_bookings_member_fk', 'class_substitutions_class_fk',
+        'class_substitutions_instructor_fk', 'class_substitutions_substitute_fk', 'class_waitlist_class_fk',
+        'class_waitlist_member_fk', 'classes_instructor_fk', 'maintenance_tickets_asset_fk', 'orientation_requests_member_fk'
       ]);
       for (const key of keys) {
         expect(key.deferred).toBe(true);
@@ -320,8 +321,8 @@ if (!url) {
       );
       const tenantOwned = tables.filter((table) => table.tenant_owned);
       expect(tenantOwned.map((table) => table.name)).toEqual([
-        'access_passes', 'class_bookings', 'class_waitlist', 'classes', 'enrollments', 'facility_assets', 'locations',
-        'maintenance_tickets', 'members', 'orientation_requests', 'tenant_sessions', 'tenant_settings', 'tenant_users'
+        'access_passes', 'class_bookings', 'class_substitutions', 'class_waitlist', 'classes', 'enrollments', 'facility_assets',
+        'instructors', 'locations', 'maintenance_tickets', 'members', 'orientation_requests', 'rooms', 'tenant_sessions', 'tenant_settings', 'tenant_users'
       ]);
       // Every table the repositories use, including any a later migration adds, follows the rules.
       for (const table of tables) {
@@ -473,6 +474,82 @@ if (!url) {
            WHERE n.nspname = $1 AND c.relname IN ('studios', 'tenant_settings', 'locations', 'classes', 'facility_assets', 'maintenance_tickets')
            ORDER BY 1`, [schema])).toEqual(
           ['classes', 'facility_assets', 'locations', 'maintenance_tickets', 'tenant_settings'].map((name) => ({ name, forced: true })));
+        await persistence.close();
+        await dropSchemas([schema]);
+      } finally {
+        await dropOwner();
+      }
+    });
+
+    it('reads times, instructors, and rooms from the text of stored classes, even for an owner that is not a superuser', async () => {
+      const { ownerUrl, dropOwner } = await createOwner();
+      const schema = newSchema();
+      const stored = (id: string, overrides: object) => ({
+        id, name: id, category: 'Yoga', trainer: 'Asha Rao', time: '07:00 AM - 07:50 AM', days: ['Mon', 'Wed'], room: 'Studio A', locationId: 'LOC-1', ...overrides
+      });
+      const insert = (table: string, tenantId: string, data: object) =>
+        `INSERT INTO ${table} (tenant_id, data) VALUES ('${tenantId}', '${JSON.stringify(data)}');`;
+      const before = MIGRATIONS.filter((migration) => !['class times', 'instructors', 'rooms'].includes(migration.name));
+      try {
+        const client = new pg.Client({ connectionString: ownerUrl.toString() });
+        await client.connect();
+        await client.query(`CREATE SCHEMA ${schema}; SET search_path TO ${schema};
+          ${before.map((migration) => migration.sql).join('\n')}
+          CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+          ${before.map(({ version, name }) => `INSERT INTO schema_migrations (version, name) VALUES (${version}, '${name}');`).join('\n')}
+          ${[ctx, tenantB].map(({ tenantId }, index) => `
+            INSERT INTO tenants (data) VALUES ('${JSON.stringify({ id: tenantId, slug: `t-${index}`, name: 'T', status: 'active', createdAt: '2026-12-01T10:00:00.000Z' })}');
+            SET app.tenant_id = '${tenantId}';
+            ${insert('locations', tenantId, { id: 'LOC-1', name: 'Main', createdAt: '2026-12-01T10:00:00.000Z' })}
+            ${insert('classes', tenantId, stored('CLS-1', {}))}`).join('\n')}
+          SET app.tenant_id = '${ctx.tenantId}';
+          ${[
+            stored('CLS-2', { category: 'Pilates', time: '07:30 AM - 08:30 AM', days: ['Wed'], room: ' studio a ', trainer: 'Jordan Cruz ' }),
+            stored('CLS-3', { category: 'Pilates', time: '11:00 PM - 12:00 AM' }),
+            stored('CLS-4', { time: '12:15 PM - 1:00 PM', room: 'Loft' }),
+            stored('CLS-5', { time: '11:30 PM - 12:30 AM', trainer: ' ', room: '' }),
+            stored('CLS-6', { time: 'Mornings', category: undefined, trainer: 'Sam Okafor' })
+          ].map((cls) => insert('classes', ctx.tenantId, cls)).join('\n')}
+          ${insert('members', ctx.tenantId, { id: 'MEM-1' })}
+          ${insert('class_bookings', ctx.tenantId, { id: 'BKG-1', bookingKey: 'k', memberId: 'MEM-1', classId: 'CLS-2' })}`);
+        await client.end();
+
+        const persistence = createPostgresPersistence({ connectionString: ownerUrl.toString(), schema });
+        await persistence.init();
+        const repos = persistence.repositories;
+        const classes = new Map((await repos.classes.list(ctx)).map((cls) => [cls.id, cls]));
+        const times = [...classes.values()].sort((a, b) => a.id.localeCompare(b.id)).map((cls) => [cls.id, cls.startTime, cls.durationMinutes]);
+        expect(times).toEqual([
+          ['CLS-1', '07:00', 50], ['CLS-2', '07:30', 60], ['CLS-3', '23:00', 60], ['CLS-4', '12:15', 45],
+          // Past midnight, or not a time: left for staff to set.
+          ['CLS-5', undefined, undefined], ['CLS-6', undefined, undefined]
+        ]);
+
+        const instructors = await repos.instructors.list(ctx);
+        const named = (name: string) => instructors.find((found) => found.name === name)!;
+        expect(instructors).toHaveLength(3);
+        expect(named('Asha Rao')).toEqual({
+          id: expect.stringMatching(/^INS-[0-9a-f-]{36}$/), name: 'Asha Rao', specialties: ['Yoga', 'Pilates'].sort(), active: true,
+          createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
+        });
+        expect(named('Sam Okafor').specialties).toEqual([]);
+        expect(classes.get('CLS-2')!.instructorId).toBe(named('Jordan Cruz').id);
+        expect(classes.get('CLS-5')).not.toHaveProperty('instructorId');
+
+        const rooms = await repos.rooms.list(ctx);
+        expect(rooms.map((found) => found.name).sort()).toEqual(['Loft', expect.stringMatching(/^studio a$/i)]);
+        const studioA = rooms.find((found) => found.name !== 'Loft')!;
+        expect(studioA).toMatchObject({ id: expect.stringMatching(/^ROOM-/), locationId: 'LOC-1', active: true });
+        expect(['CLS-1', 'CLS-3', 'CLS-6'].map((id) => classes.get(id)!.roomId)).toEqual([studioA.id, studioA.id, studioA.id]);
+        // CLS-2 overlapped CLS-1: it keeps its text and its booking, and reserves no room.
+        expect(classes.get('CLS-2')).toMatchObject({ room: ' studio a ' });
+        expect(classes.get('CLS-2')).not.toHaveProperty('roomId');
+        expect(classes.get('CLS-5')).not.toHaveProperty('roomId');
+        expect(await repos.classBookings.count(ctx)).toBe(1);
+        // The other tenant has a room and an instructor of its own.
+        expect(await repos.rooms.list(tenantB)).toHaveLength(1);
+        expect((await repos.rooms.list(tenantB))[0].id).not.toBe(studioA.id);
+        expect(await repos.instructors.list(tenantB)).toHaveLength(1);
         await persistence.close();
         await dropSchemas([schema]);
       } finally {

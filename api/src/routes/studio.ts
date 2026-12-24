@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Router, Request, Response } from 'express';
 import { repositories, unitOfWork } from '../application/persistence.js';
-import { getStudio, saveStudio } from '../application/studio.js';
+import { getStudio, getStudioWithClasses, saveStudio } from '../application/studio.js';
 import { getLicense, reserveStudioCapacity } from '../license.js';
 import type { StudioDetails } from '../types.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
@@ -15,7 +15,7 @@ const NETWORK_FIELDS = ['partnerGyms', 'merchantPerks', 'loyaltySummary'] as con
 // GET /api/studio - Get studio information, facilities, hours and trainers
 export async function getStudioDetails(req: Request, res: Response) {
   try {
-    const studio = await getStudio(tenantContext(req), repositories());
+    const studio = await getStudioWithClasses(tenantContext(req), repositories());
 
     if (!studio) {
       return res.status(404).json({ success: false, error: 'Studio information not found' });
@@ -77,7 +77,7 @@ router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Re
       }
       try {
         await unitOfWork().run(ctx, (repos) => saveStudio(ctx, updates, repos));
-        return res.json({ success: true, data: await getStudio(ctx, repositories()) });
+        return res.json({ success: true, data: await getStudioWithClasses(ctx, repositories()) });
       } finally {
         releaseStudioCapacity();
       }
@@ -89,7 +89,7 @@ router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Re
     };
 
     await unitOfWork().run(ctx, (repos) => saveStudio(ctx, updatedDocument, repos));
-    const refreshed = await getStudio(ctx, repositories());
+    const refreshed = await getStudioWithClasses(ctx, repositories());
 
     res.json({ success: true, data: refreshed });
   } catch (error) {

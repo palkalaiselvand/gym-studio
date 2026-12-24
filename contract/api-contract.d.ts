@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '1.0';
+export type ApiContractVersion = '1.1';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -238,20 +238,124 @@ export interface PersonalTrainingPackage {
   expiresIn: string;
 }
 
+export type ClassCategory = 'HIIT' | 'Yoga' | 'Spin' | 'Strength' | 'Pilates' | 'Boxing';
+export type ClassIntensity = 'Low' | 'Medium' | 'High' | 'Extreme';
+export type Weekday = 'Mon' | 'Tue' | 'Wed' | 'Thu' | 'Fri' | 'Sat' | 'Sun';
+
+/** A class: a weekly recurring schedule template. It meets on each of its `days`, every week, until it is cancelled. */
 export interface StudioClass {
   id: string;
   /** The tenant location it belongs to. Always set on stored records; copies embedded in the studio record may lack it. */
   locationId?: string;
   name: string;
-  category: 'HIIT' | 'Yoga' | 'Spin' | 'Strength' | 'Pilates' | 'Boxing';
+  category: ClassCategory;
+  /** The instructor's name. A copy of the roster's, when `instructorId` is set. */
   trainer: string;
+  /** Text form of the start and end time, for example "07:00 AM - 07:50 AM". */
   time: string;
   days: string[];
+  /** Text form of the duration, for example "50 mins". */
   duration: string;
   capacity: number;
   spotsLeft: number;
+  /** The room's name. A copy of the room list's, when `roomId` is set. */
   room: string;
-  intensity: 'Low' | 'Medium' | 'High' | 'Extreme';
+  intensity: ClassIntensity;
+  /** Start in the location's local time, "HH:MM" (24 hours). Missing only on old classes whose time text could not be read. */
+  startTime?: string;
+  durationMinutes?: number;
+  /** Missing while nobody on the roster teaches it. */
+  instructorId?: string;
+  /** The room it reserves. Missing when it reserves none. */
+  roomId?: string;
+  /** Set while the studio has cancelled the class. Its bookings and waitlist are kept, in case it is restored. */
+  cancelledAt?: string;
+}
+
+/** A class as members and visitors see it in the class list. */
+export interface ScheduledClass extends StudioClass {
+  /** What its instructor teaches, from the roster. */
+  instructorSpecialties?: ClassCategory[];
+  /** Coming dates on which someone else teaches it. */
+  substitutes?: Array<{ date: string; trainer: string }>;
+}
+
+/** What staff send to create a class or to replace its details. */
+export interface ClassDetails {
+  /** The main location when missing. */
+  locationId?: string;
+  name: string;
+  category: ClassCategory;
+  intensity: ClassIntensity;
+  days: Weekday[];
+  startTime: string;
+  durationMinutes: number;
+  capacity: number;
+  instructorId: string | null;
+  roomId: string | null;
+}
+
+/** A member's booking or waitlist entry in a class the studio has cancelled. */
+export interface CancelledClassNotice {
+  classId: string;
+  name: string;
+  status: 'booked' | 'waiting';
+}
+
+/** A room or zone of one location. Two classes cannot use it at the same time. */
+export interface Room {
+  id: string;
+  locationId: string;
+  /** Unique within its location, ignoring case. */
+  name: string;
+  /** An inactive room keeps its history but cannot be given to a class. */
+  active: boolean;
+  createdAt: string;
+}
+
+/** Someone on the studio's instructor roster. Holds no contact or personal details on purpose. */
+export interface Instructor {
+  id: string;
+  name: string;
+  specialties: ClassCategory[];
+  /** An inactive instructor keeps their history but cannot be given a class. */
+  active: boolean;
+  createdAt: string;
+}
+
+export type SubstitutionStatus = 'open' | 'assigned' | 'cancelled';
+
+/** A request for someone else to teach a class on one date, because its instructor cannot. */
+export interface ClassSubstitution {
+  id: string;
+  classId: string;
+  /** The calendar date, one of the class's weekdays. */
+  date: string;
+  /** The class's own instructor, who cannot teach on that date. */
+  instructorId: string;
+  /** Who teaches instead. Null until one is assigned. */
+  substituteId: string | null;
+  status: SubstitutionStatus;
+  createdAt: string;
+  /** Every step, oldest first. */
+  history: Array<{
+    at: string;
+    action: 'requested' | 'assigned' | 'reopened' | 'cancelled';
+    /** The account of the staff member who did it. */
+    by: string;
+    /** The substitute who was assigned, or who dropped out. */
+    substituteId?: string;
+  }>;
+}
+
+/** Everything staff need to plan classes. */
+export interface ClassPlan {
+  /** Active and cancelled classes. */
+  classes: StudioClass[];
+  rooms: Room[];
+  instructors: Instructor[];
+  substitutions: ClassSubstitution[];
+  locations: Array<{ id: string; name: string }>;
 }
 
 export interface ClassWaitlistEntry {
@@ -398,6 +502,7 @@ export interface StudioDetails {
   };
   amenities: StudioAmenity[];
   trainers: Trainer[];
+  /** The active classes, read from the class list with every request. */
   classes: StudioClass[];
   recoverySuites: RecoverySuite[];
   ptPackages: PersonalTrainingPackage[];

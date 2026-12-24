@@ -344,6 +344,7 @@ The PRD's HIPAA/GDPR/CCPA references are design constraints, not proof of legal 
 | `sessions` | `tenant_sessions`, `platform_sessions` | tenant / platform |
 | `members`, `enrollments`, `access_passes`, `orientation_requests` | same names, tenant-owned | tenant |
 | `classes`, `class_bookings`, `class_waitlist` | tenant-owned, `classes.location_id` | tenant + location |
+| `rooms`, `instructors`, `class_substitutions` (added after NeDB) | tenant-owned, `rooms.location_id`; `classes` has an exclusion constraint against overlapping use of a room | tenant + location |
 | `facility_assets`, `maintenance_tickets` | tenant-owned, `location_id` | tenant + location |
 | license state (`license.ts`, stored in `config`) | `plans` + tenant plan/overrides/status; license code removed | platform |
 

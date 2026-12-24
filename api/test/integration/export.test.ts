@@ -30,13 +30,16 @@ describe('admin data export', () => {
     expect(Object.keys(response.body.data).sort()).toEqual([
       'branding',
       'classBookings',
+      'classSubstitutions',
       'classWaitlist',
       'classes',
       'enrollments',
       'facilityAssets',
+      'instructors',
       'maintenanceTickets',
       'members',
       'orientationRequests',
+      'rooms',
       'studios',
       'userAccounts'
     ]);
@@ -50,6 +53,10 @@ describe('admin data export', () => {
     expect(data.classBookings).toEqual([expect.objectContaining({ memberId: member.memberId, classId: 'CLS-3' })]);
     expect(data.studios).toHaveLength(1);
     expect(data.classes).toHaveLength(5);
+    expect(data.studios[0].classes).toHaveLength(5);
+    expect(data.rooms).toHaveLength(5);
+    expect(data.instructors.length).toBeGreaterThan(0);
+    expect(data.classSubstitutions).toEqual([]);
     expect(data.userAccounts.map((user: { email: string }) => user.email)).toEqual(
       expect.arrayContaining([ADMIN.email, member.email])
     );

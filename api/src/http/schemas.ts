@@ -13,9 +13,9 @@ const STAFF_ROLES = ['staff', 'franchise-owner'] as const;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Text of `min` to `max` characters after trimming. */
-const text = (min: number, max: number, message: string) => z.string(message).trim().min(min, message).max(max, message);
-const date = (message: string) => z.string(message).refine(isCalendarDate, message);
-const object = <Shape extends z.ZodRawShape>(shape: Shape) => z.object(shape, 'Send the request as a JSON object');
+export const text = (min: number, max: number, message: string) => z.string(message).trim().min(min, message).max(max, message);
+export const date = (message: string) => z.string(message).refine(isCalendarDate, message);
+export const object = <Shape extends z.ZodRawShape>(shape: Shape) => z.object(shape, 'Send the request as a JSON object');
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
@@ -254,6 +254,7 @@ export const ticketStatusSchema = object({
 // ---------------------------------------------------------------------------------------------------
 // The studio record. Its problems are reported with the field's path (messageWithPath), so no messages here.
 // Entries of its lists keep fields not listed, because they are stored and compared as a whole.
+// Classes are not part of it: staff change them through /api/schedule.
 
 const short = z.string().max(300);
 const long = z.string().max(5000);
@@ -272,11 +273,6 @@ export const studioSchema = z.object({
   hours: z.object({ weekdays: short, saturday: short, sunday: short }),
   amenities: list({ name: short, description: long, icon: short, highlight: z.boolean().optional() }),
   trainers: list({ id: short, name: short, specialty: short, experience: short, bio: long, avatar: z.string().max(2048) }),
-  classes: list({
-    id: short, name: short, trainer: short, time: short, days: z.array(short).max(7), duration: short, room: short,
-    capacity: amount, spotsLeft: amount,
-    category: z.enum(['HIIT', 'Yoga', 'Spin', 'Strength', 'Pilates', 'Boxing']), intensity: z.enum(['Low', 'Medium', 'High', 'Extreme'])
-  }),
   recoverySuites: list({
     id: short, name: short, description: long, duration: short, capacity: amount, price: amount, availability: short,
     tier: z.enum(['Silver', 'Gold', 'Platinum', 'VIP'])

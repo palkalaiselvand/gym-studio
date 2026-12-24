@@ -13,9 +13,11 @@
 // - Records are values: changing a record a repository returned, or one a caller passed in, never changes
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
 // - `insertMany` is all or nothing: when one record is rejected, none is stored.
-// - A record that names a location (`locationId`) must name one of its own tenant's locations.
+// - A record that names a location (`locationId`) must name one of its own tenant's locations. A class that names a
+//   room (`roomId`) must name one at its own location.
 // - Records that name another record of their tenant must name one that exists: a booking or waitlist entry its
-//   member and class, an access pass or orientation request its member, a maintenance ticket its asset. The
+//   member and class, an access pass or orientation request its member, a maintenance ticket its asset, a class its
+//   instructor (when it has one), and a substitution its class, instructor, and substitute (when it has one). The
 //   check runs when the write's transaction ends: at once for a write outside a unit of work, and when the unit
 //   of work ends otherwise, so its steps may come in any order. A broken reference rejects the write, or the
 //   whole unit of work. (Enrollments and member accounts keep the id of a deleted member on purpose.)
@@ -24,12 +26,15 @@
 //   repository contract suite (api/test/contract/) tests these guarantees on every adapter.
 import type { Branding } from '../branding.js';
 import type {
+  ClassSubstitution,
   ClassWaitlistEntry,
   FacilityAsset,
   FacilityAssetStatus,
+  Instructor,
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  Room,
   StudioClass,
   StudioDetails
 } from '../types.js';
@@ -120,6 +125,14 @@ export class DuplicateKeyError extends Error {
   }
 }
 
+/** A class was refused because another active class uses its room at an overlapping time. The message is for the log. */
+export class RoomConflictError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'RoomConflictError';
+  }
+}
+
 /** The key that makes a member's booking, or waiting waitlist entry, unique per class. */
 export function reservationKey(memberId: string, classId: string): string {
   return `${memberId}:${classId}`;
@@ -154,7 +167,7 @@ export interface MemberRepository {
 }
 
 /**
- * The tenant's locations. Classes, facility assets, and maintenance tickets name one of them (`locationId`),
+ * The tenant's locations. Classes, rooms, facility assets, and maintenance tickets name one of them (`locationId`),
  * and a location cannot be removed while any of them does.
  */
 export interface LocationRepository {
@@ -165,20 +178,65 @@ export interface LocationRepository {
   insert(ctx: TenantContext, location: LocationRecord): Promise<void>;
   /** Replaces the stored location that has the same id; does nothing when there is none. */
   save(ctx: TenantContext, location: LocationRecord): Promise<void>;
-  /** Rejects, and removes nothing, while a class, facility asset, or maintenance ticket names a location. */
+  /** Rejects, and removes nothing, while a class, room, facility asset, or maintenance ticket names a location. */
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
+/**
+ * Classes, active and cancelled (`cancelledAt`). Two active classes can never hold the same room at overlapping times:
+ * a write that would do so is rejected with RoomConflictError, and of several concurrent ones at most one succeeds.
+ */
 export interface ClassRepository {
   list(ctx: TenantContext, filter?: { category?: string }): Promise<StudioClass[]>;
   findById(ctx: TenantContext, id: string): Promise<StudioClass | null>;
-  /** Atomically takes one spot. False, and nothing changes, when the class is full or missing. */
+  /** Atomically takes one spot. False, and nothing changes, when the class is full, cancelled, or missing. */
   reserveSpot(ctx: TenantContext, id: string): Promise<boolean>;
   /** Atomically gives one spot back. False, and nothing changes, when the class is already at capacity or missing. */
   releaseSpot(ctx: TenantContext, id: string): Promise<boolean>;
   count(ctx: TenantContext): Promise<number>;
   /** Rejects a class whose id is taken, or whose `locationId` is not one of the tenant's locations. */
   insertMany(ctx: TenantContext, classes: readonly StudioClass[]): Promise<void>;
+  /**
+   * Replaces the stored class that has the same id, `spotsLeft` included; does nothing when there is none. Read and
+   * save it in one unit of work, so no booking is lost in between.
+   */
+  save(ctx: TenantContext, cls: StudioClass): Promise<void>;
+  deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/** The rooms and zones of the tenant's locations. */
+export interface RoomRepository {
+  list(ctx: TenantContext): Promise<Room[]>;
+  findById(ctx: TenantContext, id: string): Promise<Room | null>;
+  /** Rejects a room whose id is taken, or whose name another room of the same location has (ignoring case). */
+  insertMany(ctx: TenantContext, rooms: readonly Room[]): Promise<void>;
+  /**
+   * Replaces the stored room that has the same id; does nothing when there is none. Rejects a name another room of
+   * the location has, and a new location while a class names the room.
+   */
+  save(ctx: TenantContext, room: Room): Promise<void>;
+  /** Rejects, and removes nothing, while a class names a room. */
+  deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/** The tenant's instructor roster. */
+export interface InstructorRepository {
+  list(ctx: TenantContext): Promise<Instructor[]>;
+  findById(ctx: TenantContext, id: string): Promise<Instructor | null>;
+  insertMany(ctx: TenantContext, instructors: readonly Instructor[]): Promise<void>;
+  /** Replaces the stored instructor that has the same id; does nothing when there is none. */
+  save(ctx: TenantContext, instructor: Instructor): Promise<void>;
+  deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/** Requests for a substitute, one date of one class each, kept as history once cancelled or past. */
+export interface ClassSubstitutionRepository {
+  list(ctx: TenantContext): Promise<ClassSubstitution[]>;
+  findById(ctx: TenantContext, id: string): Promise<ClassSubstitution | null>;
+  /** Rejects a request while another one that is not cancelled exists for the same class and date. */
+  insert(ctx: TenantContext, substitution: ClassSubstitution): Promise<void>;
+  /** Replaces the stored request that has the same id; does nothing when there is none. */
+  save(ctx: TenantContext, substitution: ClassSubstitution): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
@@ -336,6 +394,9 @@ export interface Repositories {
   classes: ClassRepository;
   classBookings: ClassBookingRepository;
   classWaitlist: ClassWaitlistRepository;
+  rooms: RoomRepository;
+  instructors: InstructorRepository;
+  classSubstitutions: ClassSubstitutionRepository;
   enrollments: EnrollmentRepository;
   users: UserRepository;
   sessions: SessionRepository;

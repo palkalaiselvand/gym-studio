@@ -56,12 +56,14 @@
       "category": "HIIT",
       "trainer": "Maya Torres",
       "time": "07:00 AM - 07:50 AM",
+      "startTime": "07:00",
       "days": [
         "Mon",
         "Wed",
         "Fri"
       ],
       "duration": "50 mins",
+      "durationMinutes": 50,
       "capacity": 18,
       "spotsLeft": 3,
       "room": "Functional Turf Studio A",
@@ -73,12 +75,14 @@
       "category": "Strength",
       "trainer": "Jordan Cruz",
       "time": "08:00 AM - 09:00 AM",
+      "startTime": "08:00",
       "days": [
         "Tue",
         "Thu",
         "Sat"
       ],
       "duration": "60 mins",
+      "durationMinutes": 60,
       "capacity": 12,
       "spotsLeft": 2,
       "room": "Olympic Platform Lab",
@@ -90,12 +94,14 @@
       "category": "Spin",
       "trainer": "Maya Torres",
       "time": "06:45 PM - 07:35 PM",
+      "startTime": "18:45",
       "days": [
         "Tue",
         "Thu",
         "Fri"
       ],
       "duration": "50 mins",
+      "durationMinutes": 50,
       "capacity": 24,
       "spotsLeft": 6,
       "room": "Cycle Amphitheater",

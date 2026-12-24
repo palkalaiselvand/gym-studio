@@ -21,16 +21,19 @@ import type {
   ClassBooking,
   ClassBookingRepository,
   ClassRepository,
+  ClassSubstitutionRepository,
   ClassWaitlistRepository,
   EnrollmentRecord,
   EnrollmentRepository,
   FacilityAssetRepository,
+  InstructorRepository,
   LicenseRepository,
   MaintenanceTicketRepository,
   MemberRepository,
   OrientationRequestRepository,
   Persistence,
   Repositories,
+  RoomRepository,
   SessionRecord,
   SessionRepository,
   LocationRecord,
@@ -43,7 +46,7 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { DuplicateKeyError, reservationKey } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey, RoomConflictError } from '../../../application/persistence.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -169,7 +172,7 @@ function classRepository(on: TenantScope): ClassRepository {
     findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
     reserveSpot: (ctx, id) => changed(on(ctx),
       `UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb((data->>'spotsLeft')::numeric - 1))
-       WHERE tenant_id = $1 AND id = $2 AND (data->>'spotsLeft')::numeric > 0`,
+       WHERE tenant_id = $1 AND id = $2 AND (data->>'spotsLeft')::numeric > 0 AND NOT data ? 'cancelledAt'`,
       [id]),
     releaseSpot: (ctx, id) => changed(on(ctx),
       `UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb((data->>'spotsLeft')::numeric + 1))
@@ -177,6 +180,40 @@ function classRepository(on: TenantScope): ClassRepository {
       [id]),
     count: (ctx) => count(on(ctx), 'classes'),
     async insertMany(ctx, classes) { await on(ctx).query(sql.insertMany, [json(classes)]); },
+    async save(ctx, cls) { await on(ctx).query(sql.replace, [cls.id, json(cls)]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+function roomRepository(on: TenantScope): RoomRepository {
+  const sql = statements('rooms');
+  return {
+    list: (ctx) => records(on(ctx), sql.list, []),
+    findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
+    async insertMany(ctx, rooms) { await on(ctx).query(sql.insertMany, [json(rooms)]); },
+    async save(ctx, room) { await on(ctx).query(sql.replace, [room.id, json(room)]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+function instructorRepository(on: TenantScope): InstructorRepository {
+  const sql = statements('instructors');
+  return {
+    list: (ctx) => records(on(ctx), sql.list, []),
+    findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
+    async insertMany(ctx, instructors) { await on(ctx).query(sql.insertMany, [json(instructors)]); },
+    async save(ctx, instructor) { await on(ctx).query(sql.replace, [instructor.id, json(instructor)]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+function classSubstitutionRepository(on: TenantScope): ClassSubstitutionRepository {
+  const sql = statements('class_substitutions');
+  return {
+    list: (ctx) => records(on(ctx), sql.list, []),
+    findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
+    async insert(ctx, substitution) { await on(ctx).query(sql.insert, [json(substitution)]); },
+    async save(ctx, substitution) { await on(ctx).query(sql.replace, [substitution.id, json(substitution)]); },
     async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
@@ -402,12 +439,18 @@ function scopeTo(tenantId: string | null): string {
 }
 
 const UNIQUE_VIOLATION = '23505';
+const EXCLUSION_VIOLATION = '23P01';
 
-/** Turns the driver's unique violation into the port's error; every other error stays as it is. */
+/** Turns the driver's unique and exclusion violations into the ports' errors; every other error stays as it is. */
 function portError(error: unknown): unknown {
-  return error instanceof pg.DatabaseError && error.code === UNIQUE_VIOLATION
-    ? new DuplicateKeyError(`Another record has the same key (unique constraint ${error.constraint})`, { cause: error })
-    : error;
+  if (!(error instanceof pg.DatabaseError)) return error;
+  if (error.code === UNIQUE_VIOLATION) {
+    return new DuplicateKeyError(`Another record has the same key (unique constraint ${error.constraint})`, { cause: error });
+  }
+  if (error.code === EXCLUSION_VIOLATION) {
+    return new RoomConflictError(`Another class uses the room at the same time (constraint ${error.constraint})`, { cause: error });
+  }
+  return error;
 }
 
 /** The repositories. Inside a unit of work they use its transaction and serve only its tenant. */
@@ -434,6 +477,9 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     classes: classRepository(on),
     classBookings: classBookingRepository(on),
     classWaitlist: classWaitlistRepository(on),
+    rooms: roomRepository(on),
+    instructors: instructorRepository(on),
+    classSubstitutions: classSubstitutionRepository(on),
     enrollments: enrollmentRepository(on),
     users: userRepository(on),
     sessions: sessionRepository(on),
