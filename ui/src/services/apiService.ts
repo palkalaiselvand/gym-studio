@@ -5,13 +5,21 @@ import type {
   EnrollmentWaiver,
   AuthenticatedUser,
   Branding,
+  CancelledClassNotice,
+  ClassDetails,
+  ClassPlan,
+  ClassSubstitution,
   FacilityAsset,
+  Instructor,
   MaintenanceTicket,
   Member,
   MembershipCancellationReason,
   MembershipFreezeReason,
   OrientationRequest,
+  Room,
+  ScheduledClass,
   StaffAccount,
+  StudioClass,
   StudioDetails,
   LicenseConfig,
   SignedLicenseFile
@@ -57,6 +65,17 @@ async function readResponse<T>(response: Response): Promise<T> {
     throw new Error(json?.error || `Request failed (${response.status})`);
   }
   return json.data as T;
+}
+
+/** Changes the class schedule (staff). */
+async function changeSchedule<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown): Promise<T> {
+  const response = await apiFetch(`/schedule${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000)
+  });
+  return readResponse<T>(response);
 }
 
 export const apiService = {
@@ -414,6 +433,59 @@ export const apiService = {
     csrfToken = result.csrfToken;
     this.isApiOnline = true;
     return result;
+  },
+
+  /** The active classes of the studio the address names, with their open spots right now. */
+  async getClasses(): Promise<ScheduledClass[]> {
+    const response = await apiFetch(publicPath('/classes'), { signal: AbortSignal.timeout(4000) });
+    return readResponse<ScheduledClass[]>(response);
+  },
+
+  /** The member's bookings and waitlist places in classes the studio has cancelled. */
+  async getCancelledClasses(): Promise<CancelledClassNotice[]> {
+    const response = await apiFetch('/classes/cancelled/me', { signal: AbortSignal.timeout(4000) });
+    return readResponse<CancelledClassNotice[]>(response);
+  },
+
+  async getClassPlan(): Promise<ClassPlan> {
+    const response = await apiFetch('/schedule', { signal: AbortSignal.timeout(8000) });
+    return readResponse<ClassPlan>(response);
+  },
+
+  createClass(details: ClassDetails): Promise<StudioClass> {
+    return changeSchedule('POST', '/classes', details);
+  },
+
+  updateClass(id: string, details: ClassDetails): Promise<StudioClass> {
+    return changeSchedule('PUT', `/classes/${encodeURIComponent(id)}`, details);
+  },
+
+  setClassStatus(id: string, status: 'active' | 'cancelled'): Promise<StudioClass> {
+    return changeSchedule('PATCH', `/classes/${encodeURIComponent(id)}/status`, { status });
+  },
+
+  createRoom(room: { name: string; locationId?: string }): Promise<Room> {
+    return changeSchedule('POST', '/rooms', room);
+  },
+
+  updateRoom(id: string, room: Pick<Room, 'name' | 'active'>): Promise<Room> {
+    return changeSchedule('PUT', `/rooms/${encodeURIComponent(id)}`, room);
+  },
+
+  createInstructor(instructor: Pick<Instructor, 'name' | 'specialties'>): Promise<Instructor> {
+    return changeSchedule('POST', '/instructors', instructor);
+  },
+
+  updateInstructor(id: string, instructor: Pick<Instructor, 'name' | 'specialties' | 'active'>): Promise<Instructor> {
+    return changeSchedule('PUT', `/instructors/${encodeURIComponent(id)}`, instructor);
+  },
+
+  requestSubstitute(request: { classId: string; date: string; substituteId?: string }): Promise<ClassSubstitution> {
+    return changeSchedule('POST', '/substitutions', request);
+  },
+
+  updateSubstitution(id: string, change: { status: ClassSubstitution['status']; substituteId?: string }): Promise<ClassSubstitution> {
+    return changeSchedule('PATCH', `/substitutions/${encodeURIComponent(id)}`, change);
   },
 
   async bookClass(classId: string): Promise<void> {

@@ -412,6 +412,177 @@ UPDATE locations SET data = '{"timezone": "Asia/Kolkata"}'::jsonb || data;
 ALTER TABLE locations FORCE ROW LEVEL SECURITY;
 `;
 
+/** The grants, row-level security, and policy every new tenant-owned table needs. `FORCE` is separate: see migration 4. */
+const tenantOwned = (table: string) => `
+GRANT SELECT, INSERT, UPDATE, DELETE ON ${table} TO ${APP_ROLE};
+ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON ${table} USING (${IS_CURRENT_TENANT}) WITH CHECK (${IS_CURRENT_TENANT});`;
+const NOW_TEXT = `to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+// 0011: class times the server can compare (issue #69). Classes had only a text such as "07:00 AM - 07:50 AM";
+// startTime ("07:00") and durationMinutes are read from it. A text in another form, or one that ends before it
+// starts, is left as it is: that class has no known time until staff edit it.
+const MINUTES = (hour: number) => `((part[${hour}]::int % 12) + CASE part[${hour + 2}] WHEN 'PM' THEN 12 ELSE 0 END) * 60 + part[${hour + 1}]::int`;
+const CLASS_TIMES = `
+ALTER TABLE classes NO FORCE ROW LEVEL SECURITY;
+UPDATE classes SET data = classes.data || jsonb_build_object(
+  'startTime', lpad((times.starts / 60)::text, 2, '0') || ':' || lpad((times.starts % 60)::text, 2, '0'),
+  'durationMinutes', times.ends - times.starts)
+FROM (
+  SELECT tenant_id, id, ${MINUTES(1)} AS starts,
+    -- A class that ends at midnight ends with the day.
+    COALESCE(NULLIF(${MINUTES(4)}, 0), 1440) AS ends
+  FROM (
+    SELECT tenant_id, id, regexp_match(data->>'time',
+      '^(0?[1-9]|1[0-2]):([0-5][0-9]) (AM|PM) - (0?[1-9]|1[0-2]):([0-5][0-9]) (AM|PM)$') AS part
+    FROM classes
+  ) AS parsed WHERE part IS NOT NULL
+) AS times
+WHERE times.tenant_id = classes.tenant_id AND times.id = classes.id AND times.ends > times.starts;
+ALTER TABLE classes FORCE ROW LEVEL SECURITY;
+`;
+
+// 0012: the instructor roster and substitute requests (issue #70).
+// - Every trainer name on a class becomes one instructor of that tenant, who teaches the categories of those classes,
+//   and the classes name them (data.instructorId). A class without a trainer name gets none.
+// - An instructor who already teaches two classes at once keeps both: the clash check applies to later changes.
+// - One request that is not cancelled per class and date.
+const INSTRUCTORS = `
+CREATE TABLE instructors (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+${tenantOwned('instructors')}
+
+CREATE TABLE class_substitutions (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  class_id text GENERATED ALWAYS AS (data->>'classId') STORED,
+  instructor_id text GENERATED ALWAYS AS (data->>'instructorId') STORED,
+  substitute_id text GENERATED ALWAYS AS (data->>'substituteId') STORED,
+  PRIMARY KEY (tenant_id, id),
+  CONSTRAINT class_substitutions_class_fk FOREIGN KEY (tenant_id, class_id)
+    REFERENCES classes (tenant_id, id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT class_substitutions_instructor_fk FOREIGN KEY (tenant_id, instructor_id)
+    REFERENCES instructors (tenant_id, id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT class_substitutions_substitute_fk FOREIGN KEY (tenant_id, substitute_id)
+    REFERENCES instructors (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE UNIQUE INDEX class_substitutions_date_key ON class_substitutions (tenant_id, class_id, (data->>'date'))
+  WHERE data->>'status' <> 'cancelled';
+${tenantOwned('class_substitutions')}
+
+ALTER TABLE classes NO FORCE ROW LEVEL SECURITY;
+INSERT INTO instructors (tenant_id, data)
+SELECT tenant_id, jsonb_build_object(
+  'id', 'INS-' || gen_random_uuid(),
+  'name', btrim(data->>'trainer'),
+  'specialties', COALESCE(jsonb_agg(DISTINCT data->'category') FILTER (WHERE data ? 'category'), '[]'),
+  'active', true,
+  'createdAt', ${NOW_TEXT})
+FROM classes WHERE btrim(data->>'trainer') <> '' GROUP BY tenant_id, btrim(data->>'trainer');
+
+UPDATE classes SET data = classes.data || jsonb_build_object('instructorId', instructors.id)
+FROM instructors
+WHERE instructors.tenant_id = classes.tenant_id AND instructors.data->>'name' = btrim(classes.data->>'trainer');
+
+ALTER TABLE classes ADD COLUMN instructor_id text GENERATED ALWAYS AS (data->>'instructorId') STORED;
+ALTER TABLE classes ADD CONSTRAINT classes_instructor_fk FOREIGN KEY (tenant_id, instructor_id)
+  REFERENCES instructors (tenant_id, id) DEFERRABLE INITIALLY DEFERRED;
+CREATE INDEX classes_instructor_idx ON classes (tenant_id, instructor_id);
+
+${['classes', 'instructors', 'class_substitutions'].map((table) => `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+`;
+
+// 0013: rooms, and no two active classes in one room at the same time (issue #71).
+// - The database itself refuses the overlap, however many writers there are: the exclusion constraint
+//   classes_room_free compares classes.room_use, the times of the week the class occupies its room.
+// - No extension is needed (btree_gist would be, to combine "same room" with "overlapping time", and a managed host or
+//   the migration user may not allow it). Instead tenant and room are part of the range itself: each period runs from
+//   "<tenant>/<length>:<room id>/<minute of the week>" to the same with the end minute, as text in byte order. The
+//   length keeps one room's key from being the start of another's, so periods of different rooms never overlap.
+//   Multirange types need PostgreSQL 14 or later. The function has a standard SQL body, which is bound to the type
+//   when it is created, so a restored dump works without a search_path.
+// - A class occupies nothing (NULL) when it has no room, is cancelled, or has no known time.
+// - Every room text on a class becomes one room of its location (ignoring case), and the class reserves it. Where
+//   stored classes already overlap in a room, the first by id gets it. The others keep their room text, bookings, and
+//   place in the class list, but reserve no room (no data.roomId) until staff move them: the schedule shows them so.
+const ROOMS = `
+-- Runs the deferred checks of the rows earlier migrations changed: a table with checks waiting cannot be altered.
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
+
+CREATE TABLE rooms (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  location_id text GENERATED ALWAYS AS (data->>'locationId') STORED NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, location_id, id),
+  CONSTRAINT rooms_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants (id),
+  CONSTRAINT rooms_location_fk FOREIGN KEY (tenant_id, location_id) REFERENCES locations (tenant_id, id)
+);
+CREATE UNIQUE INDEX rooms_name_key ON rooms (tenant_id, location_id, lower(data->>'name'));
+${tenantOwned('rooms')}
+
+CREATE TYPE room_period AS RANGE (subtype = text, collation = "C", multirange_type_name = room_periods);
+CREATE FUNCTION class_room_use(tenant uuid, class jsonb) RETURNS room_periods LANGUAGE sql IMMUTABLE PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT range_agg(room_period(
+    room.key || lpad(starts.minute::text, 5, '0'),
+    room.key || lpad((starts.minute + (class->>'durationMinutes')::int)::text, 5, '0')))
+  FROM (SELECT tenant::text || '/' || length(class->>'roomId') || ':' || (class->>'roomId') || '/' AS key) AS room,
+    jsonb_array_elements_text(class->'days') AS day,
+    LATERAL (SELECT (array_position(ARRAY['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], day) - 1) * 1440
+      + left(class->>'startTime', 2)::int * 60 + right(class->>'startTime', 2)::int AS minute) AS starts
+  WHERE room.key IS NOT NULL AND NOT class ? 'cancelledAt' AND starts.minute IS NOT NULL AND class ? 'durationMinutes';
+END;
+
+ALTER TABLE classes ADD COLUMN room_id text GENERATED ALWAYS AS (data->>'roomId') STORED;
+ALTER TABLE classes ADD COLUMN room_use room_periods GENERATED ALWAYS AS (class_room_use(tenant_id, data)) STORED;
+ALTER TABLE classes ADD CONSTRAINT classes_room_free EXCLUDE USING gist (room_use WITH &&);
+ALTER TABLE classes ADD CONSTRAINT classes_room_fk FOREIGN KEY (tenant_id, location_id, room_id)
+  REFERENCES rooms (tenant_id, location_id, id);
+CREATE INDEX classes_room_idx ON classes (tenant_id, location_id, room_id);
+
+ALTER TABLE classes NO FORCE ROW LEVEL SECURITY;
+INSERT INTO rooms (tenant_id, data)
+SELECT tenant_id, jsonb_build_object(
+  'id', 'ROOM-' || gen_random_uuid(),
+  'locationId', location_id,
+  'name', min(btrim(data->>'room')),
+  'active', true,
+  'createdAt', ${NOW_TEXT})
+FROM classes WHERE btrim(data->>'room') <> '' GROUP BY tenant_id, location_id, lower(btrim(data->>'room'));
+
+DO $$
+DECLARE
+  link record;
+BEGIN
+  FOR link IN
+    SELECT classes.tenant_id, classes.id, rooms.id AS room_id FROM classes
+    JOIN rooms ON rooms.tenant_id = classes.tenant_id AND rooms.location_id = classes.location_id
+      AND lower(rooms.data->>'name') = lower(btrim(classes.data->>'room'))
+    ORDER BY classes.tenant_id, classes.id
+  LOOP
+    BEGIN
+      UPDATE classes SET data = data || jsonb_build_object('roomId', link.room_id)
+      WHERE classes.tenant_id = link.tenant_id AND classes.id = link.id;
+    EXCEPTION WHEN exclusion_violation THEN
+      RAISE NOTICE 'Class % overlaps another class in room %: it reserves no room', link.id, link.room_id;
+    END;
+  END LOOP;
+END $$;
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
+
+ALTER TABLE classes FORCE ROW LEVEL SECURITY;
+ALTER TABLE rooms FORCE ROW LEVEL SECURITY;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -422,5 +593,8 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 7, name: 'platform users', sql: PLATFORM_USERS },
   { version: 8, name: 'platform audit log', sql: PLATFORM_AUDIT },
   { version: 9, name: 'plans', sql: PLANS },
-  { version: 10, name: 'location time zones', sql: LOCATION_TIME_ZONES }
+  { version: 10, name: 'location time zones', sql: LOCATION_TIME_ZONES },
+  { version: 11, name: 'class times', sql: CLASS_TIMES },
+  { version: 12, name: 'instructors', sql: INSTRUCTORS },
+  { version: 13, name: 'rooms', sql: ROOMS }
 ];

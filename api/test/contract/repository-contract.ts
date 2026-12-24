@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DuplicateKeyError,
   reservationKey,
+  RoomConflictError,
   type ClassBooking,
   type EnrollmentRecord,
   type LocationRecord,
@@ -22,11 +23,14 @@ import {
 } from '../../src/application/persistence.js';
 import { systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import type {
+  ClassSubstitution,
   ClassWaitlistEntry,
   FacilityAsset,
+  Instructor,
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  Room,
   StudioClass,
   StudioDetails
 } from '../../src/types.js';
@@ -72,6 +76,22 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 function studioClass(id: string, overrides: Partial<StudioClass> = {}): StudioClass {
   return { ...seedClasses[0], id, ...overrides };
+}
+
+function room(id: string, overrides: Partial<Room> = {}): Room {
+  return { id, locationId: MAIN, name: `Room ${id}`, active: true, createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
+}
+
+function instructor(id: string, overrides: Partial<Instructor> = {}): Instructor {
+  return { id, name: `Instructor ${id}`, specialties: ['Yoga', 'Pilates'], active: true, createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
+}
+
+function substitution(id: string, classId: string, date: string, overrides: Partial<ClassSubstitution> = {}): ClassSubstitution {
+  return {
+    id, classId, date, instructorId: 'INS-1', substituteId: null, status: 'open', createdAt: '2026-12-01T10:00:00.000Z',
+    history: [{ at: '2026-12-01T10:00:00.000Z', action: 'requested', by: 'staff@example.test' }],
+    ...overrides
+  };
 }
 
 function booking(memberId: string, classId: string, id = `BKG-${memberId}-${classId}`): ClassBooking {
@@ -456,6 +476,207 @@ export function repositoryContract(adapter: ContractAdapter): void {
       const released = await Promise.all(Array.from({ length: 12 }, () => repos.classes.releaseSpot(ctx, 'CLS-A')));
       expect(released.filter(Boolean)).toHaveLength(5);
       expect((await repos.classes.findById(ctx, 'CLS-A'))!.spotsLeft).toBe(5);
+    });
+  });
+
+  describe('classes: changes', () => {
+    it('replaces a class on save, and ignores a save for a class that does not exist', async () => {
+      await repos.classes.insertMany(ctx, [studioClass('CLS-A'), studioClass('CLS-B')]);
+      const { startTime: _removed, ...rest } = studioClass('CLS-A', { name: 'Renamed', capacity: 30, spotsLeft: 12 });
+      await repos.classes.save(ctx, rest);
+      await repos.classes.save(ctx, studioClass('CLS-MISSING'));
+      expect(byId(await repos.classes.list(ctx))).toEqual([rest, studioClass('CLS-B')]);
+    });
+
+    it('gives no spot in a cancelled class, but still takes one back', async () => {
+      await repos.classes.insertMany(ctx, [studioClass('CLS-A', { capacity: 3, spotsLeft: 1, cancelledAt: '2026-12-02T10:00:00.000Z' })]);
+      expect(await repos.classes.reserveSpot(ctx, 'CLS-A')).toBe(false);
+      expect(await repos.classes.releaseSpot(ctx, 'CLS-A')).toBe(true);
+      expect((await repos.classes.findById(ctx, 'CLS-A'))!.spotsLeft).toBe(2);
+    });
+  });
+
+  describe('rooms', () => {
+    /** A class in ROOM-1 on Monday and Wednesday, 07:00 to 07:50 unless overridden. */
+    const inRoom = (id: string, overrides: Partial<StudioClass> = {}) =>
+      studioClass(id, { roomId: 'ROOM-1', days: ['Mon', 'Wed'], startTime: '07:00', durationMinutes: 50, ...overrides });
+
+    beforeEach(async () => {
+      await repos.locations.insert(ctx, location('LOC-SECOND', ctx.tenantId));
+      await repos.rooms.insertMany(ctx, [room('ROOM-1'), room('ROOM-2'), room('ROOM-FAR', { locationId: 'LOC-SECOND' })]);
+    });
+
+    it('stores rooms whole, finds them, and replaces one on save', async () => {
+      await repos.rooms.save(ctx, room('ROOM-2', { name: 'Loft', active: false }));
+      await repos.rooms.save(ctx, room('ROOM-MISSING'));
+      expect(byId(await repos.rooms.list(ctx))).toEqual([room('ROOM-1'), room('ROOM-2', { name: 'Loft', active: false }), room('ROOM-FAR', { locationId: 'LOC-SECOND' })]);
+      expect(await repos.rooms.findById(ctx, 'ROOM-1')).toEqual(room('ROOM-1'));
+      expect(await repos.rooms.findById(ctx, 'ROOM-MISSING')).toBeNull();
+    });
+
+    it('keeps ids unique, and names unique within a location, ignoring case', async () => {
+      await expect(repos.rooms.insertMany(ctx, [room('ROOM-3'), room('ROOM-1', { name: 'Other' })])).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.rooms.insertMany(ctx, [room('ROOM-3', { name: 'room room-1' })])).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.rooms.save(ctx, room('ROOM-2', { name: 'ROOM ROOM-1' }))).rejects.toThrow(DuplicateKeyError);
+      expect(await repos.rooms.list(ctx)).toHaveLength(3);
+      // Another location may use the name.
+      await repos.rooms.insertMany(ctx, [room('ROOM-3', { name: 'Room ROOM-1', locationId: 'LOC-SECOND' })]);
+    });
+
+    it('refuses a room or a class at a location or in a room that is not theirs', async () => {
+      await expect(repos.rooms.insertMany(ctx, [room('ROOM-3', { locationId: 'LOC-UNKNOWN' })])).rejects.toThrow();
+      await expect(repos.rooms.save(ctx, room('ROOM-1', { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      for (const roomId of ['ROOM-UNKNOWN', 'ROOM-FAR']) {
+        await expect(repos.classes.insertMany(ctx, [inRoom('CLS-A', { roomId })])).rejects.toThrow();
+      }
+      // A room of tenant A, named by tenant B's record.
+      await expect(repos.classes.insertMany(tenantB, [inRoom('CLS-A')])).rejects.toThrow();
+      await repos.classes.insertMany(ctx, [inRoom('CLS-A')]);
+      await expect(repos.classes.save(ctx, inRoom('CLS-A', { roomId: 'ROOM-FAR' }))).rejects.toThrow();
+      expect((await repos.classes.findById(ctx, 'CLS-A'))!.roomId).toBe('ROOM-1');
+      expect(await repos.classes.count(tenantB)).toBe(0);
+    });
+
+    it('neither deletes nor moves a room that a class names', async () => {
+      await repos.classes.insertMany(ctx, [inRoom('CLS-A')]);
+      await expect(repos.rooms.deleteAll(ctx)).rejects.toThrow();
+      await expect(repos.rooms.save(ctx, room('ROOM-1', { locationId: 'LOC-SECOND' }))).rejects.toThrow();
+      await expect(repos.locations.deleteAll(ctx)).rejects.toThrow();
+      await repos.rooms.save(ctx, room('ROOM-2', { locationId: 'LOC-SECOND' }));
+      await repos.classes.deleteAll(ctx);
+      // The rooms still hold the locations.
+      await expect(repos.locations.deleteAll(ctx)).rejects.toThrow();
+      await repos.rooms.deleteAll(ctx);
+      await repos.locations.deleteAll(ctx);
+      expect(await repos.rooms.list(ctx)).toEqual([]);
+    });
+
+    it('refuses a class that overlaps another active class in its room', async () => {
+      await repos.classes.insertMany(ctx, [inRoom('CLS-A')]);
+      const overlapping: Array<Partial<StudioClass>> = [
+        {}, { days: ['Wed'] }, { startTime: '06:30', durationMinutes: 31 }, { startTime: '07:49', durationMinutes: 5 }, { startTime: '06:00', durationMinutes: 180 }
+      ];
+      for (const overrides of overlapping) {
+        await expect(repos.classes.insertMany(ctx, [inRoom('CLS-X', overrides)]), JSON.stringify(overrides)).rejects.toThrow(RoomConflictError);
+      }
+      // Neither can be stored when both are new and overlap.
+      await expect(repos.classes.insertMany(ctx, [inRoom('CLS-X', { days: ['Fri'] }), inRoom('CLS-Y', { days: ['Fri'] })])).rejects.toThrow(RoomConflictError);
+      expect(ids(await repos.classes.list(ctx))).toEqual(['CLS-A']);
+    });
+
+    it('accepts classes that share a room at other times, or a time in other rooms', async () => {
+      const free = [
+        inRoom('CLS-A'),
+        inRoom('CLS-BEFORE', { startTime: '06:00', durationMinutes: 60 }),
+        inRoom('CLS-AFTER', { startTime: '07:50' }),
+        inRoom('CLS-OTHER-DAY', { days: ['Tue', 'Sun'], startTime: '23:00', durationMinutes: 60 }),
+        inRoom('CLS-OTHER-ROOM', { roomId: 'ROOM-2' }),
+        inRoom('CLS-CANCELLED', { cancelledAt: '2026-12-02T10:00:00.000Z' }),
+        // No known time: it reserves nothing.
+        inRoom('CLS-NO-TIME', { startTime: undefined, durationMinutes: undefined }),
+        studioClass('CLS-NO-ROOM'),
+        studioClass('CLS-NO-ROOM-EITHER')
+      ];
+      await repos.classes.insertMany(ctx, free);
+      expect(ids(await repos.classes.list(ctx))).toEqual(ids(free));
+      // Another tenant has a room of the same id.
+      await repos.rooms.insertMany(tenantB, [room('ROOM-1')]);
+      await repos.classes.insertMany(tenantB, [inRoom('CLS-A')]);
+    });
+
+    it('checks the room again when a class changes, and frees it when the class is cancelled', async () => {
+      await repos.classes.insertMany(ctx, [inRoom('CLS-A'), inRoom('CLS-B', { startTime: '09:00' })]);
+      await expect(repos.classes.save(ctx, inRoom('CLS-B', { startTime: '07:30' }))).rejects.toThrow(RoomConflictError);
+      expect(await repos.classes.findById(ctx, 'CLS-B')).toEqual(inRoom('CLS-B', { startTime: '09:00' }));
+      // Its own time does not count against it.
+      await repos.classes.save(ctx, inRoom('CLS-B', { startTime: '09:10' }));
+
+      await repos.classes.save(ctx, inRoom('CLS-A', { cancelledAt: '2026-12-02T10:00:00.000Z' }));
+      await repos.classes.save(ctx, inRoom('CLS-B'));
+      await expect(repos.classes.save(ctx, inRoom('CLS-A'))).rejects.toThrow(RoomConflictError);
+    });
+
+    it('lets exactly one of several concurrent classes have the room', async () => {
+      const outside = await settle(['CLS-1', 'CLS-2', 'CLS-3', 'CLS-4'].map((id, index) =>
+        repos.classes.insertMany(ctx, [inRoom(id, { startTime: `07:${index}0` })])));
+      expect(outside.fulfilled).toHaveLength(1);
+      expect(await repos.classes.count(ctx)).toBe(1);
+
+      const results = await Promise.allSettled(['CLS-5', 'CLS-6', 'CLS-7', 'CLS-8'].map((id) =>
+        persistence.unitOfWork.run(ctx, (tx) => tx.classes.insertMany(ctx, [inRoom(id, { roomId: 'ROOM-2' })]))));
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      for (const result of results) {
+        if (result.status === 'rejected') expect(result.reason).toBeInstanceOf(RoomConflictError);
+      }
+      expect(await repos.classes.count(ctx)).toBe(2);
+    });
+
+    it('lets exactly one of two classes move into the same free time at once', async () => {
+      await repos.classes.insertMany(ctx, [inRoom('CLS-1', { days: ['Fri'] }), inRoom('CLS-2', { days: ['Sat'] })]);
+      const moves = await settle(['CLS-1', 'CLS-2'].map((id) => repos.classes.save(ctx, inRoom(id, { days: ['Sun'] }))));
+      expect(moves.fulfilled).toHaveLength(1);
+      expect((await repos.classes.list(ctx)).filter((cls) => cls.days.includes('Sun'))).toHaveLength(1);
+    });
+  });
+
+  describe('instructors', () => {
+    it('stores instructors whole, finds them, replaces one on save, and deletes them all', async () => {
+      await repos.instructors.insertMany(ctx, [instructor('INS-1'), instructor('INS-2')]);
+      await expect(repos.instructors.insertMany(ctx, [instructor('INS-3'), instructor('INS-1')])).rejects.toThrow(DuplicateKeyError);
+      await repos.instructors.save(ctx, instructor('INS-2', { name: 'Renamed', active: false }));
+      await repos.instructors.save(ctx, instructor('INS-MISSING'));
+      expect(byId(await repos.instructors.list(ctx))).toEqual([instructor('INS-1'), instructor('INS-2', { name: 'Renamed', active: false })]);
+      expect(await repos.instructors.findById(ctx, 'INS-1')).toEqual(instructor('INS-1'));
+      expect(await repos.instructors.findById(ctx, 'INS-MISSING')).toBeNull();
+      await repos.instructors.deleteAll(ctx);
+      expect(await repos.instructors.list(ctx)).toEqual([]);
+    });
+  });
+
+  describe('class substitutions', () => {
+    beforeEach(async () => {
+      await parents(ctx);
+      await repos.instructors.insertMany(ctx, [instructor('INS-1'), instructor('INS-2')]);
+    });
+
+    it('stores requests whole, finds them, replaces one on save, and deletes them all', async () => {
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-1', 'CLS-A', '2026-12-07'));
+      const assigned = substitution('SUB-1', 'CLS-A', '2026-12-07', { status: 'assigned', substituteId: 'INS-2' });
+      await repos.classSubstitutions.save(ctx, assigned);
+      await repos.classSubstitutions.save(ctx, substitution('SUB-MISSING', 'CLS-A', '2026-12-14'));
+      expect(await repos.classSubstitutions.list(ctx)).toEqual([assigned]);
+      expect(await repos.classSubstitutions.findById(ctx, 'SUB-1')).toEqual(assigned);
+      expect(await repos.classSubstitutions.findById(ctx, 'SUB-MISSING')).toBeNull();
+      await repos.classSubstitutions.deleteAll(ctx);
+      expect(await repos.classSubstitutions.list(ctx)).toEqual([]);
+    });
+
+    it('accepts one request per class and date that is not cancelled, even when they race', async () => {
+      const race = await settle(['SUB-1', 'SUB-2', 'SUB-3'].map((id) => repos.classSubstitutions.insert(ctx, substitution(id, 'CLS-A', '2026-12-07'))));
+      expect(race.fulfilled).toHaveLength(1);
+      const [first] = await repos.classSubstitutions.list(ctx);
+      await expect(repos.classSubstitutions.insert(ctx, substitution('SUB-9', 'CLS-A', '2026-12-07'))).rejects.toThrow(DuplicateKeyError);
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-OTHER-DAY', 'CLS-A', '2026-12-09'));
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-OTHER-CLASS', 'CLS-B', '2026-12-07'));
+      await repos.classSubstitutions.save(ctx, { ...first, status: 'cancelled' });
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-9', 'CLS-A', '2026-12-07'));
+      expect(await repos.classSubstitutions.list(ctx)).toHaveLength(4);
+    });
+
+    it('names classes and instructors that exist', async () => {
+      const refused = [
+        substitution('SUB-1', 'CLS-MISSING', '2026-12-07'),
+        substitution('SUB-1', 'CLS-A', '2026-12-07', { instructorId: 'INS-MISSING' }),
+        substitution('SUB-1', 'CLS-A', '2026-12-07', { substituteId: 'INS-MISSING', status: 'assigned' })
+      ];
+      for (const request of refused) await expect(repos.classSubstitutions.insert(ctx, request)).rejects.toThrow();
+      await expect(repos.classes.insertMany(ctx, [studioClass('CLS-C', { instructorId: 'INS-MISSING' })])).rejects.toThrow();
+      expect(await repos.classSubstitutions.list(ctx)).toEqual([]);
+
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-1', 'CLS-A', '2026-12-07'));
+      await expect(repos.classes.deleteAll(ctx)).rejects.toThrow();
+      await expect(repos.instructors.deleteAll(ctx)).rejects.toThrow();
+      expect(await repos.instructors.list(ctx)).toHaveLength(2);
     });
   });
 
@@ -1011,7 +1232,10 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.members.insertMany(tenant, [...seedMembers, { ...seedMembers[0], id: 'MEM-1' }]);
       await repos.locations.insert(tenant, location('LOC-SECOND', tenant.tenantId));
       await repos.settings.saveStudioProfile(tenant, { name: `Studio ${tenant.tenantId}` } as never);
+      await repos.rooms.insertMany(tenant, [room('ROOM-1')]);
+      await repos.instructors.insertMany(tenant, [instructor('INS-1')]);
       await repos.classes.insertMany(tenant, seedClasses);
+      await repos.classSubstitutions.insert(tenant, substitution('SUB-1', seedClasses[0].id, '2026-12-07'));
       await repos.classBookings.insert(tenant, booking('MEM-1', seedClasses[0].id));
       await repos.classWaitlist.insert(tenant, waitlistEntry('MEM-1', seedClasses[1].id, '2026-12-01T10:00:00.000Z'));
       await repos.enrollments.insert(tenant, enrollment('ENR-1', 'MEM-1'));
@@ -1032,6 +1256,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.locations.list(tenant)).toEqual([location(MAIN, tenant.tenantId)]);
       expect(await repos.settings.getStudioProfile(tenant)).toBeNull();
       expect(await repos.classes.list(tenant)).toEqual([]);
+      expect(await repos.rooms.list(tenant)).toEqual([]);
+      expect(await repos.instructors.list(tenant)).toEqual([]);
+      expect(await repos.classSubstitutions.list(tenant)).toEqual([]);
       expect(await repos.classBookings.list(tenant)).toEqual([]);
       expect(await repos.classWaitlist.list(tenant)).toEqual([]);
       expect(await repos.enrollments.findByMember(tenant, 'MEM-1')).toBeNull();
@@ -1073,7 +1300,11 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.orientationRequests.deleteAll(tenantB);
       await repos.maintenanceTickets.deleteAll(tenantB);
       await repos.members.deleteAll(tenantB);
+      await repos.classes.save(tenantB, { ...seedClasses[0], name: 'Tenant B' });
+      await repos.classSubstitutions.deleteAll(tenantB);
       await repos.classes.deleteAll(tenantB);
+      await repos.rooms.deleteAll(tenantB);
+      await repos.instructors.deleteAll(tenantB);
       await repos.enrollments.deleteAll(tenantB);
       await repos.users.delete(tenantB, 'USR-1');
       await repos.sessions.deleteForUser(tenantB, 'USR-1');
@@ -1085,7 +1316,10 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.classBookings.findForMember(ctx, 'MEM-1', seedClasses[0].id)).toMatchObject({ cancellationStarted: false });
       expect(await repos.locations.count(ctx)).toBe(2);
       expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: `Studio ${ctx.tenantId}` });
-      expect(await repos.classes.count(ctx)).toBe(seedClasses.length);
+      expect(byId(await repos.classes.list(ctx))).toEqual(byId(seedClasses));
+      expect(await repos.rooms.list(ctx)).toHaveLength(1);
+      expect(await repos.instructors.list(ctx)).toHaveLength(1);
+      expect(await repos.classSubstitutions.list(ctx)).toHaveLength(1);
       expect(await repos.classWaitlist.count(ctx)).toBe(1);
       expect(await repos.enrollments.count(ctx)).toBe(1);
       expect(await repos.users.count(ctx)).toBe(1);

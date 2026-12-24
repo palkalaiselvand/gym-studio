@@ -47,6 +47,7 @@ beforeEach(() => {
   vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'active' } as LicenseConfig);
   vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
   vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([]);
+  vi.spyOn(apiService, 'getClassPlan').mockResolvedValue({ classes: [], rooms: [], instructors: [], substitutions: [], locations: [] });
 });
 
 describe('member table', () => {
@@ -283,5 +284,23 @@ describe('license banner', () => {
       new File([JSON.stringify({ payload, signature: 's' })], 'license.json', { type: 'application/json' })
     );
     await waitFor(() => expect(screen.queryByText(/license renewal required/i)).not.toBeInTheDocument());
+  });
+});
+
+describe('class schedule', () => {
+  it('opens for every staff role, to change only for those who manage members', async () => {
+    const { unmount } = renderDashboard();
+    await userEvent.click(screen.getByRole('button', { name: 'Class schedule' }));
+    expect(await screen.findByRole('button', { name: 'Add a class' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide class schedule' }));
+    expect(screen.queryByRole('heading', { name: 'Class schedule' })).not.toBeInTheDocument();
+    unmount();
+
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Class schedule' }));
+    expect(await screen.findByText('There are no classes yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add a class' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByRole('heading', { name: 'Class schedule' })).not.toBeInTheDocument();
   });
 });

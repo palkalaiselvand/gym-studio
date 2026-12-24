@@ -1,10 +1,10 @@
 import { Router, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { hasStudioAccess } from '../membership.js';
-import { repositories, reservationKey, unitOfWork, type ClassBooking, type Repositories } from '../application/persistence.js';
-import { renumberWaitlist } from '../application/waitlist.js';
-import type { TenantContext } from '../application/tenancy.js';
-import type { ClassWaitlistEntry } from '../types.js';
+import { listActiveClasses } from '../application/class-list.js';
+import { repositories, reservationKey, unitOfWork, type ClassBooking } from '../application/persistence.js';
+import { fillOpenSpots, renumberWaitlist } from '../application/waitlist.js';
+import type { CancelledClassNotice, ClassWaitlistEntry } from '../types.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import { requirePlanFeature } from '../plan-feature.js';
 import { HttpError, respondToError } from '../http/errors.js';
@@ -14,47 +14,15 @@ import { classListQuery } from '../http/schemas.js';
 const router = Router();
 const ALREADY_BOOKED = 'You already have a reservation for this class';
 const ALREADY_WAITING = 'You are already on the waitlist for this class';
+const CLASS_CANCELLED = 'The studio has cancelled this class';
 
-/** Books the next waiting member into a freed spot. Runs inside the cancellation's unit of work. */
-async function promoteNextWaitlistedMember(ctx: TenantContext, repos: Repositories, classId: string): Promise<string | null> {
-  const { classBookings, classWaitlist, classes } = repos;
-  const [next] = await classWaitlist.listWaiting(ctx, classId);
-  if (!next) {
-    return null;
-  }
-
-  // The waiting member exists: deleting a member removes its waitlist entries (a foreign key guarantees it).
-  if (await classBookings.findForMember(ctx, next.memberId, classId)) {
-    await classWaitlist.markCancelled(ctx, next.id, new Date().toISOString());
-    return null;
-  }
-
-  // No spot left (it was taken again): the member keeps waiting.
-  if (!await classes.reserveSpot(ctx, classId)) {
-    return null;
-  }
-
-  await classBookings.insert(ctx, {
-    id: randomUUID(),
-    bookingKey: reservationKey(next.memberId, classId),
-    classId,
-    memberId: next.memberId,
-    cancellationStarted: false,
-    createdAt: new Date().toISOString()
-  });
-  await classWaitlist.markPromoted(ctx, next.id, new Date().toISOString());
-  await renumberWaitlist(ctx, repos, classId);
-
-  return next.memberId;
-}
-
-// GET /api/classes - List all classes
+// GET /api/classes - List the active classes
 export async function listClasses(req: Request, res: Response) {
   try {
     const { category } = readQuery(req, classListQuery);
     const filter = category && category !== 'ALL' ? { category } : undefined;
 
-    const classes = await repositories().classes.list(tenantContext(req), filter);
+    const classes = await listActiveClasses(tenantContext(req), repositories(), filter);
     res.json({ success: true, count: classes.length, data: classes });
   } catch (error) {
     respondToError(req, res, error, 'Classes could not be loaded');
@@ -78,6 +46,26 @@ router.get('/waitlist/me', requireAuth, requireRoles('member'), async (req: Requ
     res.json({ success: true, data: waitlist.map((entry) => entry.classId) });
   } catch (error) {
     respondToError(req, res, error, 'Class waitlist could not be loaded');
+  }
+});
+
+// The member's places in classes the studio has cancelled, which the class list no longer shows.
+router.get('/cancelled/me', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
+  try {
+    const ctx = tenantContext(req);
+    const memberId = req.authUser!.memberId!;
+    const repos = repositories();
+    const [classes, bookings, waitlist] = await Promise.all([
+      repos.classes.list(ctx), repos.classBookings.listForMember(ctx, memberId), repos.classWaitlist.listWaitingForMember(ctx, memberId)
+    ]);
+    const booked = new Set(bookings.map((booking) => booking.classId));
+    const waiting = new Set(waitlist.map((entry) => entry.classId));
+    const notices: CancelledClassNotice[] = classes
+      .filter((cls) => cls.cancelledAt !== undefined && (booked.has(cls.id) || waiting.has(cls.id)))
+      .map((cls) => ({ classId: cls.id, name: cls.name, status: booked.has(cls.id) ? 'booked' : 'waiting' }));
+    res.json({ success: true, data: notices });
+  } catch (error) {
+    respondToError(req, res, error, 'Cancelled classes could not be loaded');
   }
 });
 
@@ -139,7 +127,11 @@ router.post('/:id/waitlist', requireAuth, requireRoles('member'), requirePlanFea
       if ((await tx.classWaitlist.findForMember(ctx, memberId, id))?.status === 'waiting') {
         throw new HttpError(409, ALREADY_WAITING);
       }
-      if ((await tx.classes.findById(ctx, id))!.spotsLeft > 0) {
+      const now = (await tx.classes.findById(ctx, id))!;
+      if (now.cancelledAt !== undefined) {
+        throw new HttpError(409, CLASS_CANCELLED);
+      }
+      if (now.spotsLeft > 0) {
         throw new HttpError(409, 'This class still has open spots. Please book directly instead of joining the waitlist.');
       }
 
@@ -226,7 +218,8 @@ router.post('/:id/book', requireAuth, requireRoles('member'), requirePlanFeature
       };
       await tx.classBookings.insert(ctx, booking);
       if (!await tx.classes.reserveSpot(ctx, id)) {
-        throw new HttpError(409, 'Class is completely booked');
+        const { cancelledAt } = (await tx.classes.findById(ctx, id))!;
+        throw new HttpError(409, cancelledAt === undefined ? 'Class is completely booked' : CLASS_CANCELLED);
       }
       return { booking, refreshed: await tx.classes.findById(ctx, id) };
     });
@@ -270,7 +263,8 @@ router.post('/:id/cancel', requireAuth, requireRoles('member'), async (req: Requ
       }
       await tx.classBookings.delete(ctx, booking.id);
       const refreshed = await tx.classes.findById(ctx, id);
-      return { refreshed, promotedMemberId: await promoteNextWaitlistedMember(ctx, tx, id) };
+      const [promotedMemberId = null] = await fillOpenSpots(ctx, tx, id);
+      return { refreshed, promotedMemberId };
     });
 
     res.json({

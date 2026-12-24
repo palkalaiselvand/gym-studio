@@ -172,6 +172,7 @@ describe('seedDefaultData', () => {
 
   it('reads a studio profile that has no main location', async () => {
     await repos.classes.deleteAll(ctx);
+    await repos.rooms.deleteAll(ctx);
     await repos.maintenanceTickets.deleteAll(ctx);
     await repos.facilityAssets.deleteAll(ctx);
     await repos.locations.deleteAll(ctx);

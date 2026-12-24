@@ -19,7 +19,7 @@ import {
 import type { Member, StudioDetails } from '../../types';
 import { DigitalPassCard } from './DigitalPassCard';
 import { StudioDetailsView } from './StudioDetailsView';
-import { ClassScheduleView } from './ClassScheduleView';
+import { LiveClassSchedule } from './LiveClassSchedule';
 import { EditProfileModal } from './EditProfileModal';
 import { MembershipLifecyclePanel } from './MembershipLifecyclePanel';
 import { OrientationRequestPanel } from './OrientationRequestPanel';
@@ -461,8 +461,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
               Your reservations could not be loaded, so classes you already booked may look open. Refresh the page to try again.
             </div>
           )}
-          <ClassScheduleView
-            classes={studio.classes}
+          <LiveClassSchedule
             bookedClassIds={bookedClassIds}
             waitlistedClassIds={waitlistedClassIds}
             bookingDisabled={!membershipAllowsAccess}

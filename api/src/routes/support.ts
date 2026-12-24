@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { getPersistence, repositories } from '../application/persistence.js';
-import { getStudio } from '../application/studio.js';
+import { getStudioWithClasses } from '../application/studio.js';
 import { getLicense } from '../license.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import { respondToError } from '../http/errors.js';
@@ -70,10 +70,10 @@ router.get('/export', requireAuth, requireRoles('admin'), async (req: Request, r
   try {
     const ctx = tenantContext(req);
     const repos = repositories();
-    const [members, studio, classes, bookings, waitlist, enrollments, assets, tickets, users, branding, orientations, locations] =
+    const [members, studio, classes, bookings, waitlist, enrollments, assets, tickets, users, branding, orientations, locations, rooms, instructors, substitutions] =
       await Promise.all([
         repos.members.list(ctx),
-        getStudio(ctx, repos),
+        getStudioWithClasses(ctx, repos),
         repos.classes.list(ctx),
         repos.classBookings.list(ctx),
         repos.classWaitlist.list(ctx),
@@ -83,7 +83,10 @@ router.get('/export', requireAuth, requireRoles('admin'), async (req: Request, r
         repos.users.list(ctx),
         repos.settings.getBranding(ctx),
         repos.orientationRequests.list(ctx),
-        repos.locations.list(ctx)
+        repos.locations.list(ctx),
+        repos.rooms.list(ctx),
+        repos.instructors.list(ctx),
+        repos.classSubstitutions.list(ctx)
       ]);
 
     const filename = `gym-studio-export-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
@@ -110,6 +113,9 @@ router.get('/export', requireAuth, requireRoles('admin'), async (req: Request, r
         // Every location, the main one first.
         locations,
         classes,
+        rooms,
+        instructors,
+        classSubstitutions: substitutions,
         classBookings: bookings,
         classWaitlist: waitlist,
         enrollments,

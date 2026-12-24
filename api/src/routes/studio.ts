@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { Router, Request, Response } from 'express';
 import { repositories, unitOfWork } from '../application/persistence.js';
-import { getStudio, saveStudio } from '../application/studio.js';
+import { getStudio, getStudioWithClasses, saveStudio } from '../application/studio.js';
 import type { StudioDetails } from '../types.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import { checkPlanFeature } from '../plan-feature.js';
@@ -15,7 +15,7 @@ const NETWORK_FIELDS = ['partnerGyms', 'merchantPerks', 'loyaltySummary'] as con
 // GET /api/studio - Get studio information, facilities, hours and trainers
 export async function getStudioDetails(req: Request, res: Response) {
   try {
-    const studio = await getStudio(tenantContext(req), repositories());
+    const studio = await getStudioWithClasses(tenantContext(req), repositories());
 
     if (!studio) {
       return res.status(404).json({ success: false, error: 'Studio information not found' });
@@ -43,7 +43,7 @@ router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Re
       // This never adds to a tenant's locations: the first one is created only while there is none, and every plan
       // allows one.
       await saveStudio(ctx, { ...current, ...updates }, repos);
-      return getStudio(ctx, repos);
+      return getStudioWithClasses(ctx, repos);
     });
 
     res.json({ success: true, data: refreshed });

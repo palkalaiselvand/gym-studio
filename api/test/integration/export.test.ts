@@ -30,14 +30,17 @@ describe('admin data export', () => {
     expect(Object.keys(response.body.data).sort()).toEqual([
       'branding',
       'classBookings',
+      'classSubstitutions',
       'classWaitlist',
       'classes',
       'enrollments',
       'facilityAssets',
+      'instructors',
       'locations',
       'maintenanceTickets',
       'members',
       'orientationRequests',
+      'rooms',
       'studios',
       'userAccounts'
     ]);
@@ -52,6 +55,10 @@ describe('admin data export', () => {
     expect(data.studios).toHaveLength(1);
     expect(data.locations).toEqual([expect.objectContaining({ name: 'Main location', timezone: 'Asia/Kolkata', address: data.studios[0].address })]);
     expect(data.classes).toHaveLength(5);
+    expect(data.studios[0].classes).toHaveLength(5);
+    expect(data.rooms).toHaveLength(5);
+    expect(data.instructors.length).toBeGreaterThan(0);
+    expect(data.classSubstitutions).toEqual([]);
     expect(data.userAccounts.map((user: { email: string }) => user.email)).toEqual(
       expect.arrayContaining([ADMIN.email, member.email])
     );

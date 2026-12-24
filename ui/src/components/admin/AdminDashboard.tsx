@@ -8,7 +8,8 @@ import {
   AlertTriangle,
   RefreshCw,
   Users,
-  Palette
+  Palette,
+  CalendarDays
 } from 'lucide-react';
 import type { FacilityAsset, LicenseConfig, MaintenanceTicket, Member, MembershipStatus } from '../../types';
 import { apiService } from '../../services/apiService';
@@ -19,6 +20,7 @@ import { TeamAccessPanel } from './TeamAccessPanel';
 import { BrandingPanel } from './BrandingPanel';
 import { FacilityOperationsPanel } from './FacilityOperationsPanel';
 import { OrientationRequestsPanel } from './OrientationRequestsPanel';
+import { ClassSchedulePanel } from './ClassSchedulePanel';
 import { useBranding } from '../../branding/branding';
 
 interface AdminDashboardProps {
@@ -67,6 +69,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [memberToDelete, setMemberToDelete] = useState<Member | null>(null);
   const [isTeamAccessOpen, setIsTeamAccessOpen] = useState(false);
   const [isBrandingOpen, setIsBrandingOpen] = useState(false);
+  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   // Null until loaded, and after a failed load.
   const [facility, setFacility] = useState<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[] } | null>(null);
   const [facilityError, setFacilityError] = useState('');
@@ -243,6 +246,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span>Enroll New Member</span>
           </button>
         )}
+        <button className="btn-secondary" aria-expanded={isScheduleOpen} onClick={() => setIsScheduleOpen((open) => !open)}>
+          <CalendarDays size={16} /><span>{isScheduleOpen ? 'Hide class schedule' : 'Class schedule'}</span>
+        </button>
         {canManageTeam && (
           <button className="btn-secondary" onClick={() => setIsTeamAccessOpen((open) => !open)}>
             <Users size={16} /><span>{isTeamAccessOpen ? 'Hide team access' : 'Manage team access'}</span>
@@ -255,6 +261,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
       </div>
 
+      {isScheduleOpen && <ClassSchedulePanel canEdit={canManageMembers} onBack={() => setIsScheduleOpen(false)} onToast={onToast} />}
       {isTeamAccessOpen && canManageTeam && <TeamAccessPanel onBack={() => setIsTeamAccessOpen(false)} />}
       {isBrandingOpen && canManageTeam && <BrandingPanel onBack={() => setIsBrandingOpen(false)} onLicenseUpdated={setLicense} />}
 

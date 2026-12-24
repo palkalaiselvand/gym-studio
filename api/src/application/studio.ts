@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import type { StudioDetails } from '../types.js';
 import { LOCATION_FIELDS, type LocationField, type LocationRecord, type Repositories, type StudioProfile } from './persistence.js';
+import { isActive } from './schedule.js';
 import type { TenantContext } from './tenancy.js';
 
 /** The name the main location gets when this module creates it. Admins can rename it (routes/locations.ts). */
@@ -34,6 +35,15 @@ export async function getStudio(ctx: TenantContext, repos: Repositories): Promis
   if (!profile) return null;
   const [main] = await repos.locations.list(ctx);
   return { ...profileOf(profile), ...locationFields(main ?? {}) } as StudioDetails;
+}
+
+/**
+ * The studio record as the API answers with it: its classes are the active ones of the class list. A profile saved
+ * by an earlier version can hold a copy of the classes, which this replaces.
+ */
+export async function getStudioWithClasses(ctx: TenantContext, repos: Repositories): Promise<StudioDetails | null> {
+  const [studio, classes] = await Promise.all([getStudio(ctx, repos), repos.classes.list(ctx)]);
+  return studio && { ...studio, classes: classes.filter(isActive) };
 }
 
 /**
