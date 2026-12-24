@@ -213,6 +213,48 @@ The Phase 3–5 implementations are first slices. The following gaps against Pil
 4. **Network (Pillar 5):** reciprocity rules and a usage ledger across a tenant's locations, then opt-in cross-tenant agreements.
 5. **Location scoping:** restrict staff to assigned locations.
 
+### 8.2 Deferred items to revisit (2026-12-24)
+These items cannot be finished by code alone. The owner asked to close their GitHub issues and track them here instead. **Closed here means deferred, not done:** the Phase 6 exit criteria, the go-live gate above, and the Phase 7 scope still apply in full. When an item's need is met, reopen its issue and remove its row.
+
+**Sign-off drill or review by people**
+
+| Issue | Item | Needed to resume | Revisit |
+|---|---|---|---|
+| [#46](https://github.com/palkalaiselvand/gym-studio/issues/46) | Independent security review of tenant isolation | A reviewer who did not build it, with access to the code and a running environment. | Before Phase 6 exit |
+| [#47](https://github.com/palkalaiselvand/gym-studio/issues/47) | Onboarding drill: new studio live in 30 minutes or less | Someone outside engineering, on a deployed environment. | Before Phase 6 exit |
+| [#48](https://github.com/palkalaiselvand/gym-studio/issues/48) | Sales sign-off on demo tenants | A salesperson, on a deployed environment. | Before Phase 6 exit |
+| [#49](https://github.com/palkalaiselvand/gym-studio/issues/49) | Suspension drill sign-off | Someone to run it on a deployed environment. | Before Phase 6 exit |
+| [#50](https://github.com/palkalaiselvand/gym-studio/issues/50) | Backup restore drill and tenant export/delete drill | The chosen hosting and a real backup to restore. | Before Phase 6 exit |
+
+**Owner decision**
+
+| Issue | Item | Needed to resume | Revisit |
+|---|---|---|---|
+| [#51](https://github.com/palkalaiselvand/gym-studio/issues/51) | Seat counts and limits per plan | Final commercial numbers for each plan. | Before the first paying tenant |
+| [#52](https://github.com/palkalaiselvand/gym-studio/issues/52) | Hosting provider, region, PostgreSQL and object store | A choice of provider and region. | Before any deployment |
+| [#53](https://github.com/palkalaiselvand/gym-studio/issues/53) | Data processing agreement, terms, privacy policy, subprocessors, retention | Legal advice and approved documents. | Before the first paying tenant stores real member data |
+| [#54](https://github.com/palkalaiselvand/gym-studio/issues/54) | MFA policy and account recovery | A policy for platform users and tenant admins. | Before the first paying tenant |
+| [#55](https://github.com/palkalaiselvand/gym-studio/issues/55) | Remaining Pillar 8 §9 defaults | The platform owner confirms or changes each default. | Before Phase 6 exit |
+
+**Outside account or service**
+
+| Issue | Item | Needed to resume | Revisit |
+|---|---|---|---|
+| [#77](https://github.com/palkalaiselvand/gym-studio/issues/77) | Outbound email and SMS | A provider, its credentials, and a consent policy. | After Phase 6 |
+| [#78](https://github.com/palkalaiselvand/gym-studio/issues/78) | Tenant subdomains and custom domains | A platform domain, DNS access, and the hosting choice (#52). | After Phase 6 |
+
+**Payments and billing (Phase 7)**
+
+| Issue | Item | Needed to resume | Revisit |
+|---|---|---|---|
+| [#79](https://github.com/palkalaiselvand/gym-studio/issues/79) | Payment processor, payout model, currencies, taxes, compliance | The processor choice, test credentials, and tax and refund policies. | Start of Phase 7 |
+| [#80](https://github.com/palkalaiselvand/gym-studio/issues/80) | Platform subscription billing of tenants | The Phase 7 decision (#79). | Phase 7 |
+| [#81](https://github.com/palkalaiselvand/gym-studio/issues/81) | Member billing, refunds and ledger | The Phase 7 decision (#79). | Phase 7 |
+| [#82](https://github.com/palkalaiselvand/gym-studio/issues/82) | Recurring charges, proration, reconciliation, dunning | The Phase 7 decision (#79) and member billing (#81). | Phase 7 |
+| [#83](https://github.com/palkalaiselvand/gym-studio/issues/83) | POS, network payouts, family and corporate billing | The Phase 7 decision (#79) and member billing (#81). | Phase 7 |
+| [#84](https://github.com/palkalaiselvand/gym-studio/issues/84) | Apple and Google Wallet passes | Apple and Google signing accounts, plus rotation and offline rules. | Phase 7 |
+| [#85](https://github.com/palkalaiselvand/gym-studio/issues/85) | PCI and security review, webhooks, failure drills | A working processor integration to review. | Phase 7 |
+
 ---
 
 ## 9. Phase 7: Payment Processing & Automated Billing (Final Phase)
