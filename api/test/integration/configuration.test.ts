@@ -48,7 +48,25 @@ describe('configured deployment settings', () => {
     expect(allowed.headers.get('access-control-allow-credentials')).toBe('true');
 
     const denied = await fetch(`${server.baseUrl}/api/health`, { headers: { Origin: 'https://evil.example' } });
+    expect(denied.status).toBe(200);
     expect(denied.headers.get('access-control-allow-origin')).toBeNull();
+    expect(denied.headers.get('access-control-allow-credentials')).toBeNull();
+  });
+
+  it('answers a preflight from a disallowed origin without CORS headers instead of a 500', async () => {
+    const preflight = await fetch(`${server.baseUrl}/api/members`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' },
+    });
+    expect(preflight.status).toBeLessThan(500);
+    expect(preflight.headers.get('access-control-allow-origin')).toBeNull();
+
+    const allowed = await fetch(`${server.baseUrl}/api/members`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://app.suite.test', 'Access-Control-Request-Method': 'POST' },
+    });
+    expect(allowed.status).toBe(204);
+    expect(allowed.headers.get('access-control-allow-origin')).toBe('https://app.suite.test');
   });
 
   it('locks out one visitor behind the proxy, not everyone, and ignores addresses the visitor adds', async () => {

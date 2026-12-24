@@ -60,9 +60,10 @@ const allowedOrigins = new Set(
     .filter(Boolean)
 );
 app.use(cors({
+  // A disallowed origin gets a normal response without CORS headers, so the browser blocks it;
+  // passing an error here would answer 500.
   origin(origin, callback) {
-    if (!origin || allowedOrigins.has(origin)) return callback(null, origin || false);
-    return callback(new Error('Origin is not allowed by CORS'));
+    callback(null, origin !== undefined && allowedOrigins.has(origin) ? origin : false);
   },
   credentials: true
 }));
