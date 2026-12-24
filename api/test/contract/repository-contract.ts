@@ -378,10 +378,17 @@ export function repositoryContract(adapter: ContractAdapter): void {
       // Through application/studio.ts, which every adapter must support with the ports alone.
       const id = await persistence.unitOfWork.run(ctx, (tx) => saveStudio(ctx, seedStudio, tx));
       expect(id).toBe(MAIN);
-      expect(await getStudio(ctx, repos)).toEqual(seedStudio);
+      // The studio record is public, so it leaves out the seed's maintenance tickets.
+      const { maintenanceTickets, ...publicStudio } = seedStudio;
+      expect(await getStudio(ctx, repos)).toEqual(publicStudio);
       const [main] = await repos.locations.list(ctx);
       expect(main).toEqual({ ...location(MAIN, ctx.tenantId), address: seedStudio.address, cityStateZip: seedStudio.cityStateZip, phone: seedStudio.phone, email: seedStudio.email, hours: seedStudio.hours });
-      expect(await repos.settings.getStudioProfile(ctx)).not.toHaveProperty('address');
+      const profile = await repos.settings.getStudioProfile(ctx);
+      expect(profile).not.toHaveProperty('address');
+      expect(profile).not.toHaveProperty('maintenanceTickets');
+      // A profile stored before tickets were left out still holds them; reading it does not show them.
+      await repos.settings.saveStudioProfile(ctx, { ...profile!, maintenanceTickets });
+      expect(await getStudio(ctx, repos)).toEqual(publicStudio);
     });
   });
 

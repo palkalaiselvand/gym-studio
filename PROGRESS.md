@@ -6,7 +6,7 @@ Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./p
 
 Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), PostgreSQL behind repository ports (milestones 6.1–6.2; `DATABASE_URL`). Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration, unit, and repository contract tests in `api/test/`, 100% coverage gate; the API tests need PostgreSQL: Docker, or `TEST_DATABASE_URL`) and `npm run typecheck:test --prefix api`. CI pipeline: `.github/workflows/` (see "CI pipeline" in `CLAUDE.md`).
 
-Last updated: 2026-12-18 (**milestone 6.3 done**: the cross-tenant isolation suite, #17)
+Last updated: 2026-12-24 (private data and demo-reset fixes from the platform review; milestone 6.4 is still next)
 
 **Work tracking:** pending work is on the GitHub Project [Gym Studio SaaS Roadmap](https://github.com/users/palkalaiselvand/projects/2): milestones #1–#8 and one issue per pull request (#10–#85). Order: 6.3 (#10–#17) → 6.4 (#18–#28) → 6.5 (#29–#36) → 6.6 (#37–#45) → Phase 6 exit gate (#46–#55). Quality items (#56–#68) ship as small PRs in between; post-Phase 6 depth (#69–#78) and Phase 7 (#79–#85) are in Backlog. Move an issue to In Progress when starting it and put `Closes #<issue>` in its pull request. Migration-adding PRs land one at a time, because migration versions are sequential.
 
@@ -24,7 +24,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 ### 2026-12-18: Multi-tenancy choices (milestone 6.3)
 - **Member deletion and references (#12):** deleting a member now also removes its waitlist entries (renumbering the others) and its access pass, besides its bookings and orientation requests, because those records reference the member. Its **enrollment** (signed waiver and contract evidence) and its **deactivated account** are still kept and have no foreign key to members; whether to keep or delete them is a retention decision (#53). Migration 5 deletes bookings, waitlist entries, access passes, and orientation requests that already name a missing member or class (they could not be used).
 - **Row-level security as built (step (b)):** the role switch is `SET LOCAL ROLE` at the start of every transaction rather than a session-level `SET ROLE` per pooled connection. Same guarantee (every runtime statement runs as the RLS-bound role), but nothing persists on a connection: statements outside a unit of work run in a short transaction of their own, and migrations run as the connecting user. The cost is two extra round trips per statement outside a unit of work.
-- **Unprefixed public endpoints stay as default-tenant aliases.** Public endpoints move under `/api/public/t/{slug}/…`, and the UI uses those. Today's unprefixed ones (`GET /api/branding`, `/api/studio`, `/api/classes`, `/api/facility/*`, `/api/enrollments/plans` and `/waiver`, `POST /api/enrollments`, `POST /api/auth/login`) keep working for the default tenant, so the 6.0 integration suite passes unchanged. They are removed with `/api/seed/reset` in 6.5.
+- **Unprefixed public endpoints stay as default-tenant aliases.** Public endpoints move under `/api/public/t/{slug}/…`, and the UI uses those. Today's unprefixed ones (`GET /api/branding`, `/api/studio`, `/api/classes`, `/api/facility/*`, `/api/enrollments/plans` and `/waiver`, `POST /api/enrollments`, `POST /api/auth/login`) keep working for the default tenant, so the 6.0 integration suite passes unchanged. They are removed with `/api/seed/reset` in 6.5. Changed 2026-12-24: `facility/tickets` and `facility/summary` are staff-only and no longer under `/api/public`; only `facility/assets` stays public.
 - **Row-level security uses `SET ROLE` with one `DATABASE_URL`.** Migrations create a `NOLOGIN` role that owns no tables and lacks `BYPASSRLS`; every pooled connection switches to it. RLS then applies in tests, CI, `npm start`, and the Docker stack without new credentials, even when the URL is a superuser. A dedicated login role for vendor hosting can follow in 6.6.
 - **`/` redirects to the default tenant** (`/t/studio`, configurable) once the UI lives at `/t/{slug}`, until the platform console exists.
 - **The default tenant** (id `00000000-0000-4000-8000-000000000001`) has slug `studio` and name `Default studio`. It holds the pre-tenancy data; startup creates it in a new database, and migration 2 creates it for an existing one.
@@ -110,7 +110,21 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - Not recorded as tests (minor, or only under Express 5): a disallowed CORS origin gets a 500 instead of a plain response without CORS headers. Under Express 5, which leaves `req.body` undefined when there is no body, `POST /api/members/:id/check-in` (`req.body.activity`) and `PUT /api/members/:id` (`Object.keys(updates)`) would throw and answer 500. Fix these as part of the Express 5 upgrade.
    - (`ui/test/admin-forms.test.tsx`) **The member editor's duration presets land a day early across daylight saving in US time zones.** `MemberModal.handleDurationPreset` parses the start date as UTC midnight and adds months in local time: in `America/New_York`, "+3 Months" from 2027-01-15 gives 2027-04-14. CI runs in UTC and never saw it.
    - (`ui/test/admin-dashboard.test.tsx`) **Mis-encoded separator in the member directory:** the phone/ID separator renders as `â€¢` instead of `•` (`AdminDashboard.tsx`).
+   - (found by reading the code 2026-12-24; no test yet) **Membership changes overwrite the admin notes.** Pause, resume, upgrade, downgrade, cancel-plan-change, and cancel each write a system message to `membership.notes`, the field staff edit as "Admin Notes", so a member who pauses their membership erases what staff wrote.
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-24: private data and demo reset, from the platform review)
+
+- **Maintenance tickets are staff-only.** `GET /api/facility/tickets` and `/summary` (which quotes a ticket) need `admin`, `staff`, or `franchise-owner`; their `/api/public/t/{slug}` versions are gone. `GET /api/facility/assets` stays public. The studio record no longer stores or returns the seed's copy of the tickets, including for profiles saved earlier.
+- **Waitlist names are staff-only:** `GET /api/classes/:id/waitlist` needs a staff role; members keep `/waitlist/me`.
+- **Members no longer receive staff data about them:** `memberForViewer` leaves `membership.notes` and `duplicateReview` (which lists other members' ids) out of every member record a member gets, including the enrollment response. The portal's "Trainer Note" is removed.
+- **"Reset Demo Data" asks first,** saying what is deleted.
+- **Tests changed because behavior changed:** the public ticket and summary reads in the integration, public-endpoint, and isolation suites now sign in as staff, and the studio-record contract test expects no tickets.
+- **Not done here:** the review's other "fix first" items (lost updates, renewal and activation dates, UTC dates, member-edit validation), and the India scope.
+
+## Verification (2026-12-24)
+
+- API: 25 files, 590 passed + 3 expected failures, 100% coverage on all four metrics. UI: 11 files, 193 passed + 2 expected failures, 100%. Build, UI lint, and both test type-checks pass. Run on Node 22 and PostgreSQL 16 (CI uses Node 24). Not tried by hand in a browser.
 
 ## Scope note (2026-12-18, milestone 6.3 step (e): the cross-tenant isolation suite, #17 — 6.3 done)
 

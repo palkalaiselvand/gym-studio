@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, addDays, createStaff, enrollMember, MEMBER_PASSWORD, signInAdmin, todayUtc } from '../helpers/fixtures.js';
+import { activateMember, activeMember, addDays, createStaff, enrollMember, enrollmentBody, MEMBER_PASSWORD, signInAdmin, todayUtc } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
 // Seeded members used here have no login or enrollment record. MEM-1002's term ended on 2026-10-18,
@@ -106,6 +106,40 @@ describe('editing members', () => {
     const allowed = await admin.put(path, { membership: { notes: 'Front desk note', tier: current.tier, pricePerMonth: current.pricePerMonth, endDate: current.endDate, status: 'active', paymentStatus: 'paid' } });
     expect(allowed.status, allowed.text).toBe(200);
     expect(allowed.body.data.membership).toMatchObject({ notes: 'Front desk note', autoRenew: false });
+  });
+
+  it('shows admin notes and duplicate reviews to staff, never to the member', async () => {
+    const enrolled = await enrollMember(server);
+    const path = `/api/members/${enrolled.memberId}`;
+    await activateMember(admin, enrolled.memberId);
+    expect((await admin.patch(`${path}/duplicate-review`, { status: 'reviewed' })).status).toBe(200);
+    expect((await admin.put(path, { membership: { notes: 'Late payer' } })).body.data.membership.notes).toBe('Late payer');
+
+    const reads = [await enrolled.client.get(path), await enrolled.client.put(path, { phone: '5551234567' })];
+    for (const read of reads) {
+      expect(read.status, read.text).toBe(200);
+      expect(read.body.data.id).toBe(enrolled.memberId);
+      expect(read.body.data.membership.tier).toBe('Gold');
+      expect(read.body.data.membership).not.toHaveProperty('notes');
+      expect(read.body.data).not.toHaveProperty('duplicateReview');
+    }
+    // The member's edit leaves what only staff see in place.
+    const stored = (await admin.get(path)).body.data;
+    expect(stored).toMatchObject({ phone: '5551234567', duplicateReview: { status: 'reviewed' }, membership: { notes: 'Late payer' } });
+
+    const upgraded = await enrolled.client.post(`${path}/upgrade`, { tier: 'VIP' });
+    expect(upgraded.status, upgraded.text).toBe(200);
+    expect(upgraded.body.data.membership).not.toHaveProperty('notes');
+  });
+
+  it('answers an enrollment with the full record for staff and the member\'s view for the member', async () => {
+    const own = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody());
+    expect(own.status, own.text).toBe(201);
+    expect(own.body.data.member.membership).not.toHaveProperty('notes');
+    expect(own.body.data.member).not.toHaveProperty('duplicateReview');
+    const frontDesk = await admin.post('/api/enrollments', enrollmentBody());
+    expect(frontDesk.status, frontDesk.text).toBe(201);
+    expect(frontDesk.body.data.member).toHaveProperty('duplicateReview');
   });
 
   it('lets a member update only their phone and emergency contact', async () => {

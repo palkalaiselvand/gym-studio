@@ -188,17 +188,17 @@ describe('studio and facility', () => {
   });
 
   it('loads facility data, tolerating missing lists and summary', async () => {
-    mockFetch({ 'GET /public/t/studio/facility/assets': ok([{ id: 'A' }]), 'GET /public/t/studio/facility/tickets': ok([{ id: 'T' }]), 'GET /public/t/studio/facility/summary': ok({ totalAssets: 1 }) });
+    mockFetch({ 'GET /public/t/studio/facility/assets': ok([{ id: 'A' }]), 'GET /facility/tickets': ok([{ id: 'T' }]), 'GET /facility/summary': ok({ totalAssets: 1 }) });
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A' }], tickets: [{ id: 'T' }], summary: { totalAssets: 1 } });
-    mockFetch({ 'GET /public/t/studio/facility/assets': ok(null), 'GET /public/t/studio/facility/tickets': ok('x'), 'GET /public/t/studio/facility/summary': { status: 200, body: {} } });
+    mockFetch({ 'GET /public/t/studio/facility/assets': ok(null), 'GET /facility/tickets': ok('x'), 'GET /facility/summary': { status: 200, body: {} } });
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: {} });
   });
 
-  it('falls back to the cached studio facility data when a request fails', async () => {
-    mockFetch({ 'GET /public/t/studio/facility/assets': ok([]), 'GET /public/t/studio/facility/tickets': fail('down', 500), 'GET /public/t/studio/facility/summary': ok({}) });
-    storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: [{ id: 'A1' }], maintenanceTickets: [{ id: 'T1' }] } as never);
-    expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A1' }], tickets: [{ id: 'T1' }], summary: {} });
-    storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: undefined, maintenanceTickets: undefined } as never);
+  it('falls back to the cached studio equipment, without tickets, when a request fails', async () => {
+    mockFetch({ 'GET /public/t/studio/facility/assets': ok([]), 'GET /facility/tickets': fail('down', 500), 'GET /facility/summary': ok({}) });
+    storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: [{ id: 'A1' }] } as never);
+    expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A1' }], tickets: [], summary: {} });
+    storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: undefined } as never);
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: {} });
   });
 });

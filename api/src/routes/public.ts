@@ -9,7 +9,7 @@ import { login } from './auth.js';
 import { getPublicBranding } from './branding.js';
 import { listClasses } from './classes.js';
 import { enroll, getWaiver, listPlans } from './enrollments.js';
-import { getFacilitySummary, listAssets, listTickets } from './facility.js';
+import { listAssets } from './facility.js';
 import { getStudioDetails } from './studio.js';
 
 const router = Router({ mergeParams: true });
@@ -50,8 +50,6 @@ router.get('/branding', getPublicBranding);
 router.get('/studio', getStudioDetails);
 router.get('/classes', listClasses);
 router.get('/facility/assets', listAssets);
-router.get('/facility/tickets', listTickets);
-router.get('/facility/summary', getFacilitySummary);
 router.get('/enrollments/plans', listPlans);
 router.get('/enrollments/waiver', getWaiver);
 router.post('/enrollments', sessionOfThisTenant, enroll);

@@ -127,6 +127,11 @@ describe('capacity, waitlist, and promotion', () => {
     expect(response.body.data[0].memberName).toMatch(/^Suite Member /);
   });
 
+  it('does not show members or visitors who is on the waitlist', async () => {
+    expect((await fourth.client.get(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(403);
+    expect((await new ApiClient(server.baseUrl).get(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(401);
+  });
+
   it('promotes the first waitlisted member when a booking is cancelled', async () => {
     const cancelled = await first.client.post(`/api/classes/${SMALL_CLASS}/cancel`);
     expect(cancelled.status).toBe(200);

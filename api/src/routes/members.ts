@@ -10,6 +10,7 @@ import {
   reconcileMemberLifecycle
 } from '../membership.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
+import { memberForViewer } from '../application/member-view.js';
 import { renumberWaitlist } from '../application/waitlist.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type {
@@ -175,7 +176,7 @@ router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
     };
 
     await saveLifecycleMember(ctx, updated);
-    return res.json({ success: true, data: updated });
+    return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     console.error('Failed to freeze membership', error);
     return res.status(500).json({ success: false, error: 'Membership freeze could not be saved' });
@@ -226,7 +227,7 @@ router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
     };
 
     await saveLifecycleMember(ctx, updated);
-    return res.json({ success: true, data: updated });
+    return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     console.error('Failed to resume membership', error);
     return res.status(500).json({ success: false, error: 'Membership resume could not be saved' });
@@ -275,7 +276,7 @@ router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => 
     };
 
     await saveLifecycleMember(ctx, updated);
-    return res.json({ success: true, data: updated });
+    return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     console.error('Failed to upgrade membership', error);
     return res.status(500).json({ success: false, error: 'Membership upgrade could not be saved' });
@@ -326,7 +327,7 @@ router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) =
     };
 
     await saveLifecycleMember(ctx, updated);
-    return res.json({ success: true, data: updated });
+    return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     console.error('Failed to schedule downgrade', error);
     return res.status(500).json({ success: false, error: 'Membership downgrade could not be saved' });
@@ -358,7 +359,7 @@ router.post('/:id/cancel-plan-change', requireAuth, async (req: Request, res: Re
       }
     };
     await saveLifecycleMember(ctx, updated);
-    return res.json({ success: true, data: updated });
+    return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     console.error('Failed to cancel scheduled plan change', error);
     return res.status(500).json({ success: false, error: 'Scheduled plan change could not be cancelled' });
@@ -430,7 +431,7 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
         }
       };
       await saveLifecycleMember(ctx, updated);
-      return res.json({ success: true, data: updated });
+      return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
     }
 
     if (retentionOffer === 'downgrade') {
@@ -451,7 +452,7 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
         }
       };
       await saveLifecycleMember(ctx, updated);
-      return res.json({ success: true, data: updated });
+      return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
     }
 
     const effectiveDate = current.membership.endDate;
@@ -474,7 +475,7 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
     };
 
     await saveLifecycleMember(ctx, updated);
-    return res.json({ success: true, data: updated });
+    return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     console.error('Failed to cancel membership', error);
     return res.status(500).json({ success: false, error: 'Membership cancellation could not be saved' });
@@ -542,7 +543,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
     const member = getMemberForLifecycle(found);
     if (member !== found) await saveLifecycleMember(ctx, member);
 
-    res.json({ success: true, data: member });
+    res.json({ success: true, data: memberForViewer(req.authUser!.role, member) });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }
@@ -639,9 +640,9 @@ router.put('/:id', requireAuth, async (req: Request, res: Response) => {
     };
 
     await members.save(ctx, updatedDocument);
-    const refreshed = await members.findById(ctx, id);
+    const refreshed = (await members.findById(ctx, id))!;
 
-    res.json({ success: true, data: refreshed });
+    res.json({ success: true, data: memberForViewer(actor.role, refreshed) });
   } catch (err: any) {
     res.status(500).json({ success: false, error: err.message });
   }

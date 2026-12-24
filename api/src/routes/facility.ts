@@ -33,7 +33,8 @@ export async function listAssets(req: Request, res: Response) {
 
 router.get('/assets', listAssets);
 
-export async function listTickets(req: Request, res: Response) {
+// Tickets, and the summary that quotes one, are for staff: they name who reported the issue.
+router.get('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {
     const tickets = await repositories().maintenanceTickets.list(tenantContext(req));
     tickets.sort((left, right) => {
@@ -46,11 +47,9 @@ export async function listTickets(req: Request, res: Response) {
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message || 'Maintenance tickets could not be loaded' });
   }
-}
+});
 
-router.get('/tickets', listTickets);
-
-export async function getFacilitySummary(req: Request, res: Response) {
+router.get('/summary', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {
     const ctx = tenantContext(req);
     const repos = repositories();
@@ -74,9 +73,7 @@ export async function getFacilitySummary(req: Request, res: Response) {
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message || 'Maintenance summary could not be generated' });
   }
-}
-
-router.get('/summary', getFacilitySummary);
+});
 
 router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {

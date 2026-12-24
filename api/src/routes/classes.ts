@@ -93,7 +93,8 @@ router.get('/waitlist/me', requireAuth, requireRoles('member'), async (req: Requ
   }
 });
 
-router.get('/:id/waitlist', requireAuth, async (req: Request, res: Response) => {
+// Staff only: it names the waiting members. Members read their own entries from /waitlist/me.
+router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);

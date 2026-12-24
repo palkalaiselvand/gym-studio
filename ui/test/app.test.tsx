@@ -211,10 +211,15 @@ describe('admin actions', () => {
     expect(await screen.findByText('Failed to delete member.')).toBeInTheDocument();
   });
 
-  it('resets the demo data and reports failures', async () => {
-    vi.spyOn(apiService, 'resetData').mockResolvedValueOnce({ members: [ben], studio }).mockRejectedValueOnce(new Error('x'));
+  it('resets the demo data only after confirmation, and reports failures', async () => {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
+    const reset = vi.spyOn(apiService, 'resetData').mockResolvedValueOnce({ members: [ben], studio }).mockRejectedValueOnce(new Error('x'));
     render(<App />);
     await screen.findByText('Anna Admin-View');
+    await userEvent.click(screen.getByRole('button', { name: /reset demo data/i }));
+    expect(confirm.mock.calls[0][0]).toMatch(/permanently deletes every member.*cannot be undone/);
+    expect(reset).not.toHaveBeenCalled();
+    expect(screen.getByText('Anna Admin-View')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /reset demo data/i }));
     expect(await screen.findByText('Restored initial stub gym members and studio details.')).toBeInTheDocument();
     expect(screen.queryByText('Anna Admin-View')).not.toBeInTheDocument();
