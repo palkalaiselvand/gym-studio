@@ -4,6 +4,7 @@
 // - Rules that depend on stored records (a tier above the current one, a free spot) stay in the routes.
 import { z } from 'zod';
 import { isCalendarDate } from '../membership.js';
+import { DEFAULT_TIME_ZONE } from '../application/studio.js';
 import { TENANT_ID_PATTERN } from '../application/tenancy.js';
 import type { MembershipInfo, MembershipTier, PlanCode, PlanFeature, PlatformAuditAction, PlatformRole, StudioDetails } from '../types.js';
 
@@ -351,3 +352,41 @@ export const tenantPlanSchema = object({
 const OVERRIDE_MESSAGE = 'Give each limit as a whole number from 1 to 1,000,000, or null for the limit of the plan';
 const override = z.int(OVERRIDE_MESSAGE).min(1, OVERRIDE_MESSAGE).max(1_000_000, OVERRIDE_MESSAGE).nullable();
 export const planOverridesSchema = object({ maxSeats: override, maxLocations: override, maxActiveMembers: override });
+
+// ---------------------------------------------------------------------------------------------------
+// Locations
+
+const TIME_ZONE_MESSAGE = 'Enter a time zone by its IANA name, such as Asia/Kolkata';
+
+/** Intl also accepts offsets, abbreviations, and any letter case; only the names the database lists as Area/Place, and UTC, are stored. */
+function isTimeZone(value: string): boolean {
+  if (!/^(UTC|[A-Z]\w+(\/[A-Z][\w+-]*)+)$/.test(value)) return false;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const line = (label: string) => z.string(`Enter the ${label} as text`).trim().max(300, `The ${label} can have up to 300 characters`);
+const locationFields = {
+  timezone: z.string(TIME_ZONE_MESSAGE).refine(isTimeZone, TIME_ZONE_MESSAGE),
+  address: line('address'),
+  cityStateZip: line('city, state, and postal code'),
+  phone: line('phone number'),
+  email: z.union([z.literal(''), email], 'Enter a valid email address'),
+  hours: object({ weekdays: line('weekday hours'), saturday: line('Saturday hours'), sunday: line('Sunday hours') })
+};
+const locationName = text(2, 100, 'Enter a location name between 2 and 100 characters');
+
+export const newLocationSchema = object({
+  name: locationName,
+  timezone: locationFields.timezone.default(DEFAULT_TIME_ZONE),
+  address: locationFields.address.default(''),
+  cityStateZip: locationFields.cityStateZip.default(''),
+  phone: locationFields.phone.default(''),
+  email: locationFields.email.default(''),
+  hours: locationFields.hours.default({ weekdays: '', saturday: '', sunday: '' })
+});
+export const locationSchema = object({ name: locationName, ...locationFields }).partial();

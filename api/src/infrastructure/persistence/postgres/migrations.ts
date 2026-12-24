@@ -404,6 +404,14 @@ ALTER TABLE tenants ADD COLUMN plan_code text GENERATED ALWAYS AS (data->>'planC
 ALTER TABLE tenants ADD CONSTRAINT tenants_plan_fk FOREIGN KEY (plan_code) REFERENCES plans (code);
 `;
 
+// 0010: every location has a time zone (issue #24). FORCE is lifted because the migration runs as the tables' owner,
+// without a tenant.
+const LOCATION_TIME_ZONES = `
+ALTER TABLE locations NO FORCE ROW LEVEL SECURITY;
+UPDATE locations SET data = '{"timezone": "Asia/Kolkata"}'::jsonb || data;
+ALTER TABLE locations FORCE ROW LEVEL SECURITY;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -413,5 +421,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 6, name: 'waitlist rejoin', sql: WAITLIST_REJOIN },
   { version: 7, name: 'platform users', sql: PLATFORM_USERS },
   { version: 8, name: 'platform audit log', sql: PLATFORM_AUDIT },
-  { version: 9, name: 'plans', sql: PLANS }
+  { version: 9, name: 'plans', sql: PLANS },
+  { version: 10, name: 'location time zones', sql: LOCATION_TIME_ZONES }
 ];

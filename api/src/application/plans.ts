@@ -80,7 +80,10 @@ async function claim(
   if (usage[counted] >= limits[limit]) throw new LimitReachedError(refusal(usage[counted], limits[limit]));
 }
 
-/** Before an account that takes a seat (active; admin, staff, or franchise owner) is created, invited, or enabled. */
+/**
+ * Before an account that takes a seat (active; admin, staff, or franchise owner) is created, invited, or enabled.
+ * Startup creates a tenant's first admin without it.
+ */
 export const claimSeat = (ctx: TenantContext, repos: Repositories): Promise<void> =>
   claim(ctx, repos, 'maxSeats', 'seats', (used, max) => `Seat limit reached (${used} of ${max}). Contact your provider to add seats.`);
 

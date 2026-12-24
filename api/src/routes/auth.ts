@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
-import { repositories, type UserAccount } from '../application/persistence.js';
+import { repositories, unitOfWork, type UserAccount } from '../application/persistence.js';
+import { claimSeat } from '../application/plans.js';
 import {
   clearSessionCookie,
   DUMMY_PASSWORD_HASH,
@@ -11,7 +12,7 @@ import {
   tenantContext,
   verifyPassword
 } from '../auth.js';
-import { respondToError } from '../http/errors.js';
+import { HttpError, respondToError } from '../http/errors.js';
 import { pathId, readBody } from '../http/request.js';
 import { createAccountSchema, loginSchema, updateAccountSchema } from '../http/schemas.js';
 import { SignInThrottle } from '../http/sign-in-throttle.js';
@@ -49,10 +50,6 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
   try {
     const { email, password, role } = readBody(req, createAccountSchema);
     const ctx = tenantContext(req);
-    const { users } = repositories();
-    if (await users.findByEmail(ctx, email)) {
-      return res.status(409).json({ success: false, error: EMAIL_TAKEN });
-    }
     const user: UserAccount = {
       id: `USR-${randomUUID()}`,
       email,
@@ -63,7 +60,11 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
       createdAt: new Date().toISOString(),
       active: true
     };
-    await users.insert(ctx, user);
+    await unitOfWork().run(ctx, async (repos) => {
+      if (await repos.users.findByEmail(ctx, email)) throw new HttpError(409, EMAIL_TAKEN);
+      await claimSeat(ctx, repos);
+      await repos.users.insert(ctx, user);
+    });
     return res.status(201).json({ success: true, data: publicAccount(user) });
   } catch (error) {
     respondToError(req, res, error, 'Staff account could not be created', EMAIL_TAKEN);
@@ -73,22 +74,25 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
 router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
     const ctx = tenantContext(req);
-    const { sessions, users } = repositories();
-    const user = await users.findById(ctx, pathId(req));
-    if (!user || !isStaffRole(user.role) || user.studioId !== req.authUser!.studioId) {
-      return res.status(404).json({ success: false, error: 'Staff account not found' });
-    }
+    const id = pathId(req);
     const { active, role, password } = readBody(req, updateAccountSchema);
-    const updated: UserAccount = {
-      ...user,
+    const changes: Partial<UserAccount> = {
       ...(active !== undefined ? { active } : {}),
       ...(role !== undefined ? { role } : {}),
       ...(password !== undefined ? { passwordHash: await hashPassword(password) } : {})
     };
-    if (active === false || password !== undefined) {
-      await sessions.deleteForUser(ctx, user.id);
-    }
-    await users.save(ctx, updated);
+    const updated = await unitOfWork().run(ctx, async (repos) => {
+      const user = await repos.users.findById(ctx, id);
+      if (!user || !isStaffRole(user.role) || user.studioId !== req.authUser!.studioId) {
+        throw new HttpError(404, 'Staff account not found');
+      }
+      // A disabled account takes no seat, so enabling it needs a free one.
+      if (active && !user.active) await claimSeat(ctx, repos);
+      const changed = { ...user, ...changes };
+      await repos.users.save(ctx, changed);
+      if (active === false || password !== undefined) await repos.sessions.deleteForUser(ctx, id);
+      return changed;
+    });
     return res.json({ success: true, data: publicAccount(updated) });
   } catch (error) {
     respondToError(req, res, error, 'Staff account could not be updated');

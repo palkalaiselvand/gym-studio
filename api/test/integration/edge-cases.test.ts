@@ -1,7 +1,7 @@
 // Validation and edge branches that are reachable over HTTP, grouped by route.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, addDays, createStaff, enrollMember, enrollmentBody, signInAdmin, STAFF_PASSWORD, todayUtc, uniqueEmail } from '../helpers/fixtures.js';
+import { activeMember, addDays, createStaff, enrollMember, enrollmentBody, setPlan, signInAdmin, STAFF_PASSWORD, todayUtc, uniqueEmail } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
 let server: TestServer;
@@ -9,6 +9,7 @@ let admin: ApiClient;
 
 beforeAll(async () => {
   server = await startServer();
+  await setPlan(server, { maxSeats: 20 }); // More staff accounts than STARTER includes
   admin = await signInAdmin(server);
 });
 

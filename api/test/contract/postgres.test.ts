@@ -496,7 +496,7 @@ if (!url) {
         const [mainA, ...othersA] = await repos.locations.list(ctx);
         expect(othersA).toEqual([]);
         expect(mainA).toEqual({
-          id: expect.stringMatching(/^LOC-[0-9a-f-]{36}$/), name: 'Main location', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+          id: expect.stringMatching(/^LOC-[0-9a-f-]{36}$/), name: 'Main location', timezone: 'Asia/Kolkata', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
           address: studioA.address, cityStateZip: studioA.cityStateZip, phone: studioA.phone, email: studioA.email, hours: studioA.hours
         });
         expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: 'Studio A', tagline: 'Strong', classes: [{ id: 'CLS-1' }] });
@@ -507,7 +507,7 @@ if (!url) {
 
         // Tenant B had a class but no studio: a bare main location, and no studio record.
         const [mainB] = await repos.locations.list(tenantB);
-        expect(mainB).toEqual({ id: expect.stringMatching(/^LOC-/), name: 'Main location', createdAt: expect.any(String) });
+        expect(mainB).toEqual({ id: expect.stringMatching(/^LOC-/), name: 'Main location', timezone: 'Asia/Kolkata', createdAt: expect.any(String) });
         expect(await getStudio(tenantB, repos)).toBeNull();
         expect(await repos.classes.findById(tenantB, 'CLS-B')).toEqual({ id: 'CLS-B', name: 'Yoga', locationId: mainB.id });
 

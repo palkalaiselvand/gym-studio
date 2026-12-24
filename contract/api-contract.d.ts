@@ -593,3 +593,26 @@ export interface TenantPlanSummary {
   limits: PlanLimits;
   usage: TenantUsage;
 }
+
+/** One of the tenant's sites. The main location also holds the studio record's address, contact details, and hours. */
+export interface StudioLocation {
+  id: string;
+  name: string;
+  /** An IANA time zone name, such as Asia/Kolkata. */
+  timezone: string;
+  address: string;
+  cityStateZip: string;
+  phone: string;
+  email: string;
+  hours: StudioDetails['hours'];
+  /** The tenant's first location. */
+  isMain: boolean;
+  createdAt: string;
+}
+
+/** Everything but the name may be left out: the time zone is then Asia/Kolkata, and the other fields empty. */
+export type LocationCreate = Pick<StudioLocation, 'name'>
+  & Partial<Pick<StudioLocation, 'timezone' | 'address' | 'cityStateZip' | 'phone' | 'email' | 'hours'>>;
+
+/** Fields left out stay as they are. */
+export type LocationUpdate = Partial<LocationCreate>;

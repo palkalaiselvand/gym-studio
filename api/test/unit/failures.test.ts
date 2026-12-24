@@ -133,6 +133,10 @@ const cases: FailureCase[] = [
   { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'plans', method: 'findByCode' },
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ partnerGyms: [] }), repo: 'plans', method: 'findByCode' },
   { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'usage', method: 'get' },
+  { route: 'POST /api/auth/users', as: () => admin, body: () => ({ email: uniqueEmail('staff'), password: 'suite-staff-password-1', role: 'staff' }), repo: 'usage', method: 'get' },
+  { route: 'GET /api/locations', as: () => admin, repo: 'locations', method: 'list' },
+  { route: 'POST /api/locations', as: () => admin, body: () => ({ name: 'Second site' }), repo: 'usage', method: 'get' },
+  { route: 'PATCH /api/locations/LOC-1', as: () => admin, body: () => ({ name: 'Second site' }), repo: 'locations', method: 'list' },
   { route: 'GET /api/plan', as: () => admin, repo: 'usage', method: 'get' }
 ];
 

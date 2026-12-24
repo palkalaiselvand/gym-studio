@@ -50,7 +50,7 @@ export type LocationField = (typeof LOCATION_FIELDS)[number];
  * A physical site of the tenant (Pillar 8 §2). The tenant's first location holds the studio record's address,
  * contact details, and hours; classes, facility assets, and maintenance tickets belong to one location.
  */
-export type LocationRecord = { id: string; name: string; createdAt: string } & Pick<StudioDetails, LocationField>;
+export type LocationRecord = { id: string; name: string; /** IANA name */ timezone: string; createdAt: string } & Pick<StudioDetails, LocationField>;
 
 /** The tenant-level part of the studio record: everything but the first location's fields. */
 export type StudioProfile = Omit<StudioDetails, LocationField>;

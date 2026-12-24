@@ -34,6 +34,7 @@ describe('admin data export', () => {
       'classes',
       'enrollments',
       'facilityAssets',
+      'locations',
       'maintenanceTickets',
       'members',
       'orientationRequests',
@@ -49,6 +50,7 @@ describe('admin data export', () => {
     expect(data.enrollments).toEqual([expect.objectContaining({ memberId: member.memberId, status: 'ACTIVE' })]);
     expect(data.classBookings).toEqual([expect.objectContaining({ memberId: member.memberId, classId: 'CLS-3' })]);
     expect(data.studios).toHaveLength(1);
+    expect(data.locations).toEqual([expect.objectContaining({ name: 'Main location', timezone: 'Asia/Kolkata', address: data.studios[0].address })]);
     expect(data.classes).toHaveLength(5);
     expect(data.userAccounts.map((user: { email: string }) => user.email)).toEqual(
       expect.arrayContaining([ADMIN.email, member.email])

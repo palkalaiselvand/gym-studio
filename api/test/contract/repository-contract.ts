@@ -135,6 +135,7 @@ function location(id: string, tenantId: string, overrides: Partial<LocationRecor
   return {
     id,
     name: `Location ${id} of ${tenantId}`,
+    timezone: 'Asia/Kolkata',
     createdAt: '2026-12-01T10:00:00.000Z',
     address: '1 Main Street',
     cityStateZip: 'Anytown, ST 00000',
