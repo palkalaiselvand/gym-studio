@@ -20,6 +20,7 @@ import type {
   MembershipTier
 } from '../types.js';
 import { canAccessMember, requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { pathId } from '../http/request.js';
 
 const router = Router();
 
@@ -107,7 +108,7 @@ async function updateEnrollmentPayment(
 
 router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
@@ -185,7 +186,7 @@ router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
 
 router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
@@ -236,7 +237,7 @@ router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
 
 router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
@@ -285,7 +286,7 @@ router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => 
 
 router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
@@ -336,7 +337,7 @@ router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) =
 
 router.post('/:id/cancel-plan-change', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
@@ -368,7 +369,7 @@ router.post('/:id/cancel-plan-change', requireAuth, async (req: Request, res: Re
 
 router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
     }
@@ -530,7 +531,7 @@ router.get('/', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), 
 // GET /api/members/:id - Get single member
 router.get('/:id', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to view this member' });
     }
@@ -551,7 +552,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
 
 router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const ctx = tenantContext(req);
     const { enrollments, members } = repositories();
     const current = await members.findById(ctx, id);
@@ -589,7 +590,7 @@ router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'
 // PUT /api/members/:id - Update member details
 router.put('/:id', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const actor = req.authUser!;
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to update this member' });
@@ -602,7 +603,8 @@ router.put('/:id', requireAuth, async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: `Member ${id} not found` });
     }
 
-    const updates = req.body;
+    // Express leaves the body undefined when the request has none.
+    const updates = req.body ?? {};
     const isMemberSelfService = actor.role === 'member';
     if (isMemberSelfService && Object.keys(updates).some((key) => !['phone', 'emergencyContact'].includes(key))) {
       return res.status(403).json({ success: false, error: 'Members may only update their phone and emergency contact' });
@@ -651,7 +653,7 @@ router.put('/:id', requireAuth, async (req: Request, res: Response) => {
 // DELETE /api/members/:id - Delete member document
 router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const ctx = tenantContext(req);
     const removed = await unitOfWork().run(ctx, async (repos) => {
       if (!await repos.members.delete(ctx, id)) return false;
@@ -688,7 +690,7 @@ router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, r
 
 router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     if (req.body?.offlinePaymentConfirmed !== true) {
       return res.status(400).json({ success: false, error: 'Confirm that payment was collected outside this system before activation' });
     }
@@ -731,7 +733,7 @@ router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async 
 // POST /api/members/:id/renew - Record externally collected payment and renew
 router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const months = req.body?.months;
     if (req.body?.offlinePaymentConfirmed !== true) {
       return res.status(400).json({ success: false, error: 'Confirm that payment was collected outside this system before renewal' });
@@ -774,7 +776,7 @@ router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (re
 // POST /api/members/:id/check-in - Turnstile NFC check-in simulation
 router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     // requireRoles('admin', 'staff') above already guarantees access to every member.
     /* c8 ignore start */
     if (!canAccessMember(req, id)) {
@@ -792,7 +794,7 @@ router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async 
       return res.status(403).json({ success: false, error: 'Membership must be active and paid before studio access is granted' });
     }
 
-    const updatedDocument = recordCheckIn(current, req.body.activity || 'Staff-recorded studio access');
+    const updatedDocument = recordCheckIn(current, req.body?.activity || 'Staff-recorded studio access');
 
     await members.save(ctx, updatedDocument);
     const refreshed = await members.findById(ctx, id);

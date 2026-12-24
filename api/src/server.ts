@@ -60,10 +60,9 @@ const allowedOrigins = new Set(
     .filter(Boolean)
 );
 app.use(cors({
-  origin(origin, callback) {
-    if (!origin || allowedOrigins.has(origin)) return callback(null, origin || false);
-    return callback(new Error('Origin is not allowed by CORS'));
-  },
+  // An origin that is not allowed gets the normal response without CORS headers, so its browser refuses to
+  // show it to the page. Protection against cross-site writes is the CSRF token, not this list.
+  origin: (origin, callback) => callback(null, origin !== undefined && allowedOrigins.has(origin)),
   credentials: true
 }));
 app.use(express.json({ limit: '256kb' }));
@@ -113,7 +112,12 @@ async function startServer() {
     }, 60_000);
     lifecycleTimer.unref();
 
-    app.listen(PORT, () => {
+    app.listen(PORT, (error) => {
+      // Express reports a failure to listen (for example, a port in use) here.
+      if (error) {
+        console.error(`❌ Failed to listen on port ${PORT}:`, error);
+        process.exit(1);
+      }
       console.log(`\n======================================================`);
       console.log(`🏋️  Gym Studio API Server Running on port ${PORT}`);
       console.log(`📍  URL: http://localhost:${PORT}`);

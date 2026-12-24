@@ -1,3 +1,4 @@
+import { createServer, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
 import { enrollmentBody, signInAdmin } from '../helpers/fixtures.js';
@@ -48,7 +49,26 @@ describe('configured deployment settings', () => {
     expect(allowed.headers.get('access-control-allow-credentials')).toBe('true');
 
     const denied = await fetch(`${server.baseUrl}/api/health`, { headers: { Origin: 'https://evil.example' } });
+    expect(denied.status).toBe(200);
+    expect((await denied.json()).status).toBe('online');
     expect(denied.headers.get('access-control-allow-origin')).toBeNull();
+    expect(denied.headers.get('access-control-allow-credentials')).toBeNull();
+  });
+
+  it('answers a preflight with CORS headers only for UI_ORIGINS', async () => {
+    const preflight = (origin: string) => fetch(`${server.baseUrl}/api/auth/login`, {
+      method: 'OPTIONS',
+      headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' }
+    });
+    const allowed = await preflight('https://app.suite.test');
+    expect(allowed.status).toBe(204);
+    expect(allowed.headers.get('access-control-allow-origin')).toBe('https://app.suite.test');
+
+    const denied = await preflight('https://evil.example');
+    expect(denied.status).toBeLessThan(500);
+    for (const name of ['origin', 'credentials', 'methods', 'headers']) {
+      expect(denied.headers.get(`access-control-allow-${name}`), name).toBeNull();
+    }
   });
 
   it('locks out one visitor behind the proxy, not everyone, and ignores addresses the visitor adds', async () => {
@@ -92,6 +112,17 @@ describe('default settings', () => {
 });
 
 describe('startup', () => {
+  it('refuses to start when its port is in use', async () => {
+    const other = createServer();
+    await new Promise<void>((resolve) => { other.listen(0, resolve); });
+    const { port } = other.address() as AddressInfo;
+    try {
+      await expect(startServer({ PORT: String(port) })).rejects.toThrow(/API exited during startup[\s\S]*Failed to listen on port/);
+    } finally {
+      other.close();
+    }
+  });
+
   it('refuses to start with an incomplete admin bootstrap configuration', async () => {
     await expect(startServer({ ADMIN_PASSWORD: '' })).rejects.toThrow(/API exited during startup[\s\S]*Set both ADMIN_EMAIL and ADMIN_PASSWORD/);
   });

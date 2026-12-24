@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { repositories } from '../application/persistence.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import type { FacilityAssetStatus, MaintenanceTicket } from '../types.js';
+import { pathId } from '../http/request.js';
 
 const router = Router();
 
@@ -121,7 +122,7 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
 
 router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const { status, eta } = req.body ?? {};
     const normalizedStatus = normalizeStatus(status);
     const ctx = tenantContext(req);
@@ -153,7 +154,7 @@ router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 
 
 router.post('/assets/:id/report', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const { issueType, description, reporterName, severity = 'P2' } = req.body ?? {};
     if (!issueType || !description) {
       return res.status(400).json({ success: false, error: 'issueType and description are required' });

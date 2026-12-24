@@ -3,6 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import type { OrientationRequest } from '../types.js';
+import { pathId } from '../http/request.js';
 
 const router = Router();
 
@@ -93,7 +94,7 @@ router.delete('/:id', requireAuth, requireRoles('member'), async (req: Request, 
     }
     const ctx = tenantContext(req);
     const result = await unitOfWork().run(ctx, async ({ orientationRequests }) => {
-      const existing = await orientationRequests.findPending(ctx, req.params.id, memberId);
+      const existing = await orientationRequests.findPending(ctx, pathId(req), memberId);
       if (!existing) return null;
       const updated: OrientationRequest = { ...existing, status: 'cancelled', updatedAt: new Date().toISOString() };
       await orientationRequests.save(ctx, updated);
@@ -131,7 +132,7 @@ router.patch('/:id/status', requireAuth, requireRoles('admin', 'staff'), async (
     }
     const ctx = tenantContext(req);
     const updated = await unitOfWork().run(ctx, async ({ orientationRequests }) => {
-      const existing = await orientationRequests.findPending(ctx, req.params.id);
+      const existing = await orientationRequests.findPending(ctx, pathId(req));
       if (!existing) return null;
       const now = new Date().toISOString();
       const request: OrientationRequest = {

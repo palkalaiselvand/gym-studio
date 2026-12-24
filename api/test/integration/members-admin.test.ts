@@ -197,6 +197,19 @@ describe('activation, renewal, and check-in of existing records', () => {
     expect(response.status).toBe(200);
     expect(response.body.data.recentVisits[0].activity).toBe('Pool');
   });
+
+  it('records a check-in and accepts an edit that has no body', async () => {
+    const member = await activeMember(server, admin);
+    const path = `/api/members/${member.memberId}`;
+    const checkedIn = await admin.post(`${path}/check-in`);
+    expect(checkedIn.status, checkedIn.text).toBe(200);
+    expect(checkedIn.body.data.recentVisits[0].activity).toBe('Staff-recorded studio access');
+    for (const client of [admin, member.client]) {
+      const edited = await client.put(path);
+      expect(edited.status, edited.text).toBe(200);
+      expect(edited.body.data.phone).toBe(checkedIn.body.data.phone);
+    }
+  });
 });
 
 describe('deleting members', () => {

@@ -6,6 +6,7 @@ import { renumberWaitlist } from '../application/waitlist.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type { ClassWaitlistEntry } from '../types.js';
 import { requireAuth, requireLicenseFeature, requireRoles, tenantContext } from '../auth.js';
+import { pathId } from '../http/request.js';
 
 const router = Router();
 
@@ -96,7 +97,7 @@ router.get('/waitlist/me', requireAuth, requireRoles('member'), async (req: Requ
 // Staff only: it names the waiting members. Members read their own entries from /waitlist/me.
 router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const ctx = tenantContext(req);
     const repos = repositories();
     const classRow = await repos.classes.findById(ctx, id);
@@ -124,7 +125,7 @@ router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchi
 
 router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const ctx = tenantContext(req);
     const repos = repositories();
     const cls = await repos.classes.findById(ctx, id);
@@ -183,7 +184,7 @@ router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicense
 
 router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const memberId = req.authUser!.memberId;
     if (!memberId) {
       return res.status(403).json({ success: false, error: 'Member account is not linked to a membership' });
@@ -211,7 +212,7 @@ router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: 
 // POST /api/classes/:id/book - Reserve spot in a class
 router.post('/:id/book', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const ctx = tenantContext(req);
     const repos = repositories();
     const cls = await repos.classes.findById(ctx, id);
@@ -262,7 +263,7 @@ router.post('/:id/book', requireAuth, requireRoles('member'), requireLicenseFeat
 // POST /api/classes/:id/cancel - Cancel reservation in a class
 router.post('/:id/cancel', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
+    const id = pathId(req);
     const ctx = tenantContext(req);
     const cls = await repositories().classes.findById(ctx, id);
     if (!cls) {

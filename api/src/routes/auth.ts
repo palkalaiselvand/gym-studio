@@ -10,6 +10,7 @@ import {
   tenantContext,
   verifyPassword
 } from '../auth.js';
+import { pathId } from '../http/request.js';
 
 const router = Router();
 const attempts = new Map<string, { count: number; resetAt: number }>();
@@ -82,7 +83,7 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
   try {
     const ctx = tenantContext(req);
     const { sessions, users } = repositories();
-    const user = await users.findById(ctx, req.params.id);
+    const user = await users.findById(ctx, pathId(req));
     if (!user || !isStaffRole(user.role) || user.studioId !== req.authUser!.studioId) {
       return res.status(404).json({ success: false, error: 'Staff account not found' });
     }
