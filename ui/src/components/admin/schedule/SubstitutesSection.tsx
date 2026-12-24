@@ -90,8 +90,8 @@ export const SubstitutesSection: React.FC<SectionProps> = ({ plan, canEdit, isSa
       <h3>Substitutes</h3>
       <p className="enrollment-muted">Ask for someone else to teach one class on one date. Members see the substitute once one is assigned.</p>
       {canEdit && (
-        <form onSubmit={request} aria-label="New substitute request" style={{ maxWidth: '720px', marginBottom: '1rem' }}>
-          <div className="form-row">
+        <form onSubmit={request} aria-label="New substitute request" style={{ maxWidth: '720px', margin: '0.75rem 0 1rem' }}>
+          <div className="form-row" style={{ marginBottom: '0.75rem' }}>
             <label className="form-group"><span className="form-label">Class to cover</span>
               <select className="form-select" value={classId} required onChange={(event) => { setClassId(event.target.value); setDate(''); setSubstituteId(''); }}>
                 <option value="">Choose…</option>

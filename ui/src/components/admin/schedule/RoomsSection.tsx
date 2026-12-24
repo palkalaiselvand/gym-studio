@@ -42,7 +42,7 @@ export const RoomsSection: React.FC<SectionProps> = ({ plan, canEdit, isSaving, 
       <h3>Rooms and zones</h3>
       <p className="enrollment-muted">Two classes cannot use a room at the same time.</p>
       {canEdit && (
-        <form onSubmit={add} aria-label="New room" className="form-row" style={{ alignItems: 'end', maxWidth: '720px' }}>
+        <form onSubmit={add} aria-label="New room" className="form-row" style={{ alignItems: 'end', maxWidth: '720px', margin: '0.75rem 0 1rem' }}>
           <label className="form-group"><span className="form-label">New room name</span>
             <input className="form-input" value={name} onChange={(event) => setName(event.target.value)} required maxLength={100} />
           </label>
