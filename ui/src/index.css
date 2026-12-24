@@ -26,7 +26,7 @@
 
   --text-main: #f9fafb;
   --text-secondary: #9ca3af;
-  --text-muted: #6b7280;
+  --text-muted: #8b94a3;
   --text-on-accent: #0b0f19;
 
   --accent-primary: #10b981;
@@ -322,6 +322,27 @@ button, input, select, textarea {
   border: 1px solid rgba(156, 163, 175, 0.3);
 }
 .badge-status-suspended .badge-dot { background: #9ca3af; }
+
+.badge-status-frozen,
+.badge-info {
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+  border: 1px solid rgba(59, 130, 246, 0.3);
+}
+.badge-status-frozen .badge-dot { background: #3b82f6; }
+
+.badge-status-cancelled {
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+}
+.badge-status-cancelled .badge-dot { background: transparent; border: 1px solid #94a3b8; }
+
+.badge-warning {
+  background: rgba(245, 158, 11, 0.15);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.3);
+}
 
 /* Tier Badges */
 .badge-tier-Basic {
@@ -1378,6 +1399,42 @@ button, input, select, textarea {
 .toast-item.warning { border-left: 4px solid var(--accent-amber); }
 .toast-item.error { border-left: 4px solid var(--accent-rose); }
 
+/* Sign-in page. The staff account and branding forms share .login-form. */
+.login-shell {
+  width: 100%;
+  max-width: 440px;
+  margin: clamp(1rem, 6vh, 4rem) auto;
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+}
+
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin-top: 1.5rem;
+}
+
+.login-form > .btn-primary {
+  align-self: flex-start;
+}
+
+.login-shell .btn-primary,
+.login-shell .btn-secondary {
+  width: 100%;
+  min-height: 46px;
+  justify-content: center;
+}
+
+.login-divider {
+  height: 1px;
+  margin: 1.75rem 0 1.25rem;
+  background: var(--border-subtle);
+}
+
+.login-shell .login-divider ~ .btn-secondary {
+  margin-top: 0.75rem;
+}
+
 :root[data-theme='light'] {
   color-scheme: light;
   --bg-primary: #f4f7f8;
@@ -1396,7 +1453,7 @@ button, input, select, textarea {
   --border-light: #c4d0d6;
   --text-main: #17232b;
   --text-secondary: #465660;
-  --text-muted: #63737d;
+  --text-muted: #586771;
   --text-on-accent: #10201a;
   --shadow-sm: 0 1px 2px 0 rgba(15, 23, 42, 0.08);
   --shadow-md: 0 4px 8px -2px rgba(15, 23, 42, 0.12);
@@ -1412,10 +1469,14 @@ button, input, select, textarea {
 
 :root[data-theme='light'] .badge-status-active { color: #047857; }
 :root[data-theme='light'] .badge-status-pending,
+:root[data-theme='light'] .badge-warning,
 :root[data-theme='light'] .badge-tier-Gold { color: #92400e; }
 :root[data-theme='light'] .badge-status-expired,
 :root[data-theme='light'] .badge-pay-overdue { color: #be123c; }
+:root[data-theme='light'] .badge-status-frozen,
+:root[data-theme='light'] .badge-info { color: #1d4ed8; }
 :root[data-theme='light'] .badge-status-suspended,
+:root[data-theme='light'] .badge-status-cancelled,
 :root[data-theme='light'] .badge-tier-Silver { color: #475569; }
 :root[data-theme='light'] .badge-tier-Basic { color: #0369a1; }
 :root[data-theme='light'] .badge-tier-Platinum { color: #6d28d9; }
