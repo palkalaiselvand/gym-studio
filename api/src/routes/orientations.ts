@@ -3,6 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import type { OrientationRequest } from '../types.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 
@@ -28,8 +29,7 @@ router.get('/me', requireAuth, requireRoles('member'), async (req: Request, res:
     requests.sort((left, right) => right.createdAt.localeCompare(left.createdAt));
     return res.json({ success: true, data: requests });
   } catch (error) {
-    console.error('Failed to load orientation requests', error);
-    return res.status(500).json({ success: false, error: 'Orientation requests could not be loaded' });
+    return serverError(req, res, error, 'Orientation requests could not be loaded');
   }
 });
 
@@ -80,8 +80,7 @@ router.post('/', requireAuth, requireRoles('member'), async (req: Request, res: 
     }
     return res.status(201).json({ success: true, data: orientationRequest });
   } catch (error) {
-    console.error('Failed to create orientation request', error);
-    return res.status(500).json({ success: false, error: 'Orientation request could not be saved' });
+    return serverError(req, res, error, 'Orientation request could not be saved');
   }
 });
 
@@ -104,8 +103,7 @@ router.delete('/:id', requireAuth, requireRoles('member'), async (req: Request<{
     }
     return res.json({ success: true, data: result });
   } catch (error) {
-    console.error('Failed to cancel orientation request', error);
-    return res.status(500).json({ success: false, error: 'Orientation request could not be cancelled' });
+    return serverError(req, res, error, 'Orientation request could not be cancelled');
   }
 });
 
@@ -118,8 +116,7 @@ router.get('/', requireAuth, requireRoles('admin', 'staff'), async (req: Request
     );
     return res.json({ success: true, data: requests });
   } catch (error) {
-    console.error('Failed to load orientation requests for staff', error);
-    return res.status(500).json({ success: false, error: 'Orientation requests could not be loaded' });
+    return serverError(req, res, error, 'Orientation requests could not be loaded');
   }
 });
 
@@ -148,8 +145,7 @@ router.patch('/:id/status', requireAuth, requireRoles('admin', 'staff'), async (
     }
     return res.json({ success: true, data: updated });
   } catch (error) {
-    console.error('Failed to update orientation request', error);
-    return res.status(500).json({ success: false, error: 'Orientation request could not be updated' });
+    return serverError(req, res, error, 'Orientation request could not be updated');
   }
 });
 

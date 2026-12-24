@@ -20,6 +20,7 @@ import type {
   MembershipTier
 } from '../types.js';
 import { canAccessMember, requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 
@@ -178,8 +179,7 @@ router.post('/:id/freeze', requireAuth, async (req: Request<{ id: string }>, res
     await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
-    console.error('Failed to freeze membership', error);
-    return res.status(500).json({ success: false, error: 'Membership freeze could not be saved' });
+    return serverError(req, res, error, 'Membership freeze could not be saved');
   }
 });
 
@@ -229,8 +229,7 @@ router.post('/:id/resume', requireAuth, async (req: Request<{ id: string }>, res
     await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
-    console.error('Failed to resume membership', error);
-    return res.status(500).json({ success: false, error: 'Membership resume could not be saved' });
+    return serverError(req, res, error, 'Membership resume could not be saved');
   }
 });
 
@@ -278,8 +277,7 @@ router.post('/:id/upgrade', requireAuth, async (req: Request<{ id: string }>, re
     await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
-    console.error('Failed to upgrade membership', error);
-    return res.status(500).json({ success: false, error: 'Membership upgrade could not be saved' });
+    return serverError(req, res, error, 'Membership upgrade could not be saved');
   }
 });
 
@@ -329,8 +327,7 @@ router.post('/:id/downgrade', requireAuth, async (req: Request<{ id: string }>, 
     await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
-    console.error('Failed to schedule downgrade', error);
-    return res.status(500).json({ success: false, error: 'Membership downgrade could not be saved' });
+    return serverError(req, res, error, 'Membership downgrade could not be saved');
   }
 });
 
@@ -361,8 +358,7 @@ router.post('/:id/cancel-plan-change', requireAuth, async (req: Request<{ id: st
     await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
-    console.error('Failed to cancel scheduled plan change', error);
-    return res.status(500).json({ success: false, error: 'Scheduled plan change could not be cancelled' });
+    return serverError(req, res, error, 'Scheduled plan change could not be cancelled');
   }
 });
 
@@ -477,8 +473,7 @@ router.post('/:id/cancel', requireAuth, async (req: Request<{ id: string }>, res
     await saveLifecycleMember(ctx, updated);
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
-    console.error('Failed to cancel membership', error);
-    return res.status(500).json({ success: false, error: 'Membership cancellation could not be saved' });
+    return serverError(req, res, error, 'Membership cancellation could not be saved');
   }
 });
 
@@ -522,8 +517,8 @@ router.get('/', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), 
       count: members.length,
       data: members
     });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Members could not be loaded');
   }
 });
 
@@ -544,8 +539,8 @@ router.get('/:id', requireAuth, async (req: Request<{ id: string }>, res: Respon
     if (member !== found) await saveLifecycleMember(ctx, member);
 
     res.json({ success: true, data: memberForViewer(req.authUser!.role, member) });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Member could not be loaded');
   }
 });
 
@@ -581,8 +576,7 @@ router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'
     }
     return res.json({ success: true, data: updated });
   } catch (error) {
-    console.error('Failed to update identity review', error);
-    return res.status(500).json({ success: false, error: 'Identity review could not be saved' });
+    return serverError(req, res, error, 'Identity review could not be saved');
   }
 });
 
@@ -643,8 +637,8 @@ router.put('/:id', requireAuth, async (req: Request<{ id: string }>, res: Respon
     const refreshed = (await members.findById(ctx, id))!;
 
     res.json({ success: true, data: memberForViewer(actor.role, refreshed) });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Member could not be updated');
   }
 });
 
@@ -681,8 +675,8 @@ router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request<{ 
     }
 
     res.json({ success: true, message: `Member ${id} deleted successfully` });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Member could not be deleted');
   }
 });
 
@@ -723,8 +717,7 @@ router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async 
     await updateEnrollmentPayment(ctx, id, req.authUser!.id, confirmedAt, 'ACTIVE');
     return res.json({ success: true, data: updated });
   } catch (error) {
-    console.error('Failed to activate membership', error);
-    return res.status(500).json({ success: false, error: 'Membership could not be activated' });
+    return serverError(req, res, error, 'Membership could not be activated');
   }
 });
 
@@ -766,8 +759,7 @@ router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (re
     await updateEnrollmentPayment(ctx, id, req.authUser!.id, confirmedAt, 'RENEWED', months);
     return res.json({ success: true, data: updated });
   } catch (error) {
-    console.error('Failed to process renewal request', error);
-    return res.status(500).json({ success: false, error: 'Renewal request could not be processed' });
+    return serverError(req, res, error, 'Renewal request could not be processed');
   }
 });
 
@@ -802,8 +794,8 @@ router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async 
       message: `Access recorded! Streak is now ${updatedDocument.attendanceStreak} days`,
       data: refreshed
     });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Check-in could not be recorded');
   }
 });
 

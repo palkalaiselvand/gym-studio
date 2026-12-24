@@ -4,7 +4,8 @@
 // Failures are injected with vi.spyOn on the live repositories the routes use (see helpers/in-process.ts),
 // which turns that method of the adapter into a failing one.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { Repositories } from '../../src/application/persistence.js';
+import { DuplicateKeyError, type Repositories } from '../../src/application/persistence.js';
+import { DUPLICATE_RECORD_MESSAGE } from '../../src/routes/errors.js';
 import { ApiClient } from '../helpers/client.js';
 import { activeMember, createStaff, enrollmentBody, MEMBER_PASSWORD, signInAdmin, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { failNthCall, failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
@@ -50,7 +51,7 @@ describe('access-pass signing key creation', () => {
     failWhen(repos.settings, 'insertAccessPassKey');
     const response = await member.client.get('/api/access/pass');
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ success: false, error: 'Access pass could not be issued' });
+    expect(response.body).toEqual({ success: false, error: 'Access pass could not be issued', requestId: response.headers.get('x-request-id') });
   });
 
   it('uses the key stored by a concurrent request when its own insert loses the race', async () => {
@@ -143,34 +144,54 @@ describe.each(cases)('$route when $repo.$method fails', ({ route, as, body, repo
     expect(response.status, response.text).toBe(status);
     expect(response.body.success).toBe(false);
     expect(typeof response.body.error).toBe('string');
+    // The injected error's own text never reaches the client.
+    expect(response.text).not.toMatch(/Injected failure/);
+    if (status === 500) expect(response.body.requestId).toBe(response.headers.get('x-request-id'));
   });
 });
 
-describe('error messages that cannot be read', () => {
-  // Some routes answer with the thrown error's message, falling back to a fixed text.
+describe('safe error messages', () => {
+  // A 500 answers with the route's fixed message, never the thrown error's text.
   it.each([
     ['GET', '/api/facility/assets', 'facilityAssets', 'list', 'Facility assets could not be loaded'],
     ['GET', '/api/facility/tickets', 'maintenanceTickets', 'list', 'Maintenance tickets could not be loaded'],
     ['GET', '/api/facility/summary', 'facilityAssets', 'list', 'Maintenance summary could not be generated'],
     ['POST', '/api/facility/tickets', 'facilityAssets', 'findById', 'Maintenance ticket could not be created'],
     ['PATCH', '/api/facility/tickets/T/status', 'maintenanceTickets', 'findById', 'Maintenance ticket could not be updated'],
-    ['POST', '/api/facility/assets/AST-1001/report', 'facilityAssets', 'findById', 'Issue report could not be created']
-  ] as const)('%s %s falls back to a fixed message when the error has none', async (verb, path, repo, method, message) => {
-    failWhen(repos[repo] as object, method as never, undefined, new Error(''));
+    ['POST', '/api/facility/assets/AST-1001/report', 'facilityAssets', 'findById', 'Issue report could not be created'],
+    ['GET', '/api/members', 'members', 'list', 'Members could not be loaded'],
+    ['GET', '/api/classes', 'classes', 'list', 'Classes could not be loaded']
+  ] as const)('%s %s answers its fixed message, not the database error', async (verb, path, repo, method, message) => {
+    failWhen(repos[repo] as object, method as never, undefined, new Error('relation "members" does not exist'));
     const body = verb === 'GET' ? undefined : { assetId: 'AST-1001', issueType: 'x', description: 'y', status: 'Closed' };
     const response = await staff.request(verb, path, body);
     expect(response.status).toBe(500);
-    expect(response.body.error).toBe(message);
+    expect(response.body).toEqual({ success: false, error: message, requestId: response.headers.get('x-request-id') });
   });
 
   it.each([
     ['/api/support/diagnostics', 'members', 'count', 'Support diagnostics could not be generated'],
     ['/api/support/export', 'members', 'list', 'Customer data export could not be generated']
-  ] as const)('GET %s falls back to a fixed message when something other than an Error is thrown', async (path, repo, method, message) => {
+  ] as const)('GET %s answers its fixed message when something other than an Error is thrown', async (path, repo, method, message) => {
     failWhen(repos[repo] as object, method as never, undefined, 'not an Error object');
     const response = await admin.get(path);
     expect(response.status).toBe(500);
     expect(response.body.error).toBe(message);
+  });
+
+  it('answers 409 when a write loses a race for a unique key', async () => {
+    failWhen(repos.users, 'insert', undefined, new DuplicateKeyError('duplicate key value violates unique constraint "tenant_users_email"', 'tenant_users_email'));
+    const response = await admin.post('/api/auth/users', { email: uniqueEmail('race'), password: 'suite-staff-password-1', role: 'staff' });
+    expect(response.status, response.text).toBe(409);
+    expect(response.body).toEqual({ success: false, error: DUPLICATE_RECORD_MESSAGE });
+  });
+
+  it('gives every response its own request id', async () => {
+    const [first, second] = await Promise.all([admin.get('/api/health'), admin.get('/api/health')]);
+    expect(first.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
+    expect(first.headers.get('x-request-id')).not.toBe(second.headers.get('x-request-id'));
+    const ignored = await fetch(`${server.baseUrl}/api/health`, { headers: { 'X-Request-Id': 'chosen-by-client' } });
+    expect(ignored.headers.get('x-request-id')).not.toBe('chosen-by-client');
   });
 });
 
@@ -185,7 +206,7 @@ describe('middleware failures', () => {
     failWhen(repos.sessions, 'deleteByTokenHash');
     const response = await client.post('/api/auth/logout');
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ success: false, error: 'Sign-out failed' });
+    expect(response.body).toEqual({ success: false, error: 'Sign-out failed', requestId: response.headers.get('x-request-id') });
   });
 
   it('answers 503 when the license cannot be verified for a partner-network edit', async () => {

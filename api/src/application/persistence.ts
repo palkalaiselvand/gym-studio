@@ -108,6 +108,19 @@ export interface TenantRecord {
   createdAt: string;
 }
 
+/**
+ * A write refused because another record already holds one of its unique keys (an id, an email, a booking
+ * key). Every adapter throws this, so callers need not know the driver's errors.
+ */
+export class DuplicateKeyError extends Error {
+  override readonly name = 'DuplicateKeyError';
+
+  /** `key` names the unique key or constraint, for the logs; it is never shown to API clients. */
+  constructor(message: string, readonly key: string, options?: { cause?: unknown }) {
+    super(message, options);
+  }
+}
+
 /** The key that makes a member's booking, or waitlist entry, unique per class. */
 export function reservationKey(memberId: string, classId: string): string {
   return `${memberId}:${classId}`;

@@ -43,7 +43,7 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { reservationKey } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey } from '../../../application/persistence.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -399,6 +399,14 @@ function scopeTo(tenantId: string | null): string {
 }
 
 /** The repositories. Inside a unit of work they use its transaction and serve only its tenant. */
+/** PostgreSQL's unique_violation becomes the ports' DuplicateKeyError; other errors pass through. */
+function translated(error: unknown): unknown {
+  if (error instanceof pg.DatabaseError && error.code === '23505') {
+    return new DuplicateKeyError(error.message, String(error.constraint), { cause: error });
+  }
+  return error;
+}
+
 function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Transaction>): Repositories {
   async function run(tenantId: string | null, sql: string, params: unknown[]): Promise<pg.QueryResult> {
     const transaction = transactions.getStore();
@@ -406,10 +414,11 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
       if (tenantId !== null && tenantId !== transaction.tenantId) {
         throw new Error(`This unit of work belongs to tenant ${transaction.tenantId}; tenant ${tenantId} cannot use it`);
       }
-      return transaction.client.query(sql, params);
+      return transaction.client.query(sql, params).catch((error: unknown) => { throw translated(error); });
     }
     // Outside a unit of work each statement runs in a short transaction of its own, scoped to its tenant.
-    return inTransaction(pool, scopeTo(tenantId), (client) => client.query(sql, params));
+    return inTransaction(pool, scopeTo(tenantId), (client) => client.query(sql, params))
+      .catch((error: unknown) => { throw translated(error); });
   }
   const platform: Queryable = { query: (sql, params = []) => run(null, sql, params) };
   const on: TenantScope = (ctx) => ({ query: (sql, params = []) => run(ctx.tenantId, sql, [ctx.tenantId, ...params]) });

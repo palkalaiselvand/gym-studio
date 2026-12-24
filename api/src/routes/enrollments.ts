@@ -6,6 +6,7 @@ import { createMemberAccount, optionalAuth, startSession, tenantContext } from '
 import { formatMoney, getBranding } from '../branding.js';
 import { getLicense } from '../license.js';
 import type { Member, MembershipTier } from '../types.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 
@@ -336,8 +337,7 @@ export async function enroll(req: Request, res: Response) {
       }
     });
   } catch (error) {
-    console.error('Failed to save enrollment', error);
-    return res.status(500).json({ success: false, error: 'Enrollment could not be saved' });
+    return serverError(req, res, error, 'Enrollment could not be saved');
   }
 }
 

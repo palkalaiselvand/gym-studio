@@ -4,6 +4,7 @@ import { getStudio, saveStudio } from '../application/studio.js';
 import { getLicense, reserveStudioCapacity } from '../license.js';
 import type { StudioDetails } from '../types.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 const NETWORK_FIELDS = ['partnerGyms', 'merchantPerks', 'loyaltySummary'] as const;
@@ -18,8 +19,8 @@ export async function getStudioDetails(req: Request, res: Response) {
     }
 
     res.json({ success: true, data: studio });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Studio details could not be loaded');
   }
 }
 
@@ -89,8 +90,8 @@ router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Re
     const refreshed = await getStudio(ctx, repositories());
 
     res.json({ success: true, data: refreshed });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Studio details could not be saved');
   }
 });
 

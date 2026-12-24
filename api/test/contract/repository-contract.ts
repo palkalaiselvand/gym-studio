@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  DuplicateKeyError,
   reservationKey,
   type ClassBooking,
   type EnrollmentRecord,
@@ -209,9 +210,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect((await repos.tenants.list()).map((row) => row.slug).sort()).toEqual(['tenant-a', 'tenant-b', 'tenant-c']);
     });
 
-    it('rejects a tenant whose id or slug is taken', async () => {
-      await expect(repos.tenants.insert(tenant(ctx.tenantId, 'other-slug'))).rejects.toThrow();
-      await expect(repos.tenants.insert(tenant(TENANT_C, 'tenant-a'))).rejects.toThrow();
+    it('rejects a tenant whose id or slug is taken, with a DuplicateKeyError', async () => {
+      await expect(repos.tenants.insert(tenant(ctx.tenantId, 'other-slug'))).rejects.toBeInstanceOf(DuplicateKeyError);
+      await expect(repos.tenants.insert(tenant(TENANT_C, 'tenant-a'))).rejects.toBeInstanceOf(DuplicateKeyError);
       expect(await repos.tenants.list()).toHaveLength(2);
     });
 
@@ -260,6 +261,13 @@ export function repositoryContract(adapter: ContractAdapter): void {
       const [first, second] = seedMembers;
       expect(byId(await repos.members.findByIds(ctx, [second.id, 'MEM-MISSING', first.id]))).toEqual(byId([first, second]));
       expect(await repos.members.findByIds(ctx, [])).toEqual([]);
+    });
+
+    it('rejects a second member with the same id with a DuplicateKeyError, also inside a unit of work', async () => {
+      await repos.members.insert(ctx, seedMembers[0]);
+      await expect(repos.members.insert(ctx, seedMembers[0])).rejects.toBeInstanceOf(DuplicateKeyError);
+      await expect(persistence.unitOfWork.run(ctx, (tx) => tx.members.insert(ctx, seedMembers[0]))).rejects.toBeInstanceOf(DuplicateKeyError);
+      expect(await repos.members.count(ctx)).toBe(1);
     });
 
     it('stores copies: changing a record afterwards does not change what is stored', async () => {
@@ -538,7 +546,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.classWaitlist.count(ctx)).toBe(3);
 
       await expect(repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T15:00:00.000Z', { id: 'WL-4' })))
-        .rejects.toThrow();
+        .rejects.toBeInstanceOf(DuplicateKeyError);
       expect(await repos.classWaitlist.count(ctx)).toBe(3);
     });
 

@@ -41,6 +41,8 @@ declare global {
   namespace Express {
     interface Request {
       authUser?: AuthenticatedUser;
+      /** A fresh id for every request (set in server.ts), sent back as X-Request-Id and logged with failures. */
+      requestId?: string;
       authSession?: SessionRecord;
       /**
        * The tenant the request acts for: its session's (set by requireAuth) or its public URL's (set for

@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { getDefaultSeedCounts, resetDemoData } from '../application/data-setup.js';
 import { getLicense } from '../license.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 
@@ -21,8 +22,7 @@ router.post('/reset', requireAuth, requireRoles('admin'), async (req: Request, r
       message: 'Database has been reset to original seed documents'
     });
   } catch (error) {
-    console.error('Failed to reset demo data', error);
-    res.status(500).json({ success: false, error: 'Demo data could not be reset' });
+    serverError(req, res, error, 'Demo data could not be reset');
   }
 });
 

@@ -10,6 +10,7 @@ import {
   tenantContext,
   verifyPassword
 } from '../auth.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 const attempts = new Map<string, { count: number; resetAt: number }>();
@@ -36,8 +37,7 @@ router.get('/users', requireAuth, requireRoles('admin'), async (req: Request, re
     const users = await repositories().users.listByRoles(tenantContext(req), STAFF_ROLES);
     return res.json({ success: true, data: users.map(publicAccount) });
   } catch (error) {
-    console.error('Failed to load staff accounts', error);
-    return res.status(500).json({ success: false, error: 'Staff accounts could not be loaded' });
+    return serverError(req, res, error, 'Staff accounts could not be loaded');
   }
 });
 
@@ -73,8 +73,7 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
     await users.insert(ctx, user);
     return res.status(201).json({ success: true, data: publicAccount(user) });
   } catch (error) {
-    console.error('Failed to create staff account', error);
-    return res.status(500).json({ success: false, error: 'Staff account could not be created' });
+    return serverError(req, res, error, 'Staff account could not be created');
   }
 });
 
@@ -108,8 +107,7 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
     await users.save(ctx, updated);
     return res.json({ success: true, data: publicAccount(updated) });
   } catch (error) {
-    console.error('Failed to update staff account', error);
-    return res.status(500).json({ success: false, error: 'Staff account could not be updated' });
+    return serverError(req, res, error, 'Staff account could not be updated');
   }
 });
 
@@ -164,8 +162,7 @@ export async function login(req: Request, res: Response) {
       }
     });
   } catch (error) {
-    console.error('Authentication failed', error);
-    return res.status(500).json({ success: false, error: 'Sign-in is temporarily unavailable' });
+    return serverError(req, res, error, 'Sign-in is temporarily unavailable');
   }
 }
 
@@ -177,8 +174,7 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
     const tenant = (await repositories().tenants.findById(req.tenantId!))!;
     res.json({ success: true, data: { user: req.authUser, csrfToken: req.authSession?.csrfToken, tenantSlug: tenant.slug } });
   } catch (error) {
-    console.error('Failed to load the session', error);
-    res.status(500).json({ success: false, error: 'Session could not be loaded' });
+    serverError(req, res, error, 'Session could not be loaded');
   }
 });
 
@@ -188,8 +184,7 @@ router.post('/logout', requireAuth, async (req: Request, res: Response) => {
     clearSessionCookie(res);
     res.json({ success: true });
   } catch (error) {
-    console.error('Failed to revoke session', error);
-    res.status(500).json({ success: false, error: 'Sign-out failed' });
+    serverError(req, res, error, 'Sign-out failed');
   }
 });
 
