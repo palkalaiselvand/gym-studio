@@ -526,6 +526,22 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.classWaitlist.findForMember(ctx, 'MEM-2', 'CLS-A')).toBeNull();
     });
 
+    it('lets a member who left, or was promoted, wait again, and finds the waiting entry, else the newest', async () => {
+      const { classWaitlist } = repos;
+      const find = async () => (await classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A'))!.id;
+      await classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:00:00.000Z', { id: 'WL-LEFT' }));
+      await classWaitlist.markCancelled(ctx, 'WL-LEFT', '2026-12-01T11:00:00.000Z');
+      await classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-02T10:00:00.000Z', { id: 'WL-PROMOTED' }));
+      await expect(classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-02T10:00:00.000Z', { id: 'WL-TWICE' }))).rejects.toThrow();
+      await classWaitlist.markPromoted(ctx, 'WL-PROMOTED', '2026-12-02T11:00:00.000Z');
+      expect(await find()).toBe('WL-PROMOTED');
+      // The waiting entry wins over a newer one that is not.
+      await classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-11-30T10:00:00.000Z', { id: 'WL-WAITING' }));
+      expect(await find()).toBe('WL-WAITING');
+      expect(ids(await classWaitlist.listWaiting(ctx, 'CLS-A'))).toEqual(['WL-WAITING']);
+      expect(await classWaitlist.count(ctx)).toBe(3);
+    });
+
     it('accepts exactly one of several concurrent waitlist entries for the same member and class', async () => {
       const attempts = Array.from({ length: 6 }, (_, index) =>
         repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:00:00.000Z', { id: `WL-${index}` })));

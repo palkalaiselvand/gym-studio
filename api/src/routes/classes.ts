@@ -149,7 +149,8 @@ router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicense
       if (await tx.classBookings.findForMember(ctx, memberId, id)) {
         throw new Refusal(409, 'You already have a reservation for this class');
       }
-      if (await tx.classWaitlist.findForMember(ctx, memberId, id)) {
+      // An entry that was cancelled or promoted does not keep the member from joining again.
+      if ((await tx.classWaitlist.findForMember(ctx, memberId, id))?.status === 'waiting') {
         throw new Refusal(409, 'You are already on the waitlist for this class');
       }
       if ((await tx.classes.findById(ctx, id))!.spotsLeft > 0) {
@@ -194,7 +195,7 @@ router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: 
     // One unit of work: leaving and renumbering the members behind are stored together or not at all.
     await unitOfWork().run(ctx, async (tx) => {
       const waitlistEntry = await tx.classWaitlist.findForMember(ctx, memberId, id);
-      if (!waitlistEntry) {
+      if (waitlistEntry?.status !== 'waiting') {
         throw new Refusal(404, 'You are not on the waitlist for this class');
       }
       await tx.classWaitlist.markCancelled(ctx, waitlistEntry.id, new Date().toISOString());
