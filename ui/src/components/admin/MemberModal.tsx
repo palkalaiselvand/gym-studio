@@ -77,9 +77,10 @@ export const MemberModal: React.FC<MemberModalProps> = ({
 
   const handleDurationPreset = (months: number) => {
     if (!startDate) return;
-    const start = new Date(startDate);
-    const end = new Date(start);
-    end.setMonth(end.getMonth() + months);
+    // Date-only arithmetic in UTC: `new Date('YYYY-MM-DD')` is UTC midnight, so adding months in
+    // local time would move the result across a daylight-saving change.
+    const end = new Date(startDate);
+    end.setUTCMonth(end.getUTCMonth() + months);
     setEndDate(end.toISOString().split('T')[0]);
   };
 
