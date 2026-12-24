@@ -15,6 +15,7 @@ import {
   type UserRole
 } from './application/tenancy.js';
 import { getLicense, type LicenseConfig, type LicenseFeature } from './license.js';
+import type { AuthenticatedUser } from './types.js';
 
 export type { UserRole } from './application/tenancy.js';
 
@@ -29,13 +30,7 @@ function deriveKey(password: string, salt: Buffer, keyLength: number): Promise<B
 const SESSION_COOKIE = 'gym_session';
 const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
 
-export interface AuthenticatedUser {
-  id: string;
-  email: string;
-  role: UserRole;
-  memberId: string | null;
-  studioId: string;
-}
+export type { AuthenticatedUser };
 
 declare global {
   namespace Express {

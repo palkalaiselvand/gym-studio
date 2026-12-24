@@ -631,7 +631,7 @@ Other prototype gaps to close along the way:
 - Add transactional audit/outbox, idempotency, financial ledgers, and webhook verification before billing and cross-system workflows.
 - Replace `console` logging with Pino and add redaction/correlation; do not log request bodies or health data.
 - Add integration tests using PostgreSQL and security/tenant-isolation tests before adopting prototype endpoints as contracts.
-- Normalize the frontend/API domain vocabulary and create a generated or shared, versioned API contract rather than duplicating independently evolving types.
+- **Done (#67):** The API and the UI share one versioned contract, `contract/api-contract.d.ts` (types only), instead of duplicating independently evolving types.
 
 ## 22. Reference product requirements
 

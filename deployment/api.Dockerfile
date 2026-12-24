@@ -3,6 +3,8 @@ WORKDIR /app
 COPY api/package.json api/package-lock.json ./api/
 RUN npm ci --prefix api
 COPY api/ ./api/
+# The types the API and the UI share (types only: nothing of it reaches the runtime image).
+COPY contract/ ./contract/
 COPY database/seeds/ ./database/seeds/
 RUN npm run build --prefix api
 

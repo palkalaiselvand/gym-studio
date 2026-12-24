@@ -145,7 +145,11 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
   - `canAccessMember` limits members to their own record.
   - **Staff-only data:** maintenance tickets (and the facility summary, which quotes one) and class waitlist names need a staff role; the public studio record never holds tickets (`application/studio.ts`). A route that can answer a member with a member record must return it through `memberForViewer` (`application/member-view.ts`), which leaves out the admin notes and the duplicate review.
 - **License gating is wired into `requireAuth`** (retired model: replaced by plan entitlements and tenant suspension in 6.4, removed in 6.6). Until then: in production, when the license is expired or missing, admin writes are denied. `canRunWithoutActiveLicense` exempts logout, license renewal, access verify, check-in, and `/api/facility/*`. Per-feature checks use `requireLicenseFeature(...)`. Enrollment checks the member cap by counting members inside its unit of work, which runs one at a time per tenant. All of this lives in `license.ts`, with Ed25519 offline verification and fail-closed behavior. An unsigned `PUT /api/license` is allowed outside production only.
-- `api/src/types.ts` (backend) and `ui/src/types/index.ts` (frontend) mirror each other. When an API contract changes, update both, and update the matching service methods.
+- **API contract (#67):** `contract/api-contract.d.ts` is the only definition of the types that cross the wire (records, enrollment, session user, roles, branding, license). `api/src/types.ts` and `ui/src/types/index.ts` re-export it; import from those. To change it:
+  1. Edit `contract/api-contract.d.ts` and raise its `ApiContractVersion` (MINOR for an addition existing clients can ignore, MAJOR for anything else).
+  2. Fix the API and the UI, including the matching `apiService` methods, in the same change; `npm run build` type-checks both sides, and the contract itself (`ui/tsconfig.contract.json`).
+
+  It holds types only (a `.d.ts`): never put a value there, because nothing of it exists at runtime. Types only the API uses belong in the module that owns them, and types only the UI uses (such as `ToastMessage`) in `ui/src/types/index.ts`. Both Dockerfiles copy `contract/` into their build stage.
 
 ### UI (`ui/src`)
 - `App.tsx` owns global state (session user, members, studio) and orchestration. It routes to `components/admin/AdminDashboard` or `components/member/MemberPortal` based on role.
