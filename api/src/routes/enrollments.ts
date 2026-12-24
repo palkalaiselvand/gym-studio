@@ -3,7 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { createMemberAccount, optionalAuth, startSession, tenantContext } from '../auth.js';
 import { formatMoney, getBranding } from '../branding.js';
-import { reserveMemberCapacity } from '../license.js';
+import { getLicense } from '../license.js';
 import type { Member, MembershipTier } from '../types.js';
 
 const router = Router();
@@ -249,9 +249,9 @@ export async function enroll(req: Request, res: Response) {
       }
     };
 
-    let releaseMemberCapacity: (() => void) | null;
+    let memberLimit: number;
     try {
-      releaseMemberCapacity = await reserveMemberCapacity(ctx);
+      memberLimit = (await getLicense()).maxMembers;
     } catch (error) {
       console.error('Unable to verify member capacity before enrollment', error);
       return res.status(503).json({
@@ -259,63 +259,57 @@ export async function enroll(req: Request, res: Response) {
         error: 'The deployment license could not be verified; retry after the license configuration is checked.'
       });
     }
-    if (!releaseMemberCapacity) {
+    // The account, member, and enrollment are written in one transaction: a failure stores none of them.
+    const userId = await unitOfWork().run(ctx, async (repos) => {
+      // Counted here because a tenant's units of work run one at a time: the count includes every
+      // enrollment before this one, so two of them cannot both take the last place.
+      if (await repos.members.count(ctx) >= memberLimit) return null;
+      const createdUserId = await createMemberAccount(ctx, repos.users, normalizedEmail, password, memberId);
+      await repos.members.insert(ctx, member);
+      await repos.enrollments.insert(ctx, {
+        id,
+        memberId,
+        studioId: process.env.STUDIO_ID || 'apex-main',
+        channel,
+        planId: plan.id,
+        status: 'PENDING_PAYMENT',
+        waiver: {
+          version: WAIVER_VERSION,
+          signedAt,
+          signer,
+          contentHash: waiverHash,
+          signatureHash: waiverSignatureHash
+        },
+        healthScreening: { flagged, physicianClearanceRequired: flagged, completedAt: signedAt },
+        identityReview: {
+          status: duplicateReviewRequired ? 'REVIEW_REQUIRED' : 'UNVERIFIED',
+          duplicateCandidateMemberIds: possibleDuplicates.map((candidate) => candidate.id)
+        },
+        contract: {
+          signedAt,
+          signer,
+          snapshot: contractSnapshot,
+          contentHash: contractHash,
+          guardian: isMinor
+            ? {
+                signer: guardianName.trim(),
+                signedAt,
+                signatureHash: createHash('sha256').update(`${guardianName.trim()}\n${signedAt}\n${contractHash}`).digest('hex')
+              }
+            : null
+        },
+        payment: { status: 'NOT_CONFIGURED' },
+        walletPass: { status: 'NOT_PROVISIONED' },
+        createdAt: signedAt
+      });
+      return createdUserId;
+    });
+    if (userId === null) {
       return res.status(403).json({
         success: false,
         error: 'The deployment has reached its licensed member limit. Contact the deployment administrator.'
       });
     }
-
-    const release = releaseMemberCapacity;
-    // The account, member, and enrollment are written in one transaction: a failure stores none of them.
-    // The member-capacity reservation is not part of it, so it is released here either way.
-    const userId = await unitOfWork().run(ctx, async (repos) => {
-      try {
-        const createdUserId = await createMemberAccount(ctx, repos.users, normalizedEmail, password, memberId);
-        await repos.members.insert(ctx, member);
-        release();
-        await repos.enrollments.insert(ctx, {
-          id,
-          memberId,
-          studioId: process.env.STUDIO_ID || 'apex-main',
-          channel,
-          planId: plan.id,
-          status: 'PENDING_PAYMENT',
-          waiver: {
-            version: WAIVER_VERSION,
-            signedAt,
-            signer,
-            contentHash: waiverHash,
-            signatureHash: waiverSignatureHash
-          },
-          healthScreening: { flagged, physicianClearanceRequired: flagged, completedAt: signedAt },
-          identityReview: {
-            status: duplicateReviewRequired ? 'REVIEW_REQUIRED' : 'UNVERIFIED',
-            duplicateCandidateMemberIds: possibleDuplicates.map((candidate) => candidate.id)
-          },
-          contract: {
-            signedAt,
-            signer,
-            snapshot: contractSnapshot,
-            contentHash: contractHash,
-            guardian: isMinor
-              ? {
-                  signer: guardianName.trim(),
-                  signedAt,
-                  signatureHash: createHash('sha256').update(`${guardianName.trim()}\n${signedAt}\n${contractHash}`).digest('hex')
-                }
-              : null
-          },
-          payment: { status: 'NOT_CONFIGURED' },
-          walletPass: { status: 'NOT_PROVISIONED' },
-          createdAt: signedAt
-        });
-        return createdUserId;
-      } catch (error) {
-        release();
-        throw error;
-      }
-    });
 
     const csrfToken = req.authUser
       ? req.authSession!.csrfToken
