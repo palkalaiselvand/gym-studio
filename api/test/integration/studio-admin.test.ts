@@ -138,4 +138,14 @@ describe('demo data reset', () => {
     expect((await staff.get('/api/members')).status).toBe(200);
     expect((await new ApiClient(server.baseUrl).get('/api/branding')).body.data.name).toBe('Suite Studio');
   });
+
+  it('keeps the seeded facility assets and maintenance tickets', async () => {
+    expect((await admin.post('/api/seed/reset')).status).toBe(200);
+    const assets = await new ApiClient(server.baseUrl).get('/api/facility/assets');
+    expect(assets.status).toBe(200);
+    expect(assets.body.data.length).toBeGreaterThan(0);
+    const tickets = await staff.get('/api/facility/tickets');
+    expect(tickets.status).toBe(200);
+    expect(tickets.body.data.length).toBeGreaterThan(0);
+  });
 });

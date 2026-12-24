@@ -146,7 +146,10 @@ export function getDefaultSeedCounts(): { members: number; studios: number } {
   };
 }
 
-/** Restores the seed data and removes member accounts and member activity, keeping staff and branding. */
+/**
+ * Restores the seed data (members, studio, classes, facility assets and tickets) and removes member accounts and
+ * member activity, keeping staff and branding.
+ */
 export async function resetDemoData(ctx: TenantContext): Promise<void> {
   await unitOfWork().run(ctx, async (repos) => {
     await seedDefaultData(ctx, repos);
@@ -155,9 +158,6 @@ export async function resetDemoData(ctx: TenantContext): Promise<void> {
     await repos.classWaitlist.deleteAll(ctx);
     await repos.accessPasses.deleteAll(ctx);
     await repos.orientationRequests.deleteAll(ctx);
-    // KNOWN DEFECT (PROGRESS.md): this removes the facility data seedDefaultData() just restored.
-    await repos.facilityAssets.deleteAll(ctx);
-    await repos.maintenanceTickets.deleteAll(ctx);
     await repos.settings.deleteAccessPassKey(ctx);
     const memberUsers = await repos.users.listByRoles(ctx, ['member']);
     for (const user of memberUsers) {
