@@ -11,6 +11,11 @@ import type {
   ClassSubstitution,
   FacilityAsset,
   Instructor,
+  InvitePreview,
+  IssuedInvite,
+  PendingInvite,
+  SetupProgress,
+  StaffInviteRequest,
   MaintenanceTicket,
   Member,
   MembershipCancellationReason,
@@ -144,6 +149,60 @@ export const apiService = {
     const response = await apiFetch('/auth/logout', { method: 'POST' });
     await readResponse<undefined>(response);
     csrfToken = null;
+  },
+
+  /** Who an invitation link is for. */
+  async getInvite(token: string): Promise<InvitePreview> {
+    const response = await apiFetch(publicPath(`/invites/${encodeURIComponent(token)}`), { signal: AbortSignal.timeout(4000) });
+    return readResponse<InvitePreview>(response);
+  },
+
+  /** Creates the invited account with the chosen password, and signs it in. */
+  async acceptInvite(token: string, password: string): Promise<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }> {
+    const response = await apiFetch(publicPath(`/invites/${encodeURIComponent(token)}/accept`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password })
+    });
+    const data = await readResponse<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }>(response);
+    csrfToken = data.csrfToken;
+    this.isApiOnline = true;
+    return data;
+  },
+
+  async getInvites(): Promise<PendingInvite[]> {
+    const response = await apiFetch('/auth/invites', { signal: AbortSignal.timeout(3000) });
+    return readResponse<PendingInvite[]>(response);
+  },
+
+  async inviteStaff(input: StaffInviteRequest): Promise<IssuedInvite> {
+    const response = await apiFetch('/auth/invites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(4000)
+    });
+    return readResponse<IssuedInvite>(response);
+  },
+
+  async withdrawInvite(id: string): Promise<void> {
+    const response = await apiFetch(`/auth/invites/${encodeURIComponent(id)}`, { method: 'DELETE', signal: AbortSignal.timeout(4000) });
+    await readResponse<null>(response);
+  },
+
+  async getSetupProgress(): Promise<SetupProgress> {
+    const response = await apiFetch('/setup', { signal: AbortSignal.timeout(3000) });
+    return readResponse<SetupProgress>(response);
+  },
+
+  async saveSetupProgress(progress: SetupProgress): Promise<SetupProgress> {
+    const response = await apiFetch('/setup', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(progress),
+      signal: AbortSignal.timeout(4000)
+    });
+    return readResponse<SetupProgress>(response);
   },
 
   async getStaffAccounts(): Promise<StaffAccount[]> {

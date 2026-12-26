@@ -91,3 +91,9 @@ export function describeDetails(details: PlatformAuditEvent['details']): string[
     return details[previousKey] === value ? [] : [`${humanize(key)}: ${show(details[previousKey])} → ${show(value)}`];
   });
 }
+
+/** The address a name suggests: "Lotus Yoga, Pune" becomes lotus-yoga-pune. */
+export function slugFrom(name: string): string {
+  return name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '');
+}

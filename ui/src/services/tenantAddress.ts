@@ -52,3 +52,15 @@ export function showStudio(slug: string): void {
 export function showJoinAddress(open: boolean): void {
   window.history.replaceState(null, '', `/t/${tenantSlug()}${open ? '/join' : ''}`);
 }
+
+const INVITE_ADDRESS = /^\/t\/[^/]+\/invite\/([A-Za-z0-9_-]{1,100})\/?$/;
+
+/** The token of an invitation link, /t/{slug}/invite/{token}, or null at any other address. */
+export function inviteToken(): string | null {
+  return INVITE_ADDRESS.exec(window.location.pathname)?.[1] ?? null;
+}
+
+/** Leaves an invitation link for the studio's home address, so the token is not kept in the address bar. */
+export function leaveInviteAddress(): void {
+  window.history.replaceState(null, '', `/t/${tenantSlug()}`);
+}
