@@ -347,7 +347,7 @@ if (!url) {
       const tenantOwned = tables.filter((table) => table.tenant_owned);
       expect(tenantOwned.map((table) => table.name)).toEqual([
         'access_passes', 'class_bookings', 'class_substitutions', 'class_waitlist', 'classes', 'enrollments', 'facility_assets',
-        'instructors', 'locations', 'maintenance_tickets', 'members', 'orientation_requests', 'rooms', 'tenant_sessions', 'tenant_settings', 'tenant_users'
+        'instructors', 'locations', 'maintenance_tickets', 'members', 'orientation_requests', 'rooms', 'tenant_invites', 'tenant_sessions', 'tenant_settings', 'tenant_users'
       ]);
       // Every table the repositories use, including any a later migration adds, follows the rules: all four
       // statements, except on the platform tables, which get only the ones the adapter runs.

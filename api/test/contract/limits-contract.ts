@@ -45,6 +45,20 @@ export function limitsContract(adapter: ContractAdapter): void {
       expect(await repos.usage.get(ctx)).toEqual({ seats: 3, locations: 1, members: 2 });
       expect(await repos.usage.get(other)).toEqual({ seats: 1, locations: 0, members: 0 });
     });
+
+    it('counts an open invitation as a seat, but not one that was used or has expired', async () => {
+      const day = 24 * 60 * 60 * 1000;
+      const invite = (id: string, expiresIn: number, usedAt: string | null = null) => ({
+        id, tokenHash: `hash-${id}`, email: `${id}@example.test`, role: 'staff' as const, usedAt,
+        expiresAt: new Date(Date.now() + expiresIn).toISOString(), createdAt: '2026-12-01T00:00:00.000Z', createdBy: 'USR-1'
+      });
+      await repos.users.insert(ctx, user('U1', 'admin'));
+      await repos.invites.insert(ctx, invite('open', day));
+      await repos.invites.insert(ctx, invite('used', day, '2026-12-02T00:00:00.000Z'));
+      await repos.invites.insert(ctx, invite('expired', -day));
+      expect((await repos.usage.get(ctx)).seats).toBe(2);
+      expect((await repos.usage.get(other)).seats).toBe(0);
+    });
   });
 
   describe('claims', () => {

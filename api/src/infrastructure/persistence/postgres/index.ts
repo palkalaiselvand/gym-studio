@@ -39,6 +39,8 @@ import type {
   LocationRecord,
   LocationRepository,
   StudioProfile,
+  TenantInviteRecord,
+  TenantInviteRepository,
   TenantRecord,
   TenantRepository,
   TenantSettingsRepository,
@@ -52,7 +54,8 @@ import type {
   ClassWaitlistEntry,
   FacilityAsset,
   MaintenanceTicket,
-  OrientationRequest
+  OrientationRequest,
+  SetupProgress
 } from '../../../types.js';
 import { APP_ROLE, MIGRATIONS } from './migrations.js';
 import { planRepository, tenantUsageRepository } from './plans.js';
@@ -308,6 +311,7 @@ function sessionRepository(on: TenantScope): SessionRepository {
 const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
+const SETUP_PROGRESS_KEY = 'setup-progress';
 const LICENSE_KEY = 'license';
 const SIGNED_LICENSE_KEY = 'signed-license';
 
@@ -331,7 +335,31 @@ function settingsRepository(on: TenantScope): TenantSettingsRepository {
       await on(ctx).query('DELETE FROM tenant_settings WHERE tenant_id = $1 AND key = $2', [ACCESS_PASS_KEY]);
     },
     getStudioProfile: (ctx) => value(on(ctx), get, [STUDIO_PROFILE_KEY]) as Promise<StudioProfile | null>,
-    async saveStudioProfile(ctx, profile) { await on(ctx).query(upsert, [STUDIO_PROFILE_KEY, json(profile)]); }
+    async saveStudioProfile(ctx, profile) { await on(ctx).query(upsert, [STUDIO_PROFILE_KEY, json(profile)]); },
+    getSetupProgress: (ctx) => value(on(ctx), get, [SETUP_PROGRESS_KEY]) as Promise<SetupProgress | null>,
+    async saveSetupProgress(ctx, progress) { await on(ctx).query(upsert, [SETUP_PROGRESS_KEY, json(progress)]); }
+  };
+}
+
+/** Open: not used, and not expired at the timestamp in the statement's last parameter. */
+const OPEN_INVITE = (now: string) => `data->>'usedAt' IS NULL AND (data->>'expiresAt')::timestamptz > ${now}::timestamptz`;
+
+function inviteRepository(on: TenantScope): TenantInviteRepository {
+  const sql = statements('tenant_invites');
+  return {
+    async insert(ctx, invite) { await on(ctx).query(sql.insert, [json(invite)]); },
+    findByTokenHash: (ctx, tokenHash) =>
+      record<TenantInviteRecord>(on(ctx), `${sql.list} AND token_hash = $2`, [tokenHash]),
+    listOpen: (ctx, now) =>
+      records<TenantInviteRecord>(on(ctx), `${sql.list} AND ${OPEN_INVITE('$2')} ORDER BY data->>'createdAt', id`, [now]),
+    async claim(ctx, id, now) {
+      const result = await on(ctx).query(
+        // `now` twice: one parameter has one type, and the stored text must stay exactly as given.
+        `UPDATE tenant_invites SET data = data || jsonb_build_object('usedAt', $3::text)
+         WHERE tenant_id = $1 AND id = $2 AND ${OPEN_INVITE('$4')}`, [id, now, now]);
+      return result.rowCount === 1;
+    },
+    async delete(ctx, id) { await on(ctx).query(sql.delete, [id]); }
   };
 }
 
@@ -476,6 +504,7 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     enrollments: enrollmentRepository(on),
     users: userRepository(on),
     sessions: sessionRepository(on),
+    invites: inviteRepository(on),
     settings: settingsRepository(on),
     license: licenseRepository(platform),
     accessPasses: accessPassRepository(on),

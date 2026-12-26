@@ -18,6 +18,7 @@ import {
   type Persistence,
   type Repositories,
   type SessionRecord,
+  type TenantInviteRecord,
   type TenantRecord,
   type UserAccount
 } from '../../src/application/persistence.js';
@@ -890,7 +891,50 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
+  describe('tenant invites', () => {
+    const invite = (id: string, overrides: Partial<TenantInviteRecord> = {}): TenantInviteRecord => ({
+      id, tokenHash: `hash-${id}`, email: `${id.toLowerCase()}@example.test`, role: 'staff',
+      expiresAt: '2026-12-10T00:00:00.000Z', usedAt: null, createdAt: '2026-12-01T00:00:00.000Z', createdBy: 'USR-ADMIN', ...overrides
+    });
+    const NOW = '2026-12-05T00:00:00.000Z';
+
+    it('stores invitations by token hash and lists the open ones, oldest first, then by id', async () => {
+      await repos.invites.insert(ctx, invite('INV-0', { createdAt: '2026-12-02T00:00:00.000Z' }));
+      await repos.invites.insert(ctx, invite('INV-B'));
+      await repos.invites.insert(ctx, invite('INV-A'));
+      await repos.invites.insert(ctx, invite('INV-USED', { usedAt: '2026-12-03T00:00:00.000Z' }));
+      await repos.invites.insert(ctx, invite('INV-OLD', { expiresAt: '2026-12-04T00:00:00.000Z' }));
+      expect(await repos.invites.findByTokenHash(ctx, 'hash-INV-USED')).toEqual(invite('INV-USED', { usedAt: '2026-12-03T00:00:00.000Z' }));
+      expect(await repos.invites.findByTokenHash(ctx, 'hash-missing')).toBeNull();
+      expect((await repos.invites.listOpen(ctx, NOW)).map((open) => open.id)).toEqual(['INV-A', 'INV-B', 'INV-0']);
+      await expect(repos.invites.insert(ctx, invite('INV-C', { tokenHash: 'hash-INV-A' }))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.invites.insert(ctx, invite('INV-A', { tokenHash: 'hash-other' }))).rejects.toThrow(DuplicateKeyError);
+      await repos.invites.delete(ctx, 'INV-A');
+      await repos.invites.delete(ctx, 'INV-MISSING');
+      expect((await repos.invites.listOpen(ctx, NOW)).map((open) => open.id)).toEqual(['INV-B', 'INV-0']);
+    });
+
+    it('uses an open invitation exactly once, even when uses race, and never an expired one', async () => {
+      await repos.invites.insert(ctx, invite('INV-1'));
+      await repos.invites.insert(ctx, invite('INV-2', { expiresAt: '2026-12-04T00:00:00.000Z' }));
+      const claims = await settle([1, 2, 3, 4].map(() => repos.invites.claim(ctx, 'INV-1', NOW)));
+      expect(claims.fulfilled.sort()).toEqual([false, false, false, true]);
+      expect((await repos.invites.findByTokenHash(ctx, 'hash-INV-1'))!.usedAt).toBe(NOW);
+      expect(await repos.invites.claim(ctx, 'INV-2', NOW)).toBe(false);
+      expect(await repos.invites.claim(ctx, 'INV-MISSING', NOW)).toBe(false);
+      expect(await repos.invites.listOpen(ctx, NOW)).toEqual([]);
+    });
+  });
+
   describe('tenant settings', () => {
+    it('stores the setup checklist, replacing what was saved before', async () => {
+      expect(await repos.settings.getSetupProgress(ctx)).toBeNull();
+      await repos.settings.saveSetupProgress(ctx, { done: ['branding'], dismissed: false });
+      await repos.settings.saveSetupProgress(ctx, { done: ['branding', 'staff'], dismissed: true });
+      expect(await repos.settings.getSetupProgress(ctx)).toEqual({ done: ['branding', 'staff'], dismissed: true });
+      expect(await repos.settings.getBranding(ctx)).toBeNull();
+    });
+
     it('stores branding, replacing what was saved before', async () => {
       expect(await repos.settings.getBranding(ctx)).toBeNull();
       await repos.settings.saveBranding(ctx, { studioName: 'First', primaryColor: '#112233' } as any);

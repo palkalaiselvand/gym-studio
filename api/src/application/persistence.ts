@@ -31,12 +31,14 @@ import type {
   FacilityAsset,
   FacilityAssetStatus,
   Instructor,
+  InviteRole,
   MaintenanceTicket,
   Member,
   OrientationRequest,
   PlanCode,
   PlanOverrides,
   Room,
+  SetupProgress,
   StudioClass,
   StudioDetails
 } from '../types.js';
@@ -321,6 +323,45 @@ export interface UserRepository {
   delete(ctx: TenantContext, id: string): Promise<void>;
 }
 
+/**
+ * A single-use invitation to create a tenant account (issues #25, #26). Only the hash of its token is stored; the
+ * token itself is in the link and is shown once. An open invitation reserves a seat (see TenantUsageRepository).
+ */
+export interface TenantInviteRecord {
+  id: string;
+  tokenHash: string;
+  /** Stored lower-case. */
+  email: string;
+  role: InviteRole;
+  expiresAt: string;
+  /** When the link was used; null while it is open. */
+  usedAt: string | null;
+  createdAt: string;
+  /** Who issued it: a platform account id (PLU-...) or a tenant account id (USR-...). */
+  createdBy: string;
+}
+
+export interface TenantInviteRepository {
+  /** Rejects a second invitation with the same id or token hash. */
+  insert(ctx: TenantContext, invite: TenantInviteRecord): Promise<void>;
+  /** Whatever its state: callers decide whether it is still usable (see isOpenInvite). */
+  findByTokenHash(ctx: TenantContext, tokenHash: string): Promise<TenantInviteRecord | null>;
+  /** Unused invitations that have not expired at `now` (an ISO timestamp), oldest first. */
+  listOpen(ctx: TenantContext, now: string): Promise<TenantInviteRecord[]>;
+  /**
+   * Marks the invitation used at `now`, only if it is still open then. True when this call used it: of several
+   * concurrent calls, exactly one succeeds.
+   */
+  claim(ctx: TenantContext, id: string, now: string): Promise<boolean>;
+  /** Removes it, whatever its state; does nothing when there is none. */
+  delete(ctx: TenantContext, id: string): Promise<void>;
+}
+
+/** Unused and not expired at `now`. */
+export function isOpenInvite(invite: TenantInviteRecord, now: string): boolean {
+  return invite.usedAt === null && invite.expiresAt > now;
+}
+
 export interface SessionRepository {
   /** Rejects a second session with the same token hash. */
   insert(ctx: TenantContext, session: SessionRecord): Promise<void>;
@@ -345,6 +386,9 @@ export interface TenantSettingsRepository {
   getStudioProfile(ctx: TenantContext): Promise<StudioProfile | null>;
   /** Stores the profile, replacing any earlier one. */
   saveStudioProfile(ctx: TenantContext, profile: StudioProfile): Promise<void>;
+  /** The first-run checklist's state, or null when the admin has not touched it. */
+  getSetupProgress(ctx: TenantContext): Promise<SetupProgress | null>;
+  saveSetupProgress(ctx: TenantContext, progress: SetupProgress): Promise<void>;
 }
 
 /** Deployment-wide license state of the retired self-hosted model (removed in milestone 6.6). */
@@ -424,6 +468,7 @@ export interface Repositories extends PlatformRepositories {
   enrollments: EnrollmentRepository;
   users: UserRepository;
   sessions: SessionRepository;
+  invites: TenantInviteRepository;
   settings: TenantSettingsRepository;
   license: LicenseRepository;
   accessPasses: AccessPassRepository;

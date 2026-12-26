@@ -583,6 +583,21 @@ ALTER TABLE classes FORCE ROW LEVEL SECURITY;
 ALTER TABLE rooms FORCE ROW LEVEL SECURITY;
 `;
 
+// 0014: single-use invitations to tenant accounts (issues #25, #26). Only the token's hash is stored, and it is unique
+// within the tenant, where the invitation page looks it up.
+const TENANT_INVITES = `
+CREATE TABLE tenant_invites (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  token_hash text GENERATED ALWAYS AS (data->>'tokenHash') STORED NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, token_hash)
+);
+${tenantOwned('tenant_invites')}
+ALTER TABLE tenant_invites FORCE ROW LEVEL SECURITY;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -597,5 +612,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 10, name: 'location time zones', sql: LOCATION_TIME_ZONES },
   { version: 11, name: 'class times', sql: CLASS_TIMES },
   { version: 12, name: 'instructors', sql: INSTRUCTORS },
-  { version: 13, name: 'rooms', sql: ROOMS }
+  { version: 13, name: 'rooms', sql: ROOMS },
+  { version: 14, name: 'tenant invites', sql: TENANT_INVITES }
 ];
