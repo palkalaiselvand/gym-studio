@@ -12,7 +12,7 @@ Last updated: 2026-12-26 (the India setup: India-only branding in rupees, each s
 
 ## Next session: start here
 
-1. **The correctness fixes from the 2026-12-24 review are done** once their pull request merges (scope note below); **the India setup is done** (merged). Every GitHub issue is closed: the user closed the Phase 6 exit gate and decisions (#46–#55), email/SMS (#77), custom domains (#78), and Phase 7 (#79–#85) as not planned on 2026-12-24, so do not start them without asking. A candidate for next: console screens for the platform diagnostics and tenant metrics. **The feature-depth issues #72–#76 are done** (scope note below). **Milestones 6.4, 6.5, and 6.6 are done**: the platform console, onboarding, plans and seats, suspension and offboarding (#18–#28), the demo tenant factory (#29–#36), and SaaS operations (#37–#45). Every new route needs an entry in `api/test/unit/isolation.test.ts`.
+1. **The console screens for diagnostics and tenant metrics are done** once their pull request merges (scope note below); **the correctness fixes from the 2026-12-24 review and the India setup are done** (merged). Every GitHub issue is closed: the user closed the Phase 6 exit gate and decisions (#46–#55), email/SMS (#77), custom domains (#78), and Phase 7 (#79–#85) as not planned on 2026-12-24, so do not start them without asking. No planned work is left; ask the user what comes next. **The feature-depth issues #72–#76 are done** (scope note below). **Milestones 6.4, 6.5, and 6.6 are done**: the platform console, onboarding, plans and seats, suspension and offboarding (#18–#28), the demo tenant factory (#29–#36), and SaaS operations (#37–#45). Every new route needs an entry in `api/test/unit/isolation.test.ts`.
 2. 100% coverage (API and UI) must hold throughout. Failure tests spy on the live repositories (`server.repos`); because the PostgreSQL unit of work passes the same repository objects, spies also catch calls made inside transactions. States the ports cannot express are set with `server.sql(...)` (records are in each table's `data` JSONB column).
 3. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline.** After 6.2 they pass on PostgreSQL with one intended change: the diagnostics test expects `storage: "PostgreSQL"`. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
 4. Open known defects (item 9 under "Known gaps") are good small follow-ups, each through its own PR. The slow UI tests (see the 2026-12-18 verification) are worth fixing first: they time out more often under load.
@@ -111,6 +111,20 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - (`ui/test/admin-dashboard.test.tsx`) **Mis-encoded separator in the member directory:** the phone/ID separator renders as `â€¢` instead of `•` (`AdminDashboard.tsx`).
    - ~~Membership changes overwrite the admin notes.~~ Fixed 2026-12-26 (correctness fixes): they go to `membership.activity`.
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-26: console screens for diagnostics and tenant metrics)
+
+One pull request, UI only: the API endpoints (#38, #45) already existed, so there is no API, contract, or migration change.
+
+- **Diagnostics screen** (`/platform/diagnostics`, platform administrators): one line saying whether every scheduled job succeeded in the last 10 minutes and the database has every migration, or naming what does not; the service (version, environment, Node.js, how long it has run, database, migrations applied of latest); each scheduled job's health, last run, outcome, and last success; and customer tenants by status, with demos counted apart. "Check again" reloads it and keeps the last report if that fails.
+- **Tenant traffic** on each tenant's page (platform administrators): requests, server errors, and error rate for the last 24 hours, and the hours with requests, newest first, each with a bar against the busiest hour. Usage against limits was already on the page, so it is not repeated.
+- Times show in the browser's time zone, as elsewhere in the console. `platformService` gained `getDiagnostics` and `getTenantMetrics`; `format.ts` gained `JOB_NAMES`, `formatDuration`, and `formatShare`.
+- **Tests changed because behavior changed:** the administrator's navigation lists Diagnostics; the tenant page tests answer the metrics request.
+- **Not covered:** no charts beyond the bars, and no automatic refresh.
+
+### Verification (2026-12-26, console screens)
+- UI: 27 files, 407 passed, 100% on all four metrics. `npm run build:ui`, UI lint (no new warnings), and the UI test type-check pass. The API is unchanged (its suite passed on main at the merge of #117).
+- Not run here: the screens in a real browser, and the Docker images.
 
 ## Scope note (2026-12-26: correctness fixes from the 2026-12-24 review)
 

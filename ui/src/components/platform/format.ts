@@ -1,6 +1,7 @@
 // How the console words and formats what the API answers.
 import type {
-  PlanCode, PlanFeature, PlanLimits, PlatformAuditAction, PlatformAuditEvent, PlatformAuditOutcome, PlatformRole, TenantStatus, TenantUsage
+  JobRunSummary, PlanCode, PlanFeature, PlanLimits, PlatformAuditAction, PlatformAuditEvent, PlatformAuditOutcome, PlatformRole, TenantStatus,
+  TenantUsage
 } from '../../types';
 
 const LOCALE = 'en-IN';
@@ -79,6 +80,28 @@ export const ACTION_NAMES: Record<PlatformAuditAction, string> = {
   'tenant.metrics-viewed': 'Viewed a tenant\'s metrics'
 };
 export const ACTIONS = Object.keys(ACTION_NAMES) as PlatformAuditAction[];
+
+export const JOB_NAMES: Record<JobRunSummary['name'], string> = {
+  'membership-lifecycle': 'Membership lifecycle',
+  'demo-purge': 'Expired demo removal',
+  housekeeping: 'Housekeeping'
+};
+
+const plural = (count: number, noun: string): string => `${formatNumber(count)} ${noun}${count === 1 ? '' : 's'}`;
+
+/** How long, in its two largest units: "45 seconds", "3 minutes", "2 hours 5 minutes", "4 days 1 hour". */
+export function formatDuration(totalSeconds: number): string {
+  const days = Math.floor(totalSeconds / 86_400);
+  const hours = Math.floor((totalSeconds % 86_400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  if (days > 0) return hours > 0 ? `${plural(days, 'day')} ${plural(hours, 'hour')}` : plural(days, 'day');
+  if (hours > 0) return minutes > 0 ? `${plural(hours, 'hour')} ${plural(minutes, 'minute')}` : plural(hours, 'hour');
+  return minutes > 0 ? plural(minutes, 'minute') : plural(totalSeconds, 'second');
+}
+
+/** A share as a percentage with one decimal, such as "2.5%". Nothing out of nothing is 0%. */
+export const formatShare = (part: number, whole: number): string =>
+  `${new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 }).format(whole === 0 ? 0 : (part / whole) * 100)}%`;
 
 /** "maxSeats" as "Max seats". */
 const humanize = (key: string): string => {

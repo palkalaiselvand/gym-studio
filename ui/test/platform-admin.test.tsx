@@ -1,9 +1,11 @@
-// What only platform administrators open: plan definitions (#22), platform users (#21), and the audit log (#19).
+// What only platform administrators open: plan definitions (#22), platform users (#21), the audit log (#19), and
+// diagnostics (#45).
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { platformService } from '../src/services/platformService';
-import type { PlatformAuditEvent, PlatformAuditPage, PlatformUserCredentials } from '../src/types';
+import { formatDuration, formatShare } from '../src/components/platform/format';
+import type { PlatformAuditEvent, PlatformAuditPage, PlatformDiagnostics, PlatformUserCredentials } from '../src/types';
 import { deferred } from './helpers';
 import { ADMIN, makePlatformUser, makeTenant, openConsole, PLANS, SALES } from './platform-helpers';
 
@@ -269,5 +271,114 @@ describe('the audit log', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('cell', { name: 'Tenant t-iron' })).toBeInTheDocument();
     expect(screen.getByText(/^Names could not be loaded, so the log shows ids/)).toBeInTheDocument();
+  });
+});
+
+describe('diagnostics', () => {
+  const report = (overrides: Partial<PlatformDiagnostics> = {}): PlatformDiagnostics => ({
+    generatedAt: '2026-12-26T10:00:00.000Z', applicationVersion: '1.4.0', nodeVersion: 'v22.11.0', runtime: 'production',
+    uptimeSeconds: 93_784, database: { storage: 'PostgreSQL', schemaVersion: { applied: 21, latest: 21 } },
+    jobs: [
+      {
+        name: 'membership-lifecycle', isHealthy: true, lastSucceededAt: '2026-12-26T09:59:00.000Z',
+        lastRun: { name: 'membership-lifecycle', startedAt: '2026-12-26T09:58:59.000Z', finishedAt: '2026-12-26T09:59:00.000Z', outcome: 'succeeded' }
+      },
+      {
+        name: 'demo-purge', isHealthy: true, lastSucceededAt: '2026-12-26T09:59:00.000Z',
+        lastRun: { name: 'demo-purge', startedAt: '2026-12-26T09:58:59.000Z', finishedAt: '2026-12-26T09:59:00.000Z', outcome: 'succeeded' }
+      },
+      {
+        name: 'housekeeping', isHealthy: true, lastSucceededAt: '2026-12-26T09:59:00.000Z',
+        lastRun: { name: 'housekeeping', startedAt: '2026-12-26T09:58:59.000Z', finishedAt: '2026-12-26T09:59:00.000Z', outcome: 'succeeded' }
+      }
+    ],
+    tenants: { total: 7, byStatus: { active: 5, suspended: 1, offboarding: 1, deleted: 0 }, demos: 3 },
+    ...overrides
+  });
+  const jobRows = () => within(screen.getByRole('region', { name: 'Scheduled jobs' })).getAllByRole('row').slice(1)
+    .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent));
+  const facts = (name: string) => within(screen.getByRole('region', { name })).getAllByRole('definition').map((fact) => fact.textContent);
+
+  it('shows the service, the jobs, and the tenants, and says when all is well', async () => {
+    const load = vi.spyOn(platformService, 'getDiagnostics').mockResolvedValue(report());
+    await openConsole('/platform/diagnostics', ADMIN, 'Diagnostics');
+    expect(await screen.findByText('Every scheduled job succeeded in the last 10 minutes, and the database is up to date.')).toHaveClass('pc-notice');
+    expect(facts('Service')).toEqual(['1.4.0', 'production', 'v22.11.0', '1 day 2 hours', 'PostgreSQL', '21 of 21 applied']);
+    expect(jobRows().map((row) => [row[0], row[1], row[3]])).toEqual([
+      ['Membership lifecycle', 'Healthy', 'Succeeded'], ['Expired demo removal', 'Healthy', 'Succeeded'], ['Housekeeping', 'Healthy', 'Succeeded']
+    ]);
+    expect(facts('Tenants')).toEqual(['7', '5', '1', '1', '0', '3']);
+    expect(screen.getByText(/^Checked .* \(UTC\)$/)).toHaveAttribute('role', 'status');
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the jobs that need attention and a database that is behind', async () => {
+    const [lifecycle, purge, housekeeping] = report().jobs;
+    vi.spyOn(platformService, 'getDiagnostics').mockResolvedValue(report({
+      uptimeSeconds: 45,
+      database: { storage: 'PostgreSQL', schemaVersion: { applied: 19, latest: 21 } },
+      jobs: [
+        { ...lifecycle, isHealthy: false, lastRun: { ...lifecycle.lastRun!, outcome: 'failed' } },
+        { ...purge, isHealthy: false, lastRun: null, lastSucceededAt: null },
+        housekeeping
+      ]
+    }));
+    await openConsole('/platform/diagnostics', ADMIN, 'Diagnostics');
+    expect(await screen.findByText(
+      'Membership lifecycle, Expired demo removal have not succeeded in the last 10 minutes. The database is missing migrations.'
+    )).toHaveClass('pc-warning');
+    expect(facts('Service')).toContain('19 of 21 applied Behind');
+    expect(facts('Service')).toContain('45 seconds');
+    expect(jobRows()[0].slice(1, 4)).toEqual(['Needs attention', expect.any(String), 'Failed']);
+    expect(jobRows()[1].slice(1)).toEqual(['Needs attention', 'Never', '–', 'Never']);
+  });
+
+  it('says so for one job, and for a database without migrations', async () => {
+    const [lifecycle, purge, housekeeping] = report().jobs;
+    vi.spyOn(platformService, 'getDiagnostics').mockResolvedValue(report({
+      database: { storage: 'In memory', schemaVersion: null }, jobs: [lifecycle, purge, { ...housekeeping, isHealthy: false }]
+    }));
+    await openConsole('/platform/diagnostics', ADMIN, 'Diagnostics');
+    expect(await screen.findByText('Housekeeping has not succeeded in the last 10 minutes.')).toBeInTheDocument();
+    expect(facts('Service')).toContain('Not used by this database');
+  });
+
+  it('checks again on request, and keeps the last report when that fails', async () => {
+    const load = vi.spyOn(platformService, 'getDiagnostics')
+      .mockRejectedValueOnce(new Error('Diagnostics could not be generated'))
+      .mockResolvedValueOnce(report())
+      .mockRejectedValueOnce(new Error('Try later'))
+      .mockResolvedValueOnce(report({ applicationVersion: '1.5.0' }));
+    await openConsole('/platform/diagnostics', ADMIN, 'Diagnostics');
+    expect(await screen.findByRole('alert')).toHaveTextContent('The diagnostics could not be loadedDiagnostics could not be generated');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByRole('region', { name: 'Service' });
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The diagnostics could not be checked again. Try later');
+    expect(facts('Service')[0]).toBe('1.4.0');
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(facts('Service')[0]).toBe('1.5.0'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+
+  it('is for platform administrators only', async () => {
+    await openConsole('/platform/diagnostics', SALES, 'You cannot open this page');
+    expect(screen.getByText(/“Diagnostics” is not available to your role, Platform sales/)).toBeInTheDocument();
+  });
+});
+
+describe('durations and shares', () => {
+  it.each([
+    [0, '0 seconds'], [1, '1 second'], [59, '59 seconds'], [60, '1 minute'], [3599, '59 minutes'], [3600, '1 hour'],
+    [3660, '1 hour 1 minute'], [7320, '2 hours 2 minutes'], [86_400, '1 day'], [90_000, '1 day 1 hour'], [1_036_800, '12 days']
+  ])('words %i seconds as %s', (seconds, words) => {
+    expect(formatDuration(seconds)).toBe(words);
+  });
+
+  it('gives a share with at most one decimal, and nothing out of nothing as 0%', () => {
+    expect(formatShare(1, 3)).toBe('33.3%');
+    expect(formatShare(0, 0)).toBe('0%');
+    expect(formatShare(5, 5)).toBe('100%');
   });
 });

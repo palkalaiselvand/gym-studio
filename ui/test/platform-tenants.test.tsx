@@ -3,14 +3,21 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { platformService } from '../src/services/platformService';
+import type { TenantMetrics } from '../src/types';
 import { deferred } from './helpers';
 import { ADMIN, makeTenant, openConsole, PLANS, SALES, makeDemo } from './platform-helpers';
 
 const dialog = () => screen.getByRole('dialog');
 const saveInDialog = (name: string) => userEvent.click(within(dialog()).getByRole('button', { name }));
 
+const quietMetrics = (): TenantMetrics => ({
+  tenantId: 't-iron', totals: { requests: 0, errors: 0 }, usage: makeTenant().usage, limits: makeTenant().limits,
+  hours: Array.from({ length: 24 }, (_, index) => ({ hour: new Date(Date.UTC(2026, 11, 26, index)).toISOString(), requests: 0, errors: 0 }))
+});
+
 beforeEach(() => {
   vi.spyOn(platformService, 'getPlans').mockResolvedValue(PLANS);
+  vi.spyOn(platformService, 'getTenantMetrics').mockResolvedValue(quietMetrics());
 });
 
 describe('the tenant list', () => {
@@ -83,6 +90,66 @@ describe('a tenant', () => {
     expect(screen.getByText('Customer')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Audit log of this tenant' })).toHaveAttribute('href', '/platform/audit?tenantId=t-iron');
     expect(await screen.findByRole('alert')).toHaveTextContent('Plans are down');
+  });
+});
+
+describe('the traffic of a tenant', () => {
+  const busyMetrics = (): TenantMetrics => {
+    const metrics = quietMetrics();
+    metrics.hours[3] = { ...metrics.hours[3], requests: 40, errors: 0 };
+    metrics.hours[20] = { ...metrics.hours[20], requests: 160, errors: 4 };
+    return { ...metrics, totals: { requests: 200, errors: 4 } };
+  };
+  const section = () => screen.getByRole('region', { name: 'Requests in the last 24 hours' });
+
+  it('shows the totals and the busy hours, newest first, to an administrator', async () => {
+    vi.spyOn(platformService, 'getTenant').mockResolvedValue(makeTenant());
+    vi.spyOn(platformService, 'getTenantMetrics').mockResolvedValue(busyMetrics());
+    await openConsole('/platform/tenants/t-iron', ADMIN, 'Iron Works');
+    await within(section()).findByText('Error rate');
+    expect(platformService.getTenantMetrics).toHaveBeenCalledWith('t-iron');
+    const facts = within(section()).getAllByRole('definition').map((fact) => fact.textContent);
+    expect(facts).toEqual(['200', '4', '2%']);
+    expect(within(section()).getByText('Hours without requests are left out.')).toBeInTheDocument();
+    const rows = within(screen.getByRole('region', { name: 'Requests per hour' })).getAllByRole('row').slice(1);
+    expect(rows.map((row) => within(row).getAllByRole('cell').slice(1, 3).map((cell) => cell.textContent))).toEqual([['160', '4'], ['40', '0']]);
+    expect(rows[0].querySelector('time')).toHaveAttribute('dateTime', '2026-12-26T20:00:00.000Z');
+    expect((rows[0].querySelector('.pc-bar') as HTMLElement).style.width).toBe('100%');
+    expect((rows[1].querySelector('.pc-bar') as HTMLElement).style.width).toBe('25%');
+  });
+
+  it('says when there were no requests, and shows the error rate as 0%', async () => {
+    vi.spyOn(platformService, 'getTenant').mockResolvedValue(makeTenant());
+    await openConsole('/platform/tenants/t-iron', ADMIN, 'Iron Works');
+    expect(await within(section()).findByText('No requests in the last 24 hours.')).toBeInTheDocument();
+    expect(within(section()).getAllByRole('definition').map((fact) => fact.textContent)).toEqual(['0', '0', '0%']);
+  });
+
+  it('reports metrics that cannot be loaded, and loads them again', async () => {
+    vi.spyOn(platformService, 'getTenant').mockResolvedValue(makeTenant());
+    const load = vi.spyOn(platformService, 'getTenantMetrics')
+      .mockRejectedValueOnce(new Error('Metrics are down'))
+      .mockResolvedValueOnce(quietMetrics())
+      .mockRejectedValueOnce(new Error('Still down'))
+      .mockResolvedValueOnce(busyMetrics());
+    await openConsole('/platform/tenants/t-iron', ADMIN, 'Iron Works');
+    expect(await within(section()).findByRole('alert')).toHaveTextContent('The metrics could not be loadedMetrics are down');
+    await userEvent.click(within(section()).getByRole('button', { name: 'Try again' }));
+    await within(section()).findByText('No requests in the last 24 hours.');
+    await userEvent.click(within(section()).getByRole('button', { name: 'Load again' }));
+    expect(await within(section()).findByRole('alert')).toHaveTextContent('The metrics could not be loaded again. Still down');
+    expect(within(section()).getByText('No requests in the last 24 hours.')).toBeInTheDocument();
+    await userEvent.click(within(section()).getByRole('button', { name: 'Load again' }));
+    await within(section()).findByText('Hours without requests are left out.');
+    expect(within(section()).queryByRole('alert')).not.toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(4);
+  });
+
+  it('is not shown to platform sales', async () => {
+    vi.spyOn(platformService, 'getTenant').mockResolvedValue(makeDemo());
+    await openConsole('/platform/tenants/t-acme', SALES, 'Acme Fitness (demo)');
+    expect(screen.queryByRole('region', { name: 'Requests in the last 24 hours' })).not.toBeInTheDocument();
+    expect(platformService.getTenantMetrics).not.toHaveBeenCalled();
   });
 });
 
