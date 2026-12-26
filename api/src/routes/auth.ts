@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
+import { issuedInvite, newInvite, pendingInvite } from '../application/invites.js';
 import { repositories, unitOfWork, type UserAccount } from '../application/persistence.js';
 import { claimSeat } from '../application/plans.js';
+import type { TenantContext } from '../application/tenancy.js';
 import {
   clearSessionCookie,
   DUMMY_PASSWORD_HASH,
@@ -14,12 +16,12 @@ import {
 } from '../auth.js';
 import { HttpError, respondToError } from '../http/errors.js';
 import { pathId, readBody } from '../http/request.js';
-import { createAccountSchema, loginSchema, updateAccountSchema } from '../http/schemas.js';
+import { createAccountSchema, loginSchema, staffInviteSchema, updateAccountSchema } from '../http/schemas.js';
 import { SignInThrottle } from '../http/sign-in-throttle.js';
 
 const router = Router();
 const throttle = new SignInThrottle();
-const EMAIL_TAKEN = 'An account already exists for this email address';
+export const EMAIL_TAKEN = 'An account already exists for this email address';
 const STAFF_ROLES = ['staff', 'franchise-owner'] as const;
 
 function isStaffRole(role: unknown): role is (typeof STAFF_ROLES)[number] {
@@ -116,27 +118,63 @@ export async function login(req: Request, res: Response) {
 
     throttle.clear(visitor);
     await repositories().sessions.deleteExpiredForUser(ctx, user.id, new Date().toISOString());
-    const csrfToken = await startSession(ctx, user.id, res);
-    // The tenant exists: its user was just found in it.
-    const tenant = (await repositories().tenants.findById(ctx.tenantId))!;
-    return res.json({
-      success: true,
-      data: {
-        csrfToken,
-        tenantSlug: tenant.slug,
-        user: {
-          id: user.id,
-          email: user.email,
-          role: user.role,
-          memberId: user.memberId || null,
-          studioId: user.studioId
-        }
-      }
-    });
+    return res.json({ success: true, data: await signIn(ctx, user, res) });
   } catch (error) {
     respondToError(req, res, error, 'Sign-in is temporarily unavailable');
   }
 }
+
+/** Starts a session for `user` and returns what a sign-in answers with. */
+export async function signIn(ctx: TenantContext, user: UserAccount, res: Response) {
+  const csrfToken = await startSession(ctx, user.id, res);
+  // The tenant exists: its user is in it.
+  const tenant = (await repositories().tenants.findById(ctx.tenantId))!;
+  return {
+    csrfToken,
+    tenantSlug: tenant.slug,
+    user: { id: user.id, email: user.email, role: user.role, memberId: user.memberId || null, studioId: user.studioId }
+  };
+}
+
+// Invitations to staff accounts (issue #26). An open invitation holds a seat, so inviting needs a free one. The link
+// is in the answer to the invite only: the API sends no email.
+router.get('/invites', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+  try {
+    const invites = await repositories().invites.listOpen(tenantContext(req), new Date().toISOString());
+    return res.json({ success: true, data: invites.map(pendingInvite) });
+  } catch (error) {
+    respondToError(req, res, error, 'Invitations could not be loaded');
+  }
+});
+
+router.post('/invites', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+  try {
+    const { email, role } = readBody(req, staffInviteSchema);
+    const ctx = tenantContext(req);
+    const { token, invite } = newInvite(email, role, req.authUser!.id);
+    const tenant = await unitOfWork().run(ctx, async (repos) => {
+      if (await repos.users.findByEmail(ctx, email)) throw new HttpError(409, EMAIL_TAKEN);
+      const open = await repos.invites.listOpen(ctx, invite.createdAt);
+      if (open.some((other) => other.email === invite.email)) throw new HttpError(409, 'This email address already has an open invitation');
+      await claimSeat(ctx, repos);
+      await repos.invites.insert(ctx, invite);
+      return (await repos.tenants.findById(ctx.tenantId))!;
+    });
+    return res.status(201).json({ success: true, data: issuedInvite(invite, tenant.slug, token) });
+  } catch (error) {
+    respondToError(req, res, error, 'The invitation could not be created');
+  }
+});
+
+// DELETE /api/auth/invites/:id - Withdraws an invitation: its link stops working and its seat is free again.
+router.delete('/invites/:id', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
+  try {
+    await repositories().invites.delete(tenantContext(req), pathId(req));
+    return res.json({ success: true, data: null });
+  } catch (error) {
+    respondToError(req, res, error, 'The invitation could not be withdrawn');
+  }
+});
 
 router.post('/login', login);
 

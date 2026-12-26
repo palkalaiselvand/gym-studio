@@ -6,7 +6,8 @@ import { z } from 'zod';
 import { isCalendarDate } from '../membership.js';
 import { DEFAULT_TIME_ZONE } from '../application/studio.js';
 import { TENANT_ID_PATTERN } from '../application/tenancy.js';
-import type { MembershipInfo, MembershipTier, PlanCode, PlanFeature, PlatformAuditAction, PlatformRole, StudioDetails } from '../types.js';
+import type { InviteRole, MembershipInfo, MembershipTier, PlanCode, PlanFeature, PlatformAuditAction, PlatformRole, SetupStep, StudioDetails } from '../types.js';
+import { COUNTRIES } from '../branding.js';
 
 const TIERS = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'] as const satisfies readonly MembershipTier[];
 const STATUSES = ['active', 'pending', 'expired', 'suspended', 'cancelled', 'frozen'] as const satisfies ReadonlyArray<MembershipInfo['status']>;
@@ -386,3 +387,44 @@ export const newLocationSchema = object({
   hours: locationFields.hours.default({ weekdays: '', saturday: '', sunday: '' })
 });
 export const locationSchema = object({ name: locationName, ...locationFields }).partial();
+
+// ---------------------------------------------------------------------------------------------------
+// Tenant onboarding and invitations (issues #25, #26)
+
+const SLUG_MESSAGE = 'Use 3 to 50 lower-case letters, digits, and hyphens for the address, starting and ending with a letter or digit';
+/** Addresses the app itself uses, or that could pass for the vendor's own. */
+const RESERVED_SLUGS = ['admin', 'api', 'app', 'platform', 'support', 'www'];
+const INVITE_ROLES = ['admin', 'staff', 'franchise-owner'] as const satisfies readonly InviteRole[];
+
+export const newTenantSchema = object({
+  name: text(2, 60, 'Enter a studio name between 2 and 60 characters'),
+  slug: z.string(SLUG_MESSAGE).trim().toLowerCase()
+    .regex(/^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/, SLUG_MESSAGE)
+    .refine((slug) => !RESERVED_SLUGS.includes(slug), 'That address is reserved; choose another'),
+  planCode: tenantPlanSchema.shape.planCode,
+  overrides: planOverridesSchema.optional(),
+  location: object({
+    name: locationName,
+    address: locationFields.address.default(''),
+    timezone: locationFields.timezone,
+    countryCode: z.enum(COUNTRIES.map(({ code }) => code) as [string, ...string[]], 'Choose the studio’s country from the list')
+  }),
+  ownerEmail: email.toLowerCase()
+});
+
+export const staffInviteSchema = object({
+  email: email.toLowerCase(),
+  role: z.enum(INVITE_ROLES, 'Invite someone as admin, staff, or franchise-owner')
+});
+
+export const acceptInviteSchema = object({
+  password: password('Choose a password of 12 to 128 characters')
+});
+
+const SETUP_STEPS = ['branding', 'plans', 'waiver', 'staff'] as const satisfies readonly SetupStep[];
+export const setupProgressSchema = object({
+  done: z.array(z.enum(SETUP_STEPS, 'Unknown setup step'), 'List the steps that are done').max(SETUP_STEPS.length, 'Unknown setup step')
+    .transform((steps) => [...new Set(steps)]),
+  dismissed: z.boolean('Dismissed must be true or false')
+});
+

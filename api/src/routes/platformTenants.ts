@@ -1,14 +1,17 @@
 // Tenants in the platform console: metadata and usage counts, never members or business records (Pillar 8 Epic 8.2
 // item 2). Platform sales sees demo tenants only.
+import { randomUUID } from 'node:crypto';
 import { Router, type Request } from 'express';
-import { repositories, unitOfWork, type Repositories, type TenantRecord } from '../application/persistence.js';
-import { getEntitlements } from '../application/plans.js';
+import { issuedInvite, newInvite } from '../application/invites.js';
+import { repositories, unitOfWork, type Repositories, type StudioProfile, type TenantRecord } from '../application/persistence.js';
+import { claimSeat, getEntitlements, NO_OVERRIDES } from '../application/plans.js';
 import { systemContext, TENANT_ID_PATTERN } from '../application/tenancy.js';
+import { COUNTRIES, DEFAULT_BRANDING } from '../branding.js';
 import { HttpError } from '../http/errors.js';
 import { readBody } from '../http/request.js';
-import { planOverridesSchema, tenantPlanSchema } from '../http/schemas.js';
+import { newTenantSchema, planOverridesSchema, tenantPlanSchema } from '../http/schemas.js';
 import { platformAction, type PlatformCall } from '../platform-action.js';
-import type { PlatformTenant } from '../types.js';
+import type { CreatedTenant, PlatformTenant } from '../types.js';
 
 const router = Router();
 const PROCESS = 'platform-console';
@@ -60,6 +63,40 @@ router.get('/:id', platformAction({
   if (!tenant?.isDemo && actor.role === 'platform-sales') throw new HttpError(403, 'You can open demo tenants only');
   if (!tenant) throw new HttpError(404, 'Tenant not found');
   return describeTenant(tenant, repositories());
+}));
+
+/** A new studio's record: its name, and nothing yet in the lists the admin fills in. */
+function emptyStudio(name: string): StudioProfile {
+  return { name, tagline: '', description: '', website: '', amenities: [], trainers: [], classes: [], recoverySuites: [], ptPackages: [], announcements: [], rules: [] };
+}
+
+// POST /api/platform/tenants - Onboards a studio (issue #25): the tenant on its plan, its first location, branding for
+// its country, an empty studio record, and a single-use invitation for its first admin, whose link the answer holds
+// once. The address must be free; the plan's seat for the invitation is claimed like any other.
+router.post('/', platformAction({
+  action: 'tenant.created', roles: ['platform-admin'], status: 201, failure: 'The studio could not be created'
+}, async ({ req, actor, succeeded }): Promise<CreatedTenant> => {
+  const { name, slug, planCode, overrides = NO_OVERRIDES, location, ownerEmail } = readBody(req, newTenantSchema);
+  const id = randomUUID();
+  const ctx = systemContext(PROCESS, id);
+  const country = COUNTRIES.find(({ code }) => code === location.countryCode)!;
+  const { token, invite } = newInvite(ownerEmail, 'admin', actor.id);
+  return unitOfWork().run(ctx, async (repos) => {
+    if (await repos.tenants.findBySlug(slug)) throw new HttpError(409, 'Another studio already uses that address');
+    const now = new Date().toISOString();
+    const tenant: TenantRecord = { id, slug, name, status: 'active', isDemo: false, planCode, overrides, createdAt: now };
+    await repos.tenants.insert(tenant);
+    await repos.locations.insert(ctx, {
+      id: `LOC-${randomUUID()}`, name: location.name, timezone: location.timezone, address: location.address,
+      cityStateZip: '', phone: '', email: '', hours: { weekdays: '', saturday: '', sunday: '' }, createdAt: now
+    });
+    await repos.settings.saveBranding(ctx, { ...DEFAULT_BRANDING, name, countryCode: country.code, currency: country.currency, locale: country.locale });
+    await repos.settings.saveStudioProfile(ctx, emptyStudio(name));
+    await claimSeat(ctx, repos);
+    await repos.invites.insert(ctx, invite);
+    await succeeded(repos, { tenantId: id, details: { planCode } });
+    return { tenant: await describeTenant(tenant, repos), invite: issuedInvite(invite, slug, token) };
+  });
 }));
 
 // A lower limit never removes anything: what the tenant has stays, and only adding more is refused.
