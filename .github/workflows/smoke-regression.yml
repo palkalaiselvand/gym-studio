@@ -1,8 +1,11 @@
 # Stage 3 of the pipeline. Runs only after "Main unit tests" passes (every test passed and coverage is
 # 100%), on the same commit. Smoke tests run first; regression tests run only if smoke passes.
 #
-# PLACEHOLDER: the smoke and regression suites are not written yet. Replace the placeholder steps
-# with the real suites when they are added, and publish their results to $GITHUB_STEP_SUMMARY.
+# Both build the real images (deployment/api.Dockerfile and ui.Dockerfile) and start the stack from
+# compose.local.yaml (PostgreSQL, API, nginx with the SPA), then run scripts/stack-checks.mjs against it over
+# HTTP: `smoke` checks health, the SPA, a studio's public endpoint, and sign-in; `regression` runs a member's
+# path end to end (enroll, activation after offline payment, booking) and the access-control checks.
+# Each job writes its results to the run's summary page.
 name: Smoke and regression
 
 on:
@@ -14,25 +17,41 @@ on:
 permissions:
   contents: read
 
+env:
+  COMPOSE: docker compose --file compose.local.yaml --project-name gym-studio-ci
+  SEED_PROFILE: dev
+  UI_PORT: '8080'
+  ADMIN_EMAIL: ci-admin@studio.test
+  ADMIN_PASSWORD: ci-admin-password-for-stack-checks
+
 jobs:
   smoke:
     name: Smoke tests
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Run smoke tests (placeholder)
-        run: |
-          echo "::notice title=Smoke tests::No smoke tests are defined yet. This stage passes until they are added."
-          {
-            echo "## Smoke tests"
-            echo
-            echo "⏳ Not implemented yet: this placeholder passes. Commit: \`${{ github.event.workflow_run.head_sha || github.sha }}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Build the images and start the stack
+        run: $COMPOSE up --detach --build --wait --wait-timeout 300
+
+      - name: Run smoke tests
+        run: node scripts/stack-checks.mjs smoke --base-url "http://127.0.0.1:${UI_PORT}"
+
+      - name: Show the stack's logs
+        if: ${{ failure() }}
+        run: $COMPOSE logs --no-color
+
+      - name: Stop the stack
+        if: ${{ always() }}
+        run: $COMPOSE down --volumes
 
   regression:
     name: Regression tests
@@ -44,11 +63,20 @@ jobs:
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
 
-      - name: Run regression tests (placeholder)
-        run: |
-          echo "::notice title=Regression tests::No regression tests are defined yet. This stage passes until they are added."
-          {
-            echo "## Regression tests"
-            echo
-            echo "⏳ Not implemented yet: this placeholder passes. Commit: \`${{ github.event.workflow_run.head_sha || github.sha }}\`"
-          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Build the images and start the stack
+        run: $COMPOSE up --detach --build --wait --wait-timeout 300
+
+      - name: Run regression tests
+        run: node scripts/stack-checks.mjs regression --base-url "http://127.0.0.1:${UI_PORT}"
+
+      - name: Show the stack's logs
+        if: ${{ failure() }}
+        run: $COMPOSE logs --no-color
+
+      - name: Stop the stack
+        if: ${{ always() }}
+        run: $COMPOSE down --volumes
