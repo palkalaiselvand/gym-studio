@@ -827,6 +827,21 @@ ${['roaming_rules', 'network_visits', 'network_agreements'].map((table) => `${te
 ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
 `;
 
+// Online payments (Phase 7): one row per Razorpay order. A payment names its member but keeps no reference to it, so
+// the financial record outlasts the member.
+const MEMBER_PAYMENTS = `
+CREATE TABLE member_payments (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX member_payments_order_key ON member_payments (tenant_id, (data->>'providerOrderId'));
+CREATE INDEX member_payments_member_idx ON member_payments (tenant_id, (data->>'memberId'));
+${tenantOwned('member_payments')}
+ALTER TABLE member_payments FORCE ROW LEVEL SECURITY;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -849,5 +864,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 18, name: 'maintenance schedules and cleaning logs', sql: FACILITY_DEPTH },
   { version: 19, name: 'loyalty points, perk coupons, and referrals', sql: LOYALTY },
   { version: 20, name: 'recovery bookings and personal-training credits', sql: OFFERINGS },
-  { version: 21, name: 'roaming rules, usage ledger, and network agreements', sql: NETWORK }
+  { version: 21, name: 'roaming rules, usage ledger, and network agreements', sql: NETWORK },
+  { version: 22, name: 'member payments', sql: MEMBER_PAYMENTS }
 ];

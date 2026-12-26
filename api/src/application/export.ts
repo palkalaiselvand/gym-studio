@@ -39,8 +39,9 @@ const IN_EXPORT: Record<TenantCollection, { key: string } | { excluded: string }
   roamingRules: { key: 'roamingRules' },
   networkVisits: { key: 'networkVisits' },
   networkAgreements: { key: 'networkAgreements' },
+  memberPayments: { key: 'memberPayments' },
   // Settings become the studio profile, branding, setup progress, offering policy, membership pricing, and waiver;
-  // the access-pass signing key stays out.
+  // the access-pass signing key and the payment account keys stay out.
   settings: { key: 'settings' },
   sessions: { excluded: 'sessions' },
   invites: { excluded: 'open invitations and their links' },
@@ -60,7 +61,7 @@ function userAccount({ id, email, role, memberId, studioId, active, createdAt, l
 export async function tenantExport(ctx: TenantContext, repos: Repositories) {
   const [tenant, dump] = await Promise.all([repos.tenants.findById(ctx.tenantId), repos.tenantData.exportAll(ctx)]);
   const data: Record<string, unknown> = { studioProfile: null, branding: null, setupProgress: null };
-  const excluded = ['password hashes', 'the access-pass signing key'];
+  const excluded = ['password hashes', 'the access-pass signing key', 'the payment account keys'];
   for (const [collection, place] of Object.entries(IN_EXPORT) as Array<[TenantCollection, (typeof IN_EXPORT)[TenantCollection]]>) {
     if ('excluded' in place) {
       excluded.push(place.excluded);

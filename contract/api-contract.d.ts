@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.3';
+export type ApiContractVersion = '3.4';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -154,6 +154,14 @@ export interface MembershipInfo {
     confirmedBy: string;
     renewalMonths?: number;
   };
+  /** The latest payment made online through the studio's Razorpay account. */
+  lastOnlinePayment?: {
+    paymentId: string;
+    paidAt: string;
+    months: number;
+    /** Whole rupees. */
+    amount: number;
+  };
 }
 
 export interface Member {
@@ -270,6 +278,82 @@ export interface EnrollmentWaiver {
   text: string;
   /** True for the sample text, which needs a lawyer's review; false once the studio has written its own. */
   legalReviewRequired: boolean;
+}
+
+/**
+ * GET /api/payments/settings (admin): whether the studio's own Razorpay account is connected. The key id is public
+ * (it is sent to members' browsers); the secrets are stored encrypted and never sent back.
+ */
+export interface PaymentGatewayStatus {
+  provider: 'razorpay';
+  connected: boolean;
+  /** Whether this server can store payment keys at all (PAYMENT_SECRETS_KEY is set). */
+  available: boolean;
+  keyId: string | null;
+  /** From the key id: rzp_test_… keys take test payments only. */
+  mode: 'test' | 'live' | null;
+  connectedAt: string | null;
+  /** The path to enter as the webhook URL in the Razorpay dashboard, after the API's own address. */
+  webhookPath: string;
+}
+
+/** PUT /api/payments/settings (admin): the keys from the studio's Razorpay dashboard. */
+export interface PaymentGatewayConnect {
+  keyId: string;
+  keySecret: string;
+  webhookSecret: string;
+}
+
+/** GET /api/payments/options (signed in): whether members can pay online. */
+export interface PaymentOptions {
+  online: boolean;
+  mode: 'test' | 'live' | null;
+}
+
+export type MemberPaymentPurpose = 'activation' | 'renewal';
+
+/** One online payment attempt: created with a Razorpay order, paid once Razorpay confirms it. */
+export interface MemberPayment {
+  id: string;
+  memberId: string;
+  purpose: MemberPaymentPurpose;
+  months: number;
+  /** Whole rupees, GST included, as the studio's plan price. */
+  amount: number;
+  currency: 'INR';
+  provider: 'razorpay';
+  status: 'created' | 'paid' | 'failed';
+  providerOrderId: string;
+  providerPaymentId: string | null;
+  createdAt: string;
+  paidAt: string | null;
+}
+
+/** POST /api/payments/checkout (member). Activation is always one month. */
+export interface PaymentCheckoutRequest {
+  purpose: MemberPaymentPurpose;
+  months?: 1 | 3 | 6 | 12;
+}
+
+/** What the browser passes to Razorpay Checkout. */
+export interface PaymentCheckout {
+  paymentId: string;
+  provider: 'razorpay';
+  keyId: string;
+  orderId: string;
+  /** In paise, as Razorpay takes it. */
+  amount: number;
+  currency: 'INR';
+  studioName: string;
+  description: string;
+  prefill: { name: string; email: string; contact: string };
+}
+
+/** POST /api/payments/confirm (member): what Razorpay Checkout handed the browser after a payment. */
+export interface PaymentConfirmation {
+  razorpayOrderId: string;
+  razorpayPaymentId: string;
+  razorpaySignature: string;
 }
 
 /** GET and PUT /api/waiver (admin): the studio's own waiver. Saving new text gives it a new version. */

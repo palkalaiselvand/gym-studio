@@ -469,3 +469,31 @@ export const demoCreateSchema = object({
   prospect: text(2, 60, 'Name who the demo is for in 2 to 60 characters')
 });
 
+
+// ---------------------------------------------------------------------------------------------------
+// Online payments (Phase 7)
+
+const KEYS_MESSAGE = 'Enter the key id, key secret, and webhook secret from your Razorpay dashboard';
+export const paymentConnectSchema = object({
+  keyId: z.string(KEYS_MESSAGE).trim().regex(/^rzp_(test|live)_[A-Za-z0-9]{6,40}$/, 'Enter a Razorpay key id, which starts with rzp_test_ or rzp_live_'),
+  keySecret: text(8, 200, KEYS_MESSAGE),
+  webhookSecret: text(8, 200, KEYS_MESSAGE)
+});
+
+const CHECKOUT_MONTHS_MESSAGE = 'Choose 1, 3, 6, or 12 months';
+export const paymentCheckoutSchema = object({
+  purpose: z.enum(['activation', 'renewal'], 'Choose whether the payment activates or renews the membership'),
+  months: z.union([z.literal(1), z.literal(3), z.literal(6), z.literal(12)], CHECKOUT_MONTHS_MESSAGE).optional()
+});
+
+const CONFIRMATION_MESSAGE = 'Send the order id, payment id, and signature Razorpay returned';
+const razorpayId = text(1, 100, CONFIRMATION_MESSAGE).regex(/^[A-Za-z0-9_]+$/, CONFIRMATION_MESSAGE);
+export const paymentConfirmationSchema = object({
+  razorpayOrderId: razorpayId,
+  razorpayPaymentId: razorpayId,
+  razorpaySignature: text(1, 200, CONFIRMATION_MESSAGE).regex(/^[a-f0-9]+$/, CONFIRMATION_MESSAGE)
+});
+
+export const paymentListQuery = object({
+  memberId: z.string('Choose a member by id').max(100, 'Choose a member by id').optional()
+});

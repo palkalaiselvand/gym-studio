@@ -38,6 +38,7 @@ import type {
   OrientationRequest,
   Perk,
   PerkCoupon,
+  MemberPayment,
   NetworkAgreement,
   NetworkVisit,
   PtCreditEntry,
@@ -177,6 +178,15 @@ function agreement(id: string, overrides: Partial<NetworkAgreement> = {}): Netwo
     createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', ...overrides
   };
 }
+
+function memberPayment(id: string, overrides: Partial<MemberPayment> = {}): MemberPayment {
+  return {
+    id, memberId: 'MEM-1', purpose: 'activation', months: 1, amount: 999, currency: 'INR', provider: 'razorpay', status: 'created',
+    providerOrderId: `order_${id}`, providerPaymentId: null, createdAt: '2026-12-01T00:00:00.000Z', paidAt: null, ...overrides
+  };
+}
+
+const SEALED = { v: 1 as const, nonce: 'bm9uY2U=', data: 'ZGF0YQ==', tag: 'dGFn' };
 
 function room(id: string, overrides: Partial<Room> = {}): Room {
   return { id, locationId: MAIN, name: `Room ${id}`, active: true, createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
@@ -1290,6 +1300,31 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
+  describe('member payments', () => {
+    it('keeps one payment per Razorpay order, replaces it on save, and outlasts its member', async () => {
+      await repos.memberPayments.insert(ctx, memberPayment('PAY-1', { memberId: 'MEM-GONE' }));
+      await expect(repos.memberPayments.insert(ctx, memberPayment('PAY-2', { providerOrderId: 'order_PAY-1' }))).rejects.toThrow(DuplicateKeyError);
+      await repos.memberPayments.insert(tenantB, memberPayment('PAY-1'));
+      await repos.memberPayments.save(ctx, memberPayment('PAY-1', { memberId: 'MEM-GONE', status: 'paid', providerPaymentId: 'pay_1', paidAt: '2026-12-02T00:00:00.000Z' }));
+      expect(await repos.memberPayments.findById(ctx, 'PAY-1')).toEqual(
+        memberPayment('PAY-1', { memberId: 'MEM-GONE', status: 'paid', providerPaymentId: 'pay_1', paidAt: '2026-12-02T00:00:00.000Z' })
+      );
+      expect(await repos.memberPayments.list(ctx)).toHaveLength(1);
+    });
+
+    it('keeps each tenant\'s payment account, replaces it on save, and removes it', async () => {
+      expect(await repos.settings.getPaymentGateway(ctx)).toBeNull();
+      const gateway = { provider: 'razorpay' as const, keyId: 'rzp_test_abc123', keySecret: SEALED, webhookSecret: SEALED, connectedAt: '2026-12-26T00:00:00.000Z' };
+      await repos.settings.savePaymentGateway(ctx, gateway);
+      await repos.settings.savePaymentGateway(ctx, { ...gateway, keyId: 'rzp_live_abc123' });
+      expect(await repos.settings.getPaymentGateway(ctx)).toEqual({ ...gateway, keyId: 'rzp_live_abc123' });
+      expect(await repos.settings.getPaymentGateway(tenantB)).toBeNull();
+      await repos.settings.deletePaymentGateway(ctx);
+      await repos.settings.deletePaymentGateway(ctx);
+      expect(await repos.settings.getPaymentGateway(ctx)).toBeNull();
+    });
+  });
+
   describe('recovery bookings and personal training', () => {
     beforeEach(async () => {
       await repos.members.insertMany(ctx, seedMembers);
@@ -1612,6 +1647,10 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.settings.saveOfferingPolicy(tenant, { cancelCutoffHours: 4, noShowLimit: 3, windowDays: 30, blockDays: 7 });
       await repos.settings.saveMembershipPricing(tenant, { plans: [], gstin: null });
       await repos.settings.saveWaiver(tenant, { version: 'studio-v1', text: 'Waiver', updatedAt: '2026-12-26T00:00:00.000Z' });
+      await repos.memberPayments.insert(tenant, memberPayment('PAY-1'));
+      await repos.settings.savePaymentGateway(tenant, {
+        provider: 'razorpay', keyId: 'rzp_test_abc123', keySecret: SEALED, webhookSecret: SEALED, connectedAt: '2026-12-26T00:00:00.000Z'
+      });
     }
 
     async function expectEmpty(tenant: TenantContext): Promise<void> {
@@ -1653,6 +1692,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.settings.getOfferingPolicy(tenant)).toBeNull();
       expect(await repos.settings.getMembershipPricing(tenant)).toBeNull();
       expect(await repos.settings.getWaiver(tenant)).toBeNull();
+      expect(await repos.memberPayments.list(tenant)).toEqual([]);
+      expect(await repos.settings.getPaymentGateway(tenant)).toBeNull();
     }
 
     it('removes all of one tenant\'s records, and then the tenant, leaving other tenants as they were', async () => {

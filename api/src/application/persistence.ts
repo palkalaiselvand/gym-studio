@@ -24,6 +24,7 @@
 // - A guarantee a caller relies on is stated on the method, and every adapter must provide it. The shared
 //   repository contract suite (api/test/contract/) tests these guarantees on every adapter.
 import type { Branding } from '../branding.js';
+import type { SealedSecret } from './payments/secrets.js';
 import type {
   ClassSubstitution,
   ClassWaitlistEntry,
@@ -38,6 +39,7 @@ import type {
   MaintenanceSchedule,
   MaintenanceTicket,
   Member,
+  MemberPayment,
   NetworkAgreement,
   NetworkVisit,
   MembershipPricingUpdate,
@@ -211,7 +213,7 @@ export const TENANT_COLLECTIONS = [
   'members', 'locations', 'classes', 'classBookings', 'classWaitlist', 'rooms', 'instructors', 'classSubstitutions', 'enrollments',
   'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests',
   'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'perks', 'loyaltyEntries', 'perkCoupons', 'referralCodes', 'referrals',
-  'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions', 'roamingRules', 'networkVisits', 'networkAgreements'
+  'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions', 'roamingRules', 'networkVisits', 'networkAgreements', 'memberPayments'
 ] as const;
 export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
 
@@ -458,6 +460,19 @@ export interface TenantSettingsRepository {
   /** The studio's own waiver, or null when it keeps the default text. */
   getWaiver(ctx: TenantContext): Promise<StoredWaiver | null>;
   saveWaiver(ctx: TenantContext, waiver: StoredWaiver): Promise<void>;
+  /** The studio's own Razorpay account (Phase 7), its secrets sealed, or null when none is connected. */
+  getPaymentGateway(ctx: TenantContext): Promise<StoredPaymentGateway | null>;
+  savePaymentGateway(ctx: TenantContext, gateway: StoredPaymentGateway): Promise<void>;
+  deletePaymentGateway(ctx: TenantContext): Promise<void>;
+}
+
+/** A studio's payment account. The secrets are sealed with the server's PAYMENT_SECRETS_KEY (`payments/secrets.ts`). */
+export interface StoredPaymentGateway {
+  provider: 'razorpay';
+  keyId: string;
+  keySecret: SealedSecret;
+  webhookSecret: SealedSecret;
+  connectedAt: string;
 }
 
 /** A studio's own waiver text, with the version new enrollments record. */
@@ -608,6 +623,11 @@ export interface Repositories extends PlatformRepositories {
   networkVisits: RecordRepository<NetworkVisit>;
   /** This tenant's copies of its agreements with other tenants; at most one with a partner that has not ended. */
   networkAgreements: RecordRepository<NetworkAgreement>;
+  /**
+   * Online payments (Phase 7), one per Razorpay order; the order id is unique. Financial records: they name their
+   * member but do not go with it.
+   */
+  memberPayments: RecordRepository<MemberPayment>;
 }
 
 // ---------------------------------------------------------------------------------------------------

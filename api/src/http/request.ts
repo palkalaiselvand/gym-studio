@@ -13,6 +13,8 @@ declare global {
     interface Request {
       /** Names the request in the log and in the X-Request-Id response header. */
       id: string;
+      /** The body as received, kept only for a payment webhook, whose signature covers the exact bytes. */
+      rawBody?: Buffer;
     }
   }
 }

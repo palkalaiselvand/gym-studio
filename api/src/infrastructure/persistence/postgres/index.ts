@@ -39,6 +39,7 @@ import type {
   SessionRepository,
   LocationRecord,
   LocationRepository,
+  StoredPaymentGateway,
   StoredWaiver,
   StudioProfile,
   TenantInviteRecord,
@@ -134,7 +135,7 @@ function tenantRepository(db: Queryable): TenantRepository {
 
 /** Every tenant-owned table, each before the tables it references, so deleting in this order never breaks a reference. */
 export const TENANT_TABLES_IN_DELETE_ORDER = [
-  'tenant_sessions', 'tenant_invites', 'access_passes', 'roaming_rules', 'network_visits', 'network_agreements', 'recovery_bookings', 'recovery_services', 'pt_credit_entries', 'pt_sessions', 'loyalty_entries', 'perk_coupons', 'perks', 'referral_codes', 'referrals', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
+  'tenant_sessions', 'tenant_invites', 'access_passes', 'member_payments', 'roaming_rules', 'network_visits', 'network_agreements', 'recovery_bookings', 'recovery_services', 'pt_credit_entries', 'pt_sessions', 'loyalty_entries', 'perk_coupons', 'perks', 'referral_codes', 'referrals', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
   'orientation_requests', 'maintenance_tickets', 'maintenance_schedules', 'facility_assets', 'hygiene_logs', 'hygiene_areas', 'classes', 'rooms', 'instructors', 'tenant_users', 'members',
   'locations', 'tenant_settings'
 ];
@@ -148,7 +149,7 @@ export const COLLECTION_TABLES: Record<TenantCollection, string> = {
   maintenanceSchedules: 'maintenance_schedules', hygieneAreas: 'hygiene_areas', hygieneLogs: 'hygiene_logs', perks: 'perks',
   loyaltyEntries: 'loyalty_entries', perkCoupons: 'perk_coupons', referralCodes: 'referral_codes', referrals: 'referrals',
   recoveryServices: 'recovery_services', recoveryBookings: 'recovery_bookings', ptCreditEntries: 'pt_credit_entries', ptSessions: 'pt_sessions',
-  roamingRules: 'roaming_rules', networkVisits: 'network_visits', networkAgreements: 'network_agreements'
+  roamingRules: 'roaming_rules', networkVisits: 'network_visits', networkAgreements: 'network_agreements', memberPayments: 'member_payments'
 };
 
 function tenantDataRepository(on: TenantScope): TenantDataRepository {
@@ -363,6 +364,7 @@ const SETUP_PROGRESS_KEY = 'setup-progress';
 const OFFERING_POLICY_KEY = 'offering-policy';
 const MEMBERSHIP_PRICING_KEY = 'membership-pricing';
 const WAIVER_KEY = 'waiver';
+const PAYMENT_GATEWAY_KEY = 'payment-gateway';
 
 async function value(db: Queryable, sql: string, params: unknown[]): Promise<any> {
   const result = await db.query<{ value: unknown }>(sql, params);
@@ -392,7 +394,12 @@ function settingsRepository(on: TenantScope): TenantSettingsRepository {
     getMembershipPricing: (ctx) => value(on(ctx), get, [MEMBERSHIP_PRICING_KEY]) as Promise<MembershipPricingUpdate | null>,
     async saveMembershipPricing(ctx, pricing) { await on(ctx).query(upsert, [MEMBERSHIP_PRICING_KEY, json(pricing)]); },
     getWaiver: (ctx) => value(on(ctx), get, [WAIVER_KEY]) as Promise<StoredWaiver | null>,
-    async saveWaiver(ctx, waiver) { await on(ctx).query(upsert, [WAIVER_KEY, json(waiver)]); }
+    async saveWaiver(ctx, waiver) { await on(ctx).query(upsert, [WAIVER_KEY, json(waiver)]); },
+    getPaymentGateway: (ctx) => value(on(ctx), get, [PAYMENT_GATEWAY_KEY]) as Promise<StoredPaymentGateway | null>,
+    async savePaymentGateway(ctx, gateway) { await on(ctx).query(upsert, [PAYMENT_GATEWAY_KEY, json(gateway)]); },
+    async deletePaymentGateway(ctx) {
+      await on(ctx).query('DELETE FROM tenant_settings WHERE tenant_id = $1 AND key = $2', [PAYMENT_GATEWAY_KEY]);
+    }
   };
 }
 
@@ -645,7 +652,8 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     ptSessions: memberRecordRepository(on, 'pt_sessions'),
     roamingRules: recordRepository(on, 'roaming_rules'),
     networkVisits: recordRepository(on, 'network_visits'),
-    networkAgreements: recordRepository(on, 'network_agreements')
+    networkAgreements: recordRepository(on, 'network_agreements'),
+    memberPayments: recordRepository(on, 'member_payments')
   };
 }
 

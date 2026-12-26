@@ -46,6 +46,7 @@ describe('admin data export', () => {
       'loyaltyEntries',
       'maintenanceSchedules',
       'maintenanceTickets',
+      'memberPayments',
       'members',
       'networkAgreements',
       'networkVisits',
@@ -87,7 +88,7 @@ describe('admin data export', () => {
     const response = await admin.get('/api/support/export');
     expect(response.text).not.toMatch(/passwordHash|tokenHash|csrfToken|access-pass-signing-key/);
     expect(response.body.excluded).toEqual([
-      'password hashes', 'the access-pass signing key', 'sessions', 'open invitations and their links', 'access-pass tokens'
+      'password hashes', 'the access-pass signing key', 'the payment account keys', 'sessions', 'open invitations and their links', 'access-pass tokens'
     ]);
     for (const user of response.body.data.userAccounts) {
       expect(Object.keys(user).sort()).toEqual(['active', 'createdAt', 'email', 'id', 'locationIds', 'memberId', 'role', 'studioId']);

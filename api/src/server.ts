@@ -9,6 +9,7 @@ import locationsRouter from './routes/locations.js';
 import setupRouter from './routes/setup.js';
 import membershipPlansRouter from './routes/membershipPlans.js';
 import waiverRouter from './routes/waiver.js';
+import paymentsRouter from './routes/payments.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
@@ -48,7 +49,12 @@ app.use(cors({
   origin: (origin, callback) => callback(null, origin !== undefined && config.uiOrigins.has(origin)),
   credentials: true
 }));
-app.use(express.json({ limit: '256kb', reviver: refuseUnstorableText }));
+app.use(express.json({
+  limit: '256kb',
+  reviver: refuseUnstorableText,
+  // A payment webhook's signature covers the exact bytes Razorpay sent.
+  verify: (req, _res, body) => { if (req.url?.endsWith('/payments/razorpay/webhook')) (req as express.Request).rawBody = body; }
+}));
 
 // Health Check Endpoint
 app.get('/api/health', (_req, res) => {
@@ -80,6 +86,7 @@ app.use('/api/locations', locationsRouter);
 app.use('/api/setup', setupRouter);
 app.use('/api/membership-plans', membershipPlansRouter);
 app.use('/api/waiver', waiverRouter);
+app.use('/api/payments', paymentsRouter);
 app.use('/api/public/t/:slug', publicRouter);
 // The vendor's console: platform sessions only (platform-auth.ts).
 app.use('/api/platform/auth', platformAuthRouter);
