@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_BRANDING } from '../src/branding/branding';
 import { INITIAL_STUDIO_DETAILS } from '../src/data/mockData';
+import { API_CONTRACT_VERSION } from '../src/types';
 import { apiService } from '../src/services/apiService';
 import { storageService } from '../src/services/storageService';
 import { fail, makeMember, makeUser, mockFetch, ok, requests } from './helpers';
@@ -119,6 +120,19 @@ describe('health', () => {
     expect(await apiService.checkHealth()).toBe(false);
     expect(apiService.isApiOnline).toBe(false);
   });
+
+  it('warns only when the API speaks another major version of the API contract', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const [major] = API_CONTRACT_VERSION.split('.');
+    for (const body of [{ status: 'online', apiContractVersion: `${major}.99` }, { status: 'online' }, undefined]) {
+      mockFetch({ 'GET /health': { status: 200, body } });
+      expect(await apiService.checkHealth()).toBe(true);
+    }
+    expect(warn).not.toHaveBeenCalled();
+    mockFetch({ 'GET /health': { status: 200, body: { status: 'online', apiContractVersion: `${Number(major) + 1}.0` } } });
+    expect(await apiService.checkHealth()).toBe(true);
+    expect(warn).toHaveBeenCalledWith(`The API uses contract version ${Number(major) + 1}.0; this app was built for ${API_CONTRACT_VERSION}.`);
+  });
 });
 
 describe('members', () => {
@@ -171,20 +185,35 @@ describe('members', () => {
 });
 
 describe('studio and facility', () => {
-  it('loads studio details from the API and caches them locally', async () => {
+  it('loads studio details from the API and keeps a read-only copy', async () => {
     mockFetch({ 'GET /public/t/studio/studio': ok({ ...INITIAL_STUDIO_DETAILS, name: 'Live Studio' }) });
     expect((await apiService.getStudioDetails()).name).toBe('Live Studio');
-    expect(storageService.getStudioDetails().name).toBe('Live Studio');
+    expect(storageService.getCachedStudioDetails()?.name).toBe('Live Studio');
   });
 
-  it('falls back to the local copy when the API fails, errors, or returns no data', async () => {
+  it('falls back to the last copy read from the API when the API fails, errors, or returns no data', async () => {
+    storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, name: 'Cached Studio' });
     mockFetch({ 'GET /public/t/studio/studio': { networkError: true } });
-    expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
+    expect((await apiService.getStudioDetails()).name).toBe('Cached Studio');
     expect(apiService.isApiOnline).toBe(false);
     mockFetch({ 'GET /public/t/studio/studio': fail('Studio information not found', 404) });
-    expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
+    expect((await apiService.getStudioDetails()).name).toBe('Cached Studio');
     mockFetch({ 'GET /public/t/studio/studio': { status: 200, body: { success: true } } });
-    expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
+    expect((await apiService.getStudioDetails()).name).toBe('Cached Studio');
+  });
+
+  it('fails instead of showing made-up details when there is no copy and sample data is off', async () => {
+    mockFetch({ 'GET /public/t/studio/studio': { networkError: true } });
+    await expect(apiService.getStudioDetails()).rejects.toThrow('Studio details could not be loaded');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('shows the sample studio only where sample data is enabled', async () => {
+    vi.stubEnv('VITE_ENABLE_SAMPLE_DATA', 'true');
+    mockFetch({ 'GET /public/t/studio/studio': { networkError: true } });
+    expect(await apiService.getStudioDetails()).toEqual(INITIAL_STUDIO_DETAILS);
+    expect(storageService.getCachedStudioDetails()).toBeNull();
+    vi.unstubAllEnvs();
   });
 
   it('loads facility data, tolerating missing lists and summary', async () => {
@@ -199,6 +228,8 @@ describe('studio and facility', () => {
     storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: [{ id: 'A1' }] } as never);
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A1' }], tickets: [], summary: {} });
     storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: undefined } as never);
+    expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: {} });
+    localStorage.clear();
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: {} });
   });
 });

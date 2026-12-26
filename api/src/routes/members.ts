@@ -21,8 +21,10 @@ import type {
 } from '../types.js';
 import { canAccessMember, requireAuth, requireRoles, tenantContext } from '../auth.js';
 import { serverError } from './errors.js';
+import { checkIdParam } from './validation.js';
 
 const router = Router();
+router.param('id', checkIdParam);
 
 const VALID_TIERS = new Set<MembershipTier>(['Basic', 'Silver', 'Gold', 'Platinum', 'VIP']);
 

@@ -7,8 +7,10 @@ import type { TenantContext } from '../application/tenancy.js';
 import type { ClassWaitlistEntry } from '../types.js';
 import { requireAuth, requireLicenseFeature, requireRoles, tenantContext } from '../auth.js';
 import { serverError } from './errors.js';
+import { checkIdParam } from './validation.js';
 
 const router = Router();
+router.param('id', checkIdParam);
 
 /**
  * Ends a unit of work early with a client error. Throwing it rolls back every write the work made, so a

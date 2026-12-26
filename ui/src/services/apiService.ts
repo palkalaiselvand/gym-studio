@@ -19,8 +19,17 @@ import type {
 import { storageService } from './storageService';
 import { tenantSlug } from './tenantAddress';
 import { TIER_CONFIG } from '../data/mockData';
+import { API_CONTRACT_VERSION } from '../types';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api');
+
+/** Warns when the API speaks another major version of the API contract than this build of the SPA. */
+function warnOnContractMismatch(health: unknown): void {
+  const version = (health as { apiContractVersion?: unknown } | null)?.apiContractVersion;
+  if (typeof version === 'string' && version.split('.')[0] !== API_CONTRACT_VERSION.split('.')[0]) {
+    console.warn(`The API uses contract version ${version}; this app was built for ${API_CONTRACT_VERSION}.`);
+  }
+}
 
 const enrollmentPlanFallback: EnrollmentPlan[] = Object.values(TIER_CONFIG).map((plan) => ({
   id: plan.name as EnrollmentPlan['id'],
@@ -158,6 +167,7 @@ export const apiService = {
       const res = await fetch(`${API_BASE_URL}/health`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) {
         this.isApiOnline = true;
+        warnOnContractMismatch(await res.json().catch(() => null));
         return true;
       }
     } catch {
@@ -344,11 +354,15 @@ export const apiService = {
         }
       }
     } catch (err) {
-      console.warn('API studio fetch failed, fallback to local storage', err);
+      console.warn('API studio fetch failed; using the last copy read from the API', err);
       this.isApiOnline = false;
     }
 
-    return storageService.getStudioDetails();
+    // Only real details read from the API earlier, or the sample studio where it is enabled; otherwise the
+    // failure shows instead of made-up data.
+    const fallback = storageService.getCachedStudioDetails() ?? storageService.getSampleStudioDetails();
+    if (!fallback) throw new Error('Studio details could not be loaded');
+    return fallback;
   },
 
   async getFacilitySummary(): Promise<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[]; summary?: Record<string, unknown> }> {
@@ -374,9 +388,9 @@ export const apiService = {
       };
     } catch (error) {
       console.warn('Facility summary fallback to studio data', error);
-      const studio = storageService.getStudioDetails();
+      const studio = storageService.getCachedStudioDetails();
       return {
-        assets: Array.isArray(studio.facilityAssets) ? studio.facilityAssets : [],
+        assets: Array.isArray(studio?.facilityAssets) ? studio.facilityAssets : [],
         // The studio record is public, so it never holds tickets.
         tickets: [],
         summary: {}

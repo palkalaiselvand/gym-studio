@@ -11,8 +11,10 @@ import {
   verifyPassword
 } from '../auth.js';
 import { serverError } from './errors.js';
+import { checkIdParam } from './validation.js';
 
 const router = Router();
+router.param('id', checkIdParam);
 const attempts = new Map<string, { count: number; resetAt: number }>();
 const dummyPasswordHash = `00000000000000000000000000000000:${'0'.repeat(128)}`;
 const STAFF_ROLES = ['staff', 'franchise-owner'] as const;

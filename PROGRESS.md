@@ -34,7 +34,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 - `main` is protected (set 2026-12-14): pull requests need **Build and lint** and **tests / Unit tests** to pass, the branch must be up to date, the rules apply to admins, and force-pushes and deletion are blocked. Repository auto-merge was enabled for this workflow.
 
 ### 2026-12-14: CI pipeline
-- Separate workflows, in sequence: **Build** (compile + UI lint) on every push to any branch → **Main unit tests** after Build passes on `main` → **Smoke and regression** after those pass (placeholders until the suites exist). **PR unit tests** runs on pull requests into `main` and must pass before merging.
+- Separate workflows, in sequence: **Build** (compile + UI lint) on every push to any branch → **Main unit tests** after Build passes on `main` → **Smoke and regression** after those pass (real suites against the built stack since 2026-12-26, #64). **PR unit tests** runs on pull requests into `main` and must pass before merging.
 - Test results and coverage must be visible on each run's summary page.
 
 ### 2026-12-14: 100% test coverage
@@ -107,6 +107,17 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 9. **Known defects found by the test suite** (recorded as `it.fails`; not fixed, because the tests record current behavior):
    - (found by reading the code 2026-12-24; no test yet) **Membership changes overwrite the admin notes.** Pause, resume, upgrade, downgrade, cancel-plan-change, and cancel each write a system message to `membership.notes`, the field staff edit as "Admin Notes", so a member who pauses their membership erases what staff wrote.
 10. **Dependency audit:** on 2026-12-24 the API moved to Express 5 (#62), which cleared the `body-parser` (high) and `qs` (moderate) findings, and the unused `mongodb` dependency (critical) was removed (#63). `npm audit` in `api/` still reports moderate `glob`/`minimatch` findings in the test tooling. Under Express 5 `req.body` is `undefined` when a request has no body; handlers read it as `req.body ?? {}` or `req.body?.field`.
+
+## Scope note (2026-12-26: cleanup issues #64, #66, #67, #68)
+
+- **#68 Browser storage:** `storageService` keeps only a read-only copy of the studio's public details from the last successful API read. Member functions and the reset-to-defaults are gone. With the API down and no copy, loading the studio fails instead of showing the sample studio, which shows only with `VITE_ENABLE_SAMPLE_DATA=true` in a non-production build.
+- **#66 Validation:** `config.ts` checks every API setting at startup and lists all problems (DATABASE_URL, DATABASE_SCHEMA, PORT, TRUST_PROXY_HOPS, UI_ORIGINS, SEED_PROFILE, NODE_ENV, the admin bootstrap). `routes/validation.ts` refuses array bodies, repeated query parameters, and malformed `:id`s with a 400 envelope. Not done: per-route schemas for every body field (handlers still validate the fields they read) and an OpenAPI description.
+- **#67 Contract:** `contract/api-contract.ts` (with `API_CONTRACT_VERSION` 1.0) is the one source for shared shapes; generated copies in `api/src/contract.ts` and `ui/src/types/contract.ts`, checked by `npm run contract:check` in Build and by an API test. The API's `AuthenticatedUser`, `Branding`, and `UserRole` now come from it; the old API copy's legacy `_id` fields are gone.
+- **#64 Smoke and regression:** real suites in `scripts/stack-checks.mjs`, run by `smoke-regression.yml` against the images built from `compose.local.yaml`.
+
+### Verification (2026-12-26)
+- API: 646 passed, 100% on all four metrics. UI: 200 passed, 100%. `npm run build`, UI lint, both test type-checks, and `npm run contract:check` pass. Run on Node 22 and PostgreSQL 16.
+- `scripts/stack-checks.mjs` smoke (4 checks) and regression (6 checks) passed against the built API (`node api/dist/server.js`, dev seed) with `--api-only`. **Not run here:** the workflow itself and the Docker build (no Docker on this machine); the SPA checks run only in CI.
 
 ## Scope note (2026-12-24: private data and demo reset, from the platform review)
 

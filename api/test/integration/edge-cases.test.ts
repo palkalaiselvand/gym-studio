@@ -285,3 +285,45 @@ describe('request bodies the API cannot read', () => {
     expect(await response.json()).toEqual({ success: false, error: 'The request body is too large' });
   });
 });
+
+describe('request shapes checked before any route runs', () => {
+  it('refuses a body that is a JSON array instead of an object', async () => {
+    const response = await admin.put('/api/studio', [{ tagline: 'x' }]);
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ success: false, error: 'The request body must be a JSON object' });
+  });
+
+  it('refuses a body that is a bare JSON value, such as null', async () => {
+    const response = await admin.request('PATCH', '/api/facility/tickets/T/status', null);
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ success: false, error: 'The request body is not valid JSON' });
+  });
+
+  it('refuses a query parameter given twice, instead of failing later', async () => {
+    for (const query of ['search=a&search=b', 'tier=Gold&tier=Silver']) {
+      const response = await admin.get(`/api/members?${query}`);
+      expect(response.status, query).toBe(400);
+      expect(response.body).toEqual({ success: false, error: 'Each query parameter must be given once, as text' });
+    }
+    expect((await admin.get('/api/members?search=a&tier=ALL')).status).toBe(200);
+  });
+
+  it('refuses an id in the address that cannot be an id, on every router that takes one', async () => {
+    const tooLong = 'M'.repeat(129);
+    for (const path of [
+      `/api/members/${tooLong}`,
+      '/api/members/%20MEM-1',
+      '/api/classes/%3Cscript%3E/waitlist',
+      '/api/auth/users/..%2Fadmin',
+      '/api/orientations/a%00b/status',
+      '/api/facility/tickets/-T/status'
+    ]) {
+      const response = path.includes('/auth/users/') || path.includes('/status')
+        ? await admin.request('PATCH', path, {})
+        : await admin.get(path);
+      expect(response.status, path).toBe(400);
+      expect(response.body).toEqual({ success: false, error: 'The id in the address is not valid' });
+    }
+    expect((await admin.get('/api/members/MEM-DOES-NOT-EXIST')).status).toBe(404);
+  });
+});
