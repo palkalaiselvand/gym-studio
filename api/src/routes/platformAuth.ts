@@ -19,12 +19,12 @@ import type { PlatformSession } from '../types.js';
 
 const router = Router();
 /** Wrong passwords per address, whether typed at sign-in or to change a password. */
-const throttle = new SignInThrottle();
+const throttle = new SignInThrottle('platform');
 
 router.post('/login', async (req: Request, res: Response) => {
   try {
     const visitor = throttle.key(req);
-    if (throttle.refuse(visitor, res)) return;
+    if (await throttle.refuse(visitor, res)) return;
     const { email, password } = readBody(req, loginSchema);
     const user = await repositories().platformUsers.findByEmail(email);
     const passwordMatches = await verifyPassword(password, user?.passwordHash ?? DUMMY_PASSWORD_HASH);
@@ -35,11 +35,11 @@ router.post('/login', async (req: Request, res: Response) => {
       return storePlatformSession(repos, user.id);
     }) : null;
     if (!session) {
-      throttle.recordFailure(visitor);
+      await throttle.recordFailure(visitor);
       await recordAttempt(req, { ...entry, outcome: 'failed' });
       throw new HttpError(401, 'Invalid email or password');
     }
-    throttle.clear(visitor);
+    await throttle.clear(visitor);
     answerWithSession(res, user!, session);
   } catch (error) {
     respondToError(req, res, error, 'Sign-in is temporarily unavailable');
@@ -67,10 +67,10 @@ router.post('/password', requirePlatformAuth, async (req: Request, res: Response
   const entry = { action: 'platform-user.password-changed', actorPlatformUserId: actor.id, targetPlatformUserId: actor.id } as const;
   try {
     const visitor = throttle.key(req);
-    if (throttle.refuse(visitor, res)) return;
+    if (await throttle.refuse(visitor, res)) return;
     const { currentPassword, newPassword } = readBody(req, passwordChangeSchema);
     if (!await verifyPassword(currentPassword, actor.passwordHash)) {
-      throttle.recordFailure(visitor);
+      await throttle.recordFailure(visitor);
       throw new HttpError(400, 'Your current password is not correct');
     }
     const passwordHash = await hashPassword(newPassword);

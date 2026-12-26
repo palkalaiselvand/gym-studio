@@ -1,16 +1,18 @@
-// The scheduled jobs: membership lifecycle changes, and the purge of expired demos. The worker (worker.ts) runs them
+// The scheduled jobs: membership lifecycle changes, the purge of expired demos, and housekeeping (old rate limit
+// counters and metrics). The worker (worker.ts) runs them
 // every minute; the API runs them too unless RUN_SCHEDULED_JOBS=false (a deployment with a worker sets that).
 // Each job is on its own: one that fails is logged and runs again next time, and does not stop the other. Each run
 // is recorded for the platform's diagnostics (#45); a run that cannot be recorded is logged and does not fail.
 import { purgeExpiredDemos } from './application/demos.js';
-import type { JobName } from './application/operations.js';
+import { housekeeping, type JobName } from './application/operations.js';
 import { repositories, unitOfWork } from './application/persistence.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 import { log, withLogContext } from './logger.js';
 
 const FAILURES: Record<JobName, string> = {
   'membership-lifecycle': 'Failed to process scheduled membership lifecycle changes',
-  'demo-purge': 'Failed to purge expired demos'
+  'demo-purge': 'Failed to purge expired demos',
+  housekeeping: 'Failed to remove old rate limit counters and metrics'
 };
 
 function runJob(name: JobName, job: () => Promise<unknown>): Promise<void> {
@@ -36,4 +38,5 @@ async function recordRun(name: JobName, job: () => Promise<unknown>): Promise<vo
 export async function runScheduledJobs(now = new Date()): Promise<void> {
   await runJob('membership-lifecycle', () => processMembershipLifecycle());
   await runJob('demo-purge', () => purgeExpiredDemos(repositories(), unitOfWork(), now));
+  await runJob('housekeeping', () => housekeeping(repositories(), now));
 }

@@ -22,6 +22,9 @@ Object.assign(process.env, {
   NODE_ENV: 'test',
   // In-process tests read what is logged through spies (silenceConsole) or their own stream (logging.test.ts).
   LOG_LEVEL: 'silent',
+  // Tests send many requests from one address in a minute; rate-limits.test.ts sets its own.
+  TENANT_REQUESTS_PER_MINUTE: '999999',
+  PUBLIC_REQUESTS_PER_MINUTE: '999999',
   // A file that does not exist, so api/.env is never loaded.
   DOTENV_CONFIG_PATH: path.join(tmpdir(), `gym-api-tests-no-such-${randomUUID()}.env`)
 });

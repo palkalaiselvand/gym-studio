@@ -68,7 +68,7 @@ describe('the worker', () => {
     await run('worker', () => logged(log.info, 'Worker running: the scheduled jobs run every minute'));
     expect(timers).toHaveBeenCalledWith(expect.any(Function), 60_000);
     const runs = await runSql(schema, "SELECT data->>'name' AS name FROM job_runs ORDER BY 1");
-    expect(runs).toEqual([{ name: 'demo-purge' }, { name: 'membership-lifecycle' }]);
+    expect(runs).toEqual([{ name: 'demo-purge' }, { name: 'housekeeping' }, { name: 'membership-lifecycle' }]);
     // The minute's callback runs the jobs again.
     (timers.mock.calls[0][0] as () => void)();
   });

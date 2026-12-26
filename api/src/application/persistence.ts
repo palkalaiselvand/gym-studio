@@ -43,7 +43,7 @@ import type {
   StudioDetails
 } from '../types.js';
 import type { PlanRepository, TenantUsageRepository } from './plans.js';
-import type { JobRunRepository, SchemaVersion } from './operations.js';
+import type { JobRunRepository, MetricsRepository, RateLimitRepository, SchemaVersion } from './operations.js';
 import type { PlatformAuditRepository, PlatformSessionRepository, PlatformUserRepository } from './platform.js';
 import type { TenantContext, TenantStatus, UserRole } from './tenancy.js';
 
@@ -471,6 +471,8 @@ export interface PlatformRepositories {
   platformSessions: PlatformSessionRepository;
   platformAudit: PlatformAuditRepository;
   jobRuns: JobRunRepository;
+  rateLimits: RateLimitRepository;
+  metrics: MetricsRepository;
 }
 
 export interface Repositories extends PlatformRepositories {

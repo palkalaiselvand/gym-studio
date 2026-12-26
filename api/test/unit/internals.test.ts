@@ -483,6 +483,8 @@ describe('sign-in throttling', () => {
 
     vi.setSystemTime(Date.now() + 16 * 60 * 1000);
     expect((await new ApiClient(server.baseUrl).login(email, 'wrong-password-123')).status).toBe(401);
+    // A correct password then clears the address's count in every window (the counts are in the database, #38).
+    await expect(signInAdmin(server)).resolves.toBeInstanceOf(ApiClient);
     vi.useRealTimers();
     await expect(signInAdmin(server)).resolves.toBeInstanceOf(ApiClient);
   });

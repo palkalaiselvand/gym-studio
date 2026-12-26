@@ -3,6 +3,8 @@
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { z } from 'zod';
+import { windowStart } from '../application/operations.js';
+import { repositories } from '../application/persistence.js';
 import { log, withLogContext } from '../logger.js';
 import { HttpError } from './errors.js';
 
@@ -40,6 +42,12 @@ function rememberRouteBase(req: Routed): void {
   });
 }
 
+/** Adds the request to its tenant's hourly metrics (#38). A failure is logged and loses only this count. */
+function countForTenant(tenantId: string, status: number): void {
+  repositories().metrics.recordRequest(tenantId, windowStart(new Date(), 60 * 60_000), status >= 500)
+    .catch((error: unknown) => log.error('The request could not be counted in its tenant\'s metrics', error, { tenant_id: tenantId }));
+}
+
 /**
  * Gives the request its id, and its log context (#37): every line logged while it is handled carries the id, and
  * its tenant once that is known. A visitor's own X-Request-Id is ignored, so nobody can write into the log. A line
@@ -52,6 +60,7 @@ export function assignRequestId(req: Request, res: Response, next: NextFunction)
   const started = process.hrtime.bigint();
   res.on('finish', () => {
     if (req.path === '/api/health') return;
+    if (req.tenantId) countForTenant(req.tenantId, res.statusCode);
     log.info('Request handled', {
       request_id: req.id, ...(req.tenantId ? { tenant_id: req.tenantId } : {}), route: routeOf(req), method: req.method,
       status: res.statusCode, duration_ms: Number((process.hrtime.bigint() - started) / 1_000_000n)

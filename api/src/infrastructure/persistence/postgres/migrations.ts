@@ -616,6 +616,29 @@ GRANT SELECT, INSERT, UPDATE ON job_runs TO ${APP_ROLE};
 GRANT SELECT ON schema_migrations TO ${APP_ROLE};
 `;
 
+// Version 17 (6.6, #38): counters every API instance shares, for rate limits and sign-in throttling, and each
+// tenant's requests per hour. Platform tables: they hold keys and counts, never member data, so no row-level
+// security, and the metrics name their tenant in a column called "tenant", since "tenant_id" marks a tenant-owned
+// table. A tenant's metrics go with the tenant.
+const RATE_LIMITS_AND_METRICS = `
+CREATE TABLE rate_limit_counters (
+  key text NOT NULL,
+  window_start timestamptz NOT NULL,
+  count integer NOT NULL,
+  PRIMARY KEY (key, window_start)
+);
+CREATE INDEX rate_limit_counters_window ON rate_limit_counters (window_start);
+CREATE TABLE tenant_request_metrics (
+  tenant uuid NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+  hour timestamptz NOT NULL,
+  requests integer NOT NULL,
+  errors integer NOT NULL,
+  PRIMARY KEY (tenant, hour)
+);
+CREATE INDEX tenant_request_metrics_hour ON tenant_request_metrics (hour);
+GRANT SELECT, INSERT, UPDATE, DELETE ON rate_limit_counters, tenant_request_metrics TO ${APP_ROLE};
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -633,5 +656,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 13, name: 'rooms', sql: ROOMS },
   { version: 14, name: 'tenant invites', sql: TENANT_INVITES },
   { version: 15, name: 'retired license storage removed', sql: DROP_DEPLOYMENT_SETTINGS },
-  { version: 16, name: 'job runs', sql: JOB_RUNS }
+  { version: 16, name: 'job runs', sql: JOB_RUNS },
+  { version: 17, name: 'rate limits and request metrics', sql: RATE_LIMITS_AND_METRICS }
 ];

@@ -111,6 +111,7 @@ const ROUTES: Record<string, string> = {
   'PUT /api/platform/plans/:code': 'platform: refuses tenant sessions; plan definitions only (plans.test.ts)',
   'GET /api/platform/tenants': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
   'GET /api/platform/tenants/:id': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
+  'GET /api/platform/tenants/:id/metrics': 'platform admins only: request counts and usage, no tenant records (rate-limits.test.ts)',
   'PUT /api/platform/tenants/:id/plan': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
   'PUT /api/platform/tenants/:id/limits': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
   'POST /api/platform/tenants': 'platform: refuses tenant sessions; creates a new tenant only (onboarding.test.ts)',

@@ -49,7 +49,7 @@ import type {
   UserRepository
 } from '../../../application/persistence.js';
 import { DuplicateKeyError, reservationKey, RoomConflictError } from '../../../application/persistence.js';
-import type { JobRunRepository, JobStatus } from '../../../application/operations.js';
+import type { JobRunRepository, JobStatus, MetricsRepository, RateLimitRepository } from '../../../application/operations.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -382,6 +382,42 @@ function inviteRepository(on: TenantScope): TenantInviteRepository {
   };
 }
 
+function rateLimitRepository(db: Queryable): RateLimitRepository {
+  return {
+    async hit(key, windowStart) {
+      // One statement, so concurrent requests on any instance each count once.
+      const result = await db.query<{ count: number }>(
+        `INSERT INTO rate_limit_counters (key, window_start, count) VALUES ($1, $2, 1)
+         ON CONFLICT (key, window_start) DO UPDATE SET count = rate_limit_counters.count + 1 RETURNING count`, [key, windowStart]);
+      return result.rows[0].count;
+    },
+    async count(key, windowStart) {
+      const result = await db.query<{ count: number }>('SELECT count FROM rate_limit_counters WHERE key = $1 AND window_start = $2', [key, windowStart]);
+      return result.rows[0]?.count ?? 0;
+    },
+    async clear(key) { await db.query('DELETE FROM rate_limit_counters WHERE key = $1', [key]); },
+    async deleteBefore(time) { await db.query('DELETE FROM rate_limit_counters WHERE window_start < $1', [time]); }
+  };
+}
+
+function metricsRepository(db: Queryable): MetricsRepository {
+  return {
+    async recordRequest(tenantId, hour, isError) {
+      const errors = isError ? 1 : 0;
+      await db.query(
+        `INSERT INTO tenant_request_metrics (tenant, hour, requests, errors) VALUES ($1, $2, 1, $3)
+         ON CONFLICT (tenant, hour) DO UPDATE SET requests = tenant_request_metrics.requests + 1, errors = tenant_request_metrics.errors + $3`,
+        [tenantId, hour, errors]);
+    },
+    async listForTenant(tenantId, since) {
+      const result = await db.query<{ hour: Date; requests: number; errors: number }>(
+        'SELECT hour, requests, errors FROM tenant_request_metrics WHERE tenant = $1 AND hour >= $2 ORDER BY hour', [tenantId, since]);
+      return result.rows.map((row) => ({ tenantId, hour: row.hour.toISOString(), requests: row.requests, errors: row.errors }));
+    },
+    async deleteBefore(hour) { await db.query('DELETE FROM tenant_request_metrics WHERE hour < $1', [hour]); }
+  };
+}
+
 function jobRunRepository(db: Queryable): JobRunRepository {
   return {
     async record(run) {
@@ -512,6 +548,8 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     tenantData: tenantDataRepository(on),
     plans: planRepository(platform),
     jobRuns: jobRunRepository(platform),
+    rateLimits: rateLimitRepository(platform),
+    metrics: metricsRepository(platform),
     usage: tenantUsageRepository(on),
     platformUsers: platformUserRepository(platform),
     platformSessions: platformSessionRepository(platform),

@@ -11,11 +11,13 @@ import { HttpError } from '../http/errors.js';
 import { readBody } from '../http/request.js';
 import { newTenantSchema, planOverridesSchema, tenantPlanSchema } from '../http/schemas.js';
 import { platformAction, type PlatformCall } from '../platform-action.js';
-import type { CreatedTenant, PlatformAuditAction, PlatformTenant, TenantStatus } from '../types.js';
+import type { CreatedTenant, PlatformAuditAction, PlatformTenant, TenantMetrics, TenantStatus } from '../types.js';
 import { tenantExport } from '../application/export.js';
 import { deletableAfter, TRANSITIONS } from '../application/lifecycle.js';
+import { windowStart } from '../application/operations.js';
 
 const router = Router();
+const HOUR = 60 * 60_000;
 const PROCESS = 'platform-console';
 
 export async function describeTenant(tenant: TenantRecord, repos: Repositories): Promise<PlatformTenant> {
@@ -71,6 +73,30 @@ router.get('/:id', platformAction({
   if (!tenant?.isDemo && actor.role === 'platform-sales') throw new HttpError(403, 'You can open demo tenants only');
   if (!tenant) throw new HttpError(404, 'Tenant not found');
   return describeTenant(tenant, repositories());
+}));
+
+// GET /api/platform/tenants/:id/metrics - A customer's requests and server errors per hour for the last 24 hours,
+// with its seat, location, and member usage against its limits (#38). Platform admins only; counts, no records.
+router.get('/:id/metrics', platformAction({
+  action: 'tenant.metrics-viewed', roles: ['platform-admin'], target: 'tenant', failure: 'The tenant\'s metrics could not be loaded'
+}, async ({ req }): Promise<TenantMetrics> => {
+  const repos = repositories();
+  const tenant = await findTenant(req, repos);
+  if (!tenant) throw new HttpError(404, 'Tenant not found');
+  const now = new Date();
+  const since = new Date(Date.parse(windowStart(now, HOUR)) - 23 * HOUR).toISOString();
+  const stored = await repos.metrics.listForTenant(tenant.id, since);
+  // Every hour, including those without requests, so the counts line up with the hours.
+  const hours = Array.from({ length: 24 }, (_, index) => {
+    const hour = new Date(Date.parse(since) + index * HOUR).toISOString();
+    const found = stored.find((metric) => metric.hour === hour);
+    return { hour, requests: found?.requests ?? 0, errors: found?.errors ?? 0 };
+  });
+  const { usage, limits } = await describeTenant(tenant, repos);
+  return {
+    tenantId: tenant.id, hours, usage, limits,
+    totals: { requests: hours.reduce((sum, hour) => sum + hour.requests, 0), errors: hours.reduce((sum, hour) => sum + hour.errors, 0) }
+  };
 }));
 
 /** A new studio's record: its name, and nothing yet in the lists the admin fills in. */

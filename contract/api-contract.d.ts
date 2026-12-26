@@ -571,11 +571,22 @@ export type PlatformAuditAction =
   | 'demo.reset'
   | 'demo.deleted'
   | 'demo.purged'
-  | 'diagnostics.viewed';
+  | 'diagnostics.viewed'
+  | 'tenant.metrics-viewed';
+
+/** GET /api/platform/tenants/:id/metrics: one customer's last 24 hours, oldest first, and its usage (#38). */
+export interface TenantMetrics {
+  tenantId: string;
+  /** Requests and server errors (5xx) in each hour, from its start. */
+  hours: Array<{ hour: string; requests: number; errors: number }>;
+  totals: { requests: number; errors: number };
+  usage: PlatformTenant['usage'];
+  limits: PlatformTenant['limits'];
+}
 
 /** A scheduled job's latest run (6.6, #45). */
 export interface JobRunSummary {
-  name: 'membership-lifecycle' | 'demo-purge';
+  name: 'membership-lifecycle' | 'demo-purge' | 'housekeeping';
   startedAt: string;
   finishedAt: string;
   outcome: 'succeeded' | 'failed';

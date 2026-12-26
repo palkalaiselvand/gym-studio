@@ -47,6 +47,8 @@ describe('loadConfig', () => {
     ['PORT', 'http', 'PORT must be a port number (1 to 65535)'],
     ['PORT', '0', 'PORT must be a port number (1 to 65535)'],
     ['RUN_MIGRATIONS', 'no', 'RUN_MIGRATIONS must be true or false'],
+    ['TENANT_REQUESTS_PER_MINUTE', '0', 'TENANT_REQUESTS_PER_MINUTE must be a number of requests (1 to 999999)'],
+    ['PUBLIC_REQUESTS_PER_MINUTE', 'lots', 'PUBLIC_REQUESTS_PER_MINUTE must be a number of requests (1 to 999999)'],
     ['RUN_SCHEDULED_JOBS', 'yes', 'RUN_SCHEDULED_JOBS must be true or false'],
     ['PORT', '65536', 'PORT must be a port number (1 to 65535)'],
     ['NODE_ENV', 'prod', 'NODE_ENV must be development, test, or production'],

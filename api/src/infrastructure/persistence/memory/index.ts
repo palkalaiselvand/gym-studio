@@ -46,7 +46,7 @@ import type {
   UserRepository
 } from '../../../application/persistence.js';
 import { DuplicateKeyError, isOpenInvite, reservationKey, RoomConflictError } from '../../../application/persistence.js';
-import type { JobRunRepository, JobStatus } from '../../../application/operations.js';
+import type { JobRunRepository, JobStatus, MetricsRepository, RateLimitRepository, TenantRequestMetric } from '../../../application/operations.js';
 import type { PlatformUserRecord } from '../../../application/platform.js';
 import { roomClash } from '../../../application/schedule.js';
 import type { TenantContext } from '../../../application/tenancy.js';
@@ -252,6 +252,8 @@ class MemoryState {
   readonly platformSessions = new Table<SessionRecord>('platform session', 'tokenHash');
   readonly platformAudit = new Table<PlatformAuditEvent>('platform audit event', 'id');
   readonly jobRuns = new Table<JobStatus>('job run', 'name');
+  readonly rateLimits = new Table<RateLimitCount>('rate limit count', 'key');
+  readonly metrics = new Table<TenantRequestMetric>('tenant request metric', 'key');
 
   /** True while any of the tenant's tables holds a row. */
   hasData(tenantId: string): boolean {
@@ -276,7 +278,7 @@ class MemoryState {
 
 export type TablesFor = (ctx: TenantContext) => TenantTables;
 
-function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, hasData: (id: string) => boolean, journal: Journal): TenantRepository {
+function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, metrics: Table<TenantRequestMetric>, hasData: (id: string) => boolean, journal: Journal): TenantRepository {
   const planExists = (code: string) => {
     if (!plans.has(code)) throw new Error(`Cannot store the tenant: plan ${code} does not exist (foreign key)`);
   };
@@ -294,6 +296,8 @@ function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, hasDat
     },
     async delete(id) {
       if (hasData(id)) throw new Error(`Cannot remove tenant ${id}: its data still references it (foreign key)`);
+      // Its metrics go with it (ON DELETE CASCADE in PostgreSQL).
+      for (const metric of metrics.find((row) => row.tenantId === id)) metrics.delete(metricKey(metric.tenantId, metric.hour), journal);
       table.delete(id, journal);
     }
   };
@@ -596,6 +600,47 @@ function settingsRepository(tables: TablesFor, journal: Journal): TenantSettings
   };
 }
 
+interface RateLimitCount {
+  key: string;
+  windowStart: string;
+  count: number;
+}
+
+const counterKey = (key: string, windowStart: string) => `${key}|${windowStart}`;
+const metricKey = (tenantId: string, hour: string) => `${tenantId}|${hour}`;
+
+function rateLimitRepository(table: Table<RateLimitCount>, journal: Journal): RateLimitRepository {
+  return {
+    async hit(key, windowStart) {
+      const count = (table.get(counterKey(key, windowStart))?.count ?? 0) + 1;
+      table.upsert(counterKey(key, windowStart), { key, windowStart, count }, journal);
+      return count;
+    },
+    async count(key, windowStart) { return table.get(counterKey(key, windowStart))?.count ?? 0; },
+    async clear(key) {
+      for (const row of table.find((counter) => counter.key === key)) table.delete(counterKey(row.key, row.windowStart), journal);
+    },
+    async deleteBefore(time) {
+      for (const row of table.find((counter) => counter.windowStart < time)) table.delete(counterKey(row.key, row.windowStart), journal);
+    }
+  };
+}
+
+function metricsRepository(table: Table<TenantRequestMetric>, journal: Journal): MetricsRepository {
+  return {
+    async recordRequest(tenantId, hour, isError) {
+      const current = table.get(metricKey(tenantId, hour)) ?? { tenantId, hour, requests: 0, errors: 0 };
+      table.upsert(metricKey(tenantId, hour), { ...current, requests: current.requests + 1, errors: current.errors + (isError ? 1 : 0) }, journal);
+    },
+    async listForTenant(tenantId, since) {
+      return table.find((row) => row.tenantId === tenantId && row.hour >= since).sort((a, b) => a.hour.localeCompare(b.hour));
+    },
+    async deleteBefore(hour) {
+      for (const row of table.find((metric) => metric.hour < hour)) table.delete(metricKey(row.tenantId, row.hour), journal);
+    }
+  };
+}
+
 function jobRunRepository(table: Table<JobStatus>, journal: Journal): JobRunRepository {
   return {
     async record(run) {
@@ -749,7 +794,7 @@ class StatementJournal implements Journal {
 function autocommitRepositories(state: MemoryState): Repositories {
   const statement = new StatementJournal();
   const repos = createRepositories(state, statement);
-  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit', 'jobRuns']);
+  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit', 'jobRuns', 'rateLimits', 'metrics']);
   const wrapped: Record<string, Record<string, unknown>> = {};
   for (const [name, repository] of Object.entries(repos)) {
     if (platform.has(name)) {
@@ -785,10 +830,12 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     return state.tables(ctx.tenantId);
   };
   return {
-    tenants: tenantRepository(state.tenantRecords, state.plans, (id) => state.hasData(id), journal),
+    tenants: tenantRepository(state.tenantRecords, state.plans, state.metrics, (id) => state.hasData(id), journal),
     tenantData: tenantDataRepository(tables, journal),
     plans: planRepository(state.plans, journal),
     jobRuns: jobRunRepository(state.jobRuns, journal),
+    rateLimits: rateLimitRepository(state.rateLimits, journal),
+    metrics: metricsRepository(state.metrics, journal),
     usage: tenantUsageRepository(tables),
     platformUsers: platformUserRepository(state.platformUsers, journal),
     platformSessions: platformSessionRepository(state.platformSessions, journal),
