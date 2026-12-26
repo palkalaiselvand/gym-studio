@@ -13,6 +13,14 @@ export function addMonths(dateText: string, months: number): string {
   return date.toISOString().slice(0, 10);
 }
 
+/**
+ * Today's yyyy-mm-dd date on the browser's own calendar. Membership dates follow the studio's local day, so a
+ * member in India sees today's date after midnight there, not the UTC date that lags it by 5½ hours.
+ */
+export function localToday(now = new Date()): string {
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
+}
+
 /** A moment as the browser's clock shows it, such as "Dec 29, 2026, 4:05 PM". */
 export function formatDateTime(iso: string): string {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));

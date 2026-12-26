@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useBranding } from '../../branding/branding';
 import type { Member, MembershipCancellationReason, MembershipFreezeReason, MembershipPlan, MembershipTier } from '../../types';
 import { apiService } from '../../services/apiService';
+import { localToday } from '../../utils/dates';
 
 const TIERS: MembershipTier[] = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'];
 const CANCELLATION_REASONS: { value: MembershipCancellationReason; label: string }[] = [
@@ -27,10 +28,6 @@ interface MembershipLifecyclePanelProps {
   onToast: (title: string, message: string, type: 'success' | 'info' | 'warning' | 'error') => void;
 }
 
-function todayDate(): string {
-  return new Date().toISOString().slice(0, 10);
-}
-
 function addDays(dateText: string, days: number): string {
   const date = new Date(`${dateText}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
@@ -42,15 +39,15 @@ function displayDate(dateText: string): string {
 }
 
 function daysUntil(dateText: string): number {
-  return Math.ceil((Date.parse(`${dateText}T00:00:00.000Z`) - Date.parse(`${todayDate()}T00:00:00.000Z`)) / 86_400_000);
+  return Math.ceil((Date.parse(`${dateText}T00:00:00.000Z`) - Date.parse(`${localToday()}T00:00:00.000Z`)) / 86_400_000);
 }
 
 export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: MembershipLifecyclePanelProps) {
   const { money } = useBranding();
   const membership = member.membership;
   const [action, setAction] = useState<LifecycleAction>(null);
-  const [startDate, setStartDate] = useState(todayDate());
-  const [endDate, setEndDate] = useState(addDays(todayDate(), 14));
+  const [startDate, setStartDate] = useState(localToday());
+  const [endDate, setEndDate] = useState(addDays(localToday(), 14));
   const [freezeReason, setFreezeReason] = useState<MembershipFreezeReason>('travel');
   const [targetTier, setTargetTier] = useState<MembershipTier>('Silver');
   const [cancellationReason, setCancellationReason] = useState<MembershipCancellationReason>('other');
@@ -78,7 +75,7 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
   const currentTierIndex = TIERS.indexOf(membership.tier);
   const availableToChange = membership.status === 'active' &&
     membership.paymentStatus === 'paid' &&
-    membership.endDate >= todayDate() &&
+    membership.endDate >= localToday() &&
     !membership.freeze &&
     !membership.cancellation &&
     !membership.pendingPlanChange;
@@ -87,11 +84,11 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
   /** The nearest offered tier below the current one, for the retention offer. */
   const lowerTier = lowerTiers.at(-1) ?? null;
   const pauseAvailable = membership.status === 'active' &&
-    membership.endDate >= todayDate() &&
+    membership.endDate >= localToday() &&
     !membership.freeze &&
     !membership.cancellation;
   const canRequestCancellation = ['active', 'frozen'].includes(membership.status) &&
-    membership.endDate >= todayDate() &&
+    membership.endDate >= localToday() &&
     !membership.pendingPlanChange &&
     !membership.cancellation;
   const daysUntilResume = membership.freeze ? daysUntil(membership.freeze.endDate) : 0;
@@ -189,14 +186,14 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
             {pauseAvailable && !membership.pendingPlanChange && (
               <button type="button" className="btn-secondary" onClick={() => {
-                setStartDate(todayDate());
-                setEndDate(addDays(todayDate(), 14));
+                setStartDate(localToday());
+                setEndDate(addDays(localToday(), 14));
                 setAction('freeze');
               }}>Pause membership</button>
             )}
             {membership.freeze && (
               <button type="button" className="btn-secondary" disabled={isSaving} onClick={() => { void handleResume(); }}>
-                {membership.freeze.startDate > todayDate() ? 'Cancel scheduled pause' : 'Resume early'}
+                {membership.freeze.startDate > localToday() ? 'Cancel scheduled pause' : 'Resume early'}
               </button>
             )}
             {availableToChange && (
@@ -231,10 +228,10 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
 
         {membership.freeze && (
           <p role="status" style={{ color: 'var(--text-main)', fontSize: '0.9rem', margin: '0.5rem 0' }}>
-            {membership.freeze.startDate > todayDate() ? 'Pause scheduled' : 'Access paused'}: {displayDate(membership.freeze.startDate)}; access resumes {displayDate(membership.freeze.endDate)}.
+            {membership.freeze.startDate > localToday() ? 'Pause scheduled' : 'Access paused'}: {displayDate(membership.freeze.startDate)}; access resumes {displayDate(membership.freeze.endDate)}.
           </p>
         )}
-        {membership.freeze && membership.freeze.startDate <= todayDate() && daysUntilResume > 0 && daysUntilResume <= 3 && (
+        {membership.freeze && membership.freeze.startDate <= localToday() && daysUntilResume > 0 && daysUntilResume <= 3 && (
           <p role="status" style={{ color: 'var(--accent-primary)', fontSize: '0.9rem', margin: '0.5rem 0' }}>
             Reminder: your pause ends in {daysUntilResume} {daysUntilResume === 1 ? 'day' : 'days'}. Access resumes {displayDate(membership.freeze.endDate)}.
           </p>
@@ -275,7 +272,7 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
                   <div className="form-row">
                     <label className="form-group">
                       <span className="form-label">Start date</span>
-                      <input className="form-input" type="date" min={todayDate()} value={startDate} required onChange={(event) => {
+                      <input className="form-input" type="date" min={localToday()} value={startDate} required onChange={(event) => {
                         const next = event.target.value;
                         setStartDate(next);
                         if (next && endDate < addDays(next, 14)) setEndDate(addDays(next, 14));

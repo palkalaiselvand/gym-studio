@@ -1,11 +1,12 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrandingPanel } from '../src/components/admin/BrandingPanel';
 import { MemberModal } from '../src/components/admin/MemberModal';
+import { editableStatuses } from '../src/utils/membership';
 import { DEFAULT_BRANDING } from '../src/branding/branding';
 import { apiService } from '../src/services/apiService';
-import { addMonths } from '../src/utils/dates';
+import { addMonths, formatDateTime } from '../src/utils/dates';
 import { makeMember, makePricing, TODAY } from './helpers';
 
 describe('MemberModal', () => {
@@ -47,32 +48,84 @@ describe('MemberModal', () => {
     await userEvent.type(screen.getByPlaceholderText(/special medical/i), ' and towel');
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
-    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({
-      id: member.id,
+    // Only what changed goes out, so the save cannot put back what someone else changed meanwhile.
+    expect(onSave).toHaveBeenCalledWith({
       name: 'Renamed Member',
       phone: '555-01009',
       emergencyContact: { name: 'Patricia', phone: '555-10', relation: 'Family' },
-      membership: expect.objectContaining({ id: member.membership.id, tier: 'Platinum', status: 'suspended', paymentStatus: 'overdue', pricePerMonth: 2999, perks: ['Steam and ice bath'], notes: 'Locker 12 and towel', autoRenew: false })
-    }));
+      membership: { tier: 'Platinum', status: 'suspended', paymentStatus: 'overdue', pricePerMonth: 2999, perks: ['Steam and ice bath'], notes: 'Locker 12 and towel' }
+    });
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('allows Active and Paid only for members who are already active and paid', () => {
+  it('sends nothing when nothing changed, and only the dates or notes that did', async () => {
+    const onSave = vi.fn();
+    const onClose = vi.fn();
+    const member = makeMember({}, { notes: 'Locker 12' });
+    const { rerender } = render(<MemberModal isOpen memberToEdit={member} onClose={onClose} onSave={onSave} />);
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(onSave).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    rerender(<MemberModal isOpen memberToEdit={{ ...member }} onClose={onClose} onSave={onSave} />);
+    fireEvent.change(dateInputs()[0], { target: { value: '2026-01-01' } });
+    fireEvent.change(dateInputs()[1], { target: { value: '2099-01-01' } });
+    await userEvent.clear(screen.getByPlaceholderText(/special medical/i));
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(onSave).toHaveBeenCalledWith({ membership: { startDate: '2026-01-01', endDate: '2099-01-01', notes: '' } });
+
+    // A contact with no phone or relation yet: filling in the relation alone sends the contact.
+    rerender(<MemberModal isOpen memberToEdit={makeMember({ emergencyContact: { name: 'Pat', phone: '', relation: '' } })} onClose={onClose} onSave={onSave} />);
+    await userEvent.type(input('e.g. Spouse / Sibling / Friend'), 'Partner');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(onSave).toHaveBeenLastCalledWith({ emergencyContact: { name: 'Pat', phone: '', relation: 'Partner' } });
+  });
+
+  it('lists the membership activity newest first, apart from the staff notes', () => {
+    const member = makeMember({}, {
+      notes: 'Locker 12',
+      activity: [
+        { at: '2026-12-01T09:00:00.000Z', text: 'Enrollment captured.' },
+        { at: '2026-12-02T09:00:00.000Z', text: 'Activated after payment was collected outside the app.' }
+      ]
+    });
+    const { rerender } = render(<MemberModal isOpen memberToEdit={member} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByPlaceholderText(/special medical/i)).toHaveValue('Locker 12');
+    const entries = within(screen.getByRole('list', { name: 'Membership activity' })).getAllByRole('listitem');
+    expect(entries.map((entry) => entry.textContent)).toEqual([
+      `${formatDateTime('2026-12-02T09:00:00.000Z')}: Activated after payment was collected outside the app.`,
+      `${formatDateTime('2026-12-01T09:00:00.000Z')}: Enrollment captured.`
+    ]);
+    rerender(<MemberModal isOpen memberToEdit={makeMember({}, { activity: [] })} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.queryByRole('list', { name: 'Membership activity' })).not.toBeInTheDocument();
+  });
+
+  it('offers only the statuses staff may set, and Paid only for members who are already paid', () => {
+    const statusOptions = () => Array.from(selects()[1].options).map((option) => option.textContent);
     const { rerender } = render(<MemberModal isOpen memberToEdit={makeMember()} onClose={vi.fn()} onSave={vi.fn()} />);
-    expect(screen.getByRole('option', { name: 'Active' })).toBeEnabled();
+    expect(statusOptions()).toEqual(['Active', 'Suspended (Pause)']);
     expect(screen.getByRole('option', { name: 'Paid' })).toBeEnabled();
+    rerender(<MemberModal isOpen memberToEdit={makeMember({}, { status: 'frozen' })} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(statusOptions()).toEqual(['Frozen', 'Suspended (Pause)']);
+    rerender(<MemberModal isOpen memberToEdit={makeMember({}, { status: 'suspended' })} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(statusOptions()).toEqual(['Suspended (Pause)', 'Active']);
     rerender(<MemberModal isOpen memberToEdit={makeMember({}, { status: 'pending', paymentStatus: 'pending' })} onClose={vi.fn()} onSave={vi.fn()} />);
-    expect(screen.getByRole('option', { name: 'Active' })).toBeDisabled();
+    expect(statusOptions()).toEqual(['Pending Approval']);
     expect(screen.getByRole('option', { name: 'Paid' })).toBeDisabled();
-    rerender(<MemberModal isOpen memberToEdit={makeMember({}, { status: 'active', paymentStatus: 'overdue' })} onClose={vi.fn()} onSave={vi.fn()} />);
-    expect(screen.getByRole('option', { name: 'Active' })).toBeDisabled();
+  });
+
+  it.each([
+    ['active', ['active', 'suspended']], ['frozen', ['frozen', 'suspended']], ['suspended', ['suspended', 'active']],
+    ['pending', ['pending']], ['expired', ['expired']], ['cancelled', ['cancelled']]
+  ] as const)('lets staff move a %s membership only to %j', (current, allowed) => {
+    expect(editableStatuses(current)).toEqual(allowed);
   });
 
   it('starts a new registration with defaults, validates, and builds a new membership', async () => {
     const onSave = vi.fn();
     render(<MemberModal isOpen memberToEdit={null} onClose={vi.fn()} onSave={onSave} />);
     expect(screen.getByText('Register New Member')).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Active' })).toBeDisabled();
+    expect(screen.queryByRole('option', { name: 'Active' })).not.toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Paid' })).toBeDisabled();
     expect(dateInputs()[0]).toHaveValue(TODAY);
 
@@ -109,9 +162,10 @@ describe('MemberModal', () => {
     render(<MemberModal isOpen memberToEdit={legacy} onClose={vi.fn()} onSave={onSave} />);
     expect(input('e.g. Alex Miller')).toHaveValue('');
     expect(screen.getByText('Diamond Plan Highlights:')).toBeInTheDocument();
+    await userEvent.type(input('e.g. Alex Miller'), 'Sam');
+    await userEvent.type(screen.getByPlaceholderText(/special medical/i), 'New note');
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
-    expect(onSave.mock.calls[0][0].membership).toMatchObject({ pricePerMonth: 89, notes: '' });
-    expect(onSave.mock.calls[0][0].membership.id).toMatch(/^MS-/);
+    expect(onSave).toHaveBeenCalledWith({ emergencyContact: { name: 'Sam', phone: '', relation: 'Family' }, membership: { notes: 'New note' } });
   });
 
   it('keeps a member\'s own price when their tier stays, and refuses a new tier while the plans cannot be loaded', async () => {
@@ -121,8 +175,11 @@ describe('MemberModal', () => {
     const { unmount } = render(<MemberModal isOpen memberToEdit={member} onClose={vi.fn()} onSave={onSave} />);
     expect(await screen.findByText('The studio’s plans could not be loaded. Offline')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Gold' })).toBeInTheDocument();
+    await userEvent.clear(screen.getByPlaceholderText(/special medical/i));
+    await userEvent.type(screen.getByPlaceholderText(/special medical/i), 'Prefers mornings');
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
-    expect(onSave.mock.calls[0][0].membership).toMatchObject({ tier: 'Gold', pricePerMonth: 1799, perks: ['Old perk'] });
+    // The tier stays, so its price and perks are not sent at all.
+    expect(onSave).toHaveBeenCalledWith({ membership: { notes: 'Prefers mornings' } });
     await userEvent.selectOptions(selects()[0], 'Silver');
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
     expect(screen.getByRole('alert')).toHaveTextContent('The studio’s plans could not be loaded, so the price of this tier is unknown.');

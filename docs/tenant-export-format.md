@@ -22,7 +22,7 @@ Each list holds the records as the API returns them elsewhere (`contract/api-con
 
 | Key | Holds |
 | --- | --- |
-| `members` | Members, with their membership, lifecycle history, and staff notes |
+| `members` | Members, with their membership, lifecycle history, membership activity, and staff notes |
 | `locations` | The studio's locations |
 | `studioProfile` | The studio's description, amenities, trainers, and the like, or `null` |
 | `branding` | Name, colors, logo, theme, country, or `null` |

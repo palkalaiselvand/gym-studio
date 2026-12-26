@@ -3,7 +3,8 @@ import { useBranding } from '../../branding/branding';
 import { X, UserPlus, Save, Sparkles } from 'lucide-react';
 import type { Member, MembershipPlan, MembershipTier, MembershipStatus, PaymentStatus } from '../../types';
 import { apiService } from '../../services/apiService';
-import { addMonths } from '../../utils/dates';
+import { addMonths, formatDateTime, localToday } from '../../utils/dates';
+import { editableStatuses } from '../../utils/membership';
 
 const TIERS: MembershipTier[] = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'];
 
@@ -13,6 +14,15 @@ function planHighlights(plan: MembershipPlan | undefined): string {
   const perks = plan.perks.slice(0, 2).join(', ');
   return [plan.description, perks && `Includes ${perks}${plan.perks.length > 2 ? '…' : ''}`].filter(Boolean).join(' ');
 }
+
+const STATUS_LABELS: Record<MembershipStatus, string> = {
+  active: 'Active',
+  pending: 'Pending Approval',
+  expired: 'Expired',
+  suspended: 'Suspended (Pause)',
+  frozen: 'Frozen',
+  cancelled: 'Cancelled'
+};
 
 interface MemberModalProps {
   isOpen: boolean;
@@ -84,7 +94,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
       setTier('Gold');
       setStatus('pending');
       setPaymentStatus('pending');
-      const today = new Date().toISOString().split('T')[0];
+      const today = localToday();
       setStartDate(today);
       setEndDate(addMonths(today, 12));
       setAutoRenew(false);
@@ -128,19 +138,40 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     }
     const pricePerMonth = keepsTier ? memberToEdit!.membership.pricePerMonth : plan!.monthlyPrice;
     const perks = keepsTier ? memberToEdit!.membership.perks : plan!.perks;
+    const emergencyContact = { name: emergencyName, phone: emergencyPhone, relation: emergencyRelation || 'Family' };
+
+    if (memberToEdit) {
+      // Only what staff changed goes to the API, so a save never puts back what someone else changed meanwhile.
+      const before = memberToEdit.membership;
+      const contact = memberToEdit.emergencyContact;
+      const membership: Partial<Member['membership']> = {
+        ...(!keepsTier && { tier, pricePerMonth, perks }),
+        ...(status !== before.status && { status }),
+        ...(paymentStatus !== before.paymentStatus && { paymentStatus }),
+        ...(startDate !== before.startDate && { startDate }),
+        ...(endDate !== before.endDate && { endDate }),
+        ...(notes !== (before.notes || '') && { notes })
+      };
+      const contactChanged = emergencyName !== (contact?.name || '') || emergencyPhone !== (contact?.phone || '') ||
+        emergencyRelation !== (contact?.relation || '');
+      const changes = {
+        ...(name !== memberToEdit.name && { name }),
+        ...(phone !== memberToEdit.phone && { phone }),
+        ...(contactChanged && { emergencyContact }),
+        ...(Object.keys(membership).length > 0 && { membership })
+      } as Partial<Member>;
+      if (Object.keys(changes).length > 0) onSave(changes);
+      onClose();
+      return;
+    }
 
     const memberPayload: Partial<Member> = {
-      ...(memberToEdit ? { id: memberToEdit.id } : {}),
       name,
       email,
       phone,
-      emergencyContact: {
-        name: emergencyName,
-        phone: emergencyPhone,
-        relation: emergencyRelation || 'Family'
-      },
+      emergencyContact,
       membership: {
-        id: memberToEdit?.membership.id || `MS-${Date.now().toString().slice(-6)}`,
+        id: `MS-${Date.now().toString().slice(-6)}`,
         tier,
         status,
         startDate,
@@ -275,21 +306,13 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                   value={status}
                   onChange={(e) => setStatus(e.target.value as MembershipStatus)}
                 >
-                  <option
-                    value="active"
-                    disabled={
-                      memberToEdit
-                        ? memberToEdit.membership.status !== 'active' || memberToEdit.membership.paymentStatus !== 'paid'
-                        : true
-                    }
-                  >
-                    Active
-                  </option>
-                  <option value="pending">Pending Approval</option>
-                  <option value="expired">Expired</option>
-                  <option value="suspended">Suspended (Pause)</option>
-                  <option value="frozen">Frozen</option>
-                  <option value="cancelled">Cancelled</option>
+                  {memberToEdit
+                    ? editableStatuses(memberToEdit.membership.status).map((option) => (
+                      <option key={option} value={option}>{STATUS_LABELS[option]}</option>
+                    ))
+                    : (['pending', 'expired', 'suspended', 'frozen', 'cancelled'] as MembershipStatus[]).map((option) => (
+                      <option key={option} value={option}>{STATUS_LABELS[option]}</option>
+                    ))}
                 </select>
               </div>
 
@@ -307,7 +330,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
               </div>
             </div>
             <p className="enrollment-muted">
-              Payment is handled outside this app. Use the directory's offline payment confirmation action to activate or renew access.
+              Payment is handled outside this app. Use the directory's offline payment confirmation action to activate or renew access. Pauses, cancellations, and plan changes have their own actions.
             </p>
 
             <div className="form-row">
@@ -427,6 +450,19 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                 onChange={(e) => setNotes(e.target.value)}
               />
             </div>
+
+            {memberToEdit?.membership.activity?.length ? (
+              <div className="form-group">
+                <span className="form-label">Membership Activity</span>
+                <ul aria-label="Membership activity" style={{ margin: 0, paddingLeft: '1.1rem', fontSize: '0.8rem', color: 'var(--text-secondary)', maxHeight: '10rem', overflowY: 'auto' }}>
+                  {[...memberToEdit.membership.activity].reverse().map((entry, index) => (
+                    <li key={`${entry.at}-${index}`}>
+                      <time dateTime={entry.at} style={{ color: 'var(--text-muted)' }}>{formatDateTime(entry.at)}</time>: {entry.text}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
 
           <div className="modal-footer">
