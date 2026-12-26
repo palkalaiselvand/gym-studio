@@ -87,7 +87,7 @@ describe('export and diagnostics', () => {
 
   it('count only the caller\'s tenant\'s records', async () => {
     const counts = (await tenantBAdmin.get('/api/support/diagnostics')).body.data.recordCounts;
-    expect(counts).toMatchObject({ members: 1, studios: 1, classes: 0, assets: 0, userAccounts: 1 });
+    expect(counts).toMatchObject({ members: 1, locations: 1, classes: 0, assets: 0, userAccounts: 1 });
     expect((await admin.get('/api/support/diagnostics')).body.data.recordCounts.members).toBeGreaterThan(1);
   });
 });

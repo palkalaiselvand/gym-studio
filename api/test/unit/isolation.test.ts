@@ -119,6 +119,7 @@ const ROUTES: Record<string, string> = {
   'POST /api/platform/tenants/:id/offboard': 'platform: refuses tenant sessions; tenant status only (lifecycle.test.ts)',
   'POST /api/platform/tenants/:id/delete': 'platform: refuses tenant sessions; tenant status only (lifecycle.test.ts)',
   'GET /api/platform/tenants/:id/export': 'platform: refuses tenant sessions; the named offboarding tenant\'s data only (lifecycle.test.ts)',
+  'GET /api/platform/diagnostics': 'platform: refuses tenant sessions; counts and job status only, no tenant data (platform-diagnostics.test.ts)',
   'GET /api/platform/demos/templates': 'platform: refuses tenant sessions; template definitions only (demos.test.ts)',
   'GET /api/platform/demos': 'platform: refuses tenant sessions; demo metadata and counts only (demos.test.ts)',
   'POST /api/platform/demos': 'platform: refuses tenant sessions; creates a new demo tenant only (demos.test.ts)',

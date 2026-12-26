@@ -49,6 +49,7 @@ import type {
   UserRepository
 } from '../../../application/persistence.js';
 import { DuplicateKeyError, reservationKey, RoomConflictError } from '../../../application/persistence.js';
+import type { JobRunRepository, JobStatus } from '../../../application/operations.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -380,6 +381,20 @@ function inviteRepository(on: TenantScope): TenantInviteRepository {
   };
 }
 
+function jobRunRepository(db: Queryable): JobRunRepository {
+  return {
+    async record(run) {
+      // The last success stays when this run failed: NULLIF turns the new row's JSON null back into "no value".
+      await db.query(
+        `INSERT INTO job_runs (data) VALUES (jsonb_build_object('name', $1::text, 'lastRun', $2::jsonb, 'lastSucceededAt', $3::text))
+         ON CONFLICT (name) DO UPDATE SET data = EXCLUDED.data || jsonb_build_object('lastSucceededAt',
+           COALESCE(NULLIF(EXCLUDED.data->'lastSucceededAt', 'null'::jsonb), job_runs.data->'lastSucceededAt'))`,
+        [run.name, json(run), run.outcome === 'succeeded' ? run.finishedAt : null]);
+    },
+    list: () => records<JobStatus>(db, 'SELECT data FROM job_runs ORDER BY name', [])
+  };
+}
+
 function accessPassRepository(on: TenantScope): AccessPassRepository {
   const unconsumed = `tenant_id = $1 AND member_id = $2 AND data->>'tokenHash' = $3 AND data @> '{"consumed": false}'`;
   return {
@@ -495,6 +510,7 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     tenants: tenantRepository(platform),
     tenantData: tenantDataRepository(on),
     plans: planRepository(platform),
+    jobRuns: jobRunRepository(platform),
     usage: tenantUsageRepository(on),
     platformUsers: platformUserRepository(platform),
     platformSessions: platformSessionRepository(platform),
@@ -605,6 +621,17 @@ export function createPostgresPersistence({ connectionString, schema, maxConnect
     repositories,
     unitOfWork: transactionalUnitOfWork(pool, transactions, repositories),
     init: () => migrate(pool, schema),
+    async schemaVersion() {
+      // As the runtime role: the check runs before the API serves requests, also when it may not migrate.
+      const applied = await inTransaction(pool, scopeTo(null), async (client) => {
+        // A schema never migrated has no record of migrations at all.
+        const exists = await client.query("SELECT to_regclass('schema_migrations') IS NOT NULL AS found");
+        if (!exists.rows[0].found) return 0;
+        const result = await client.query<{ applied: number | null }>('SELECT max(version) AS applied FROM schema_migrations');
+        return result.rows[0].applied ?? 0;
+      });
+      return { applied, latest: MIGRATIONS.length };
+    },
     close: () => pool.end()
   };
 }

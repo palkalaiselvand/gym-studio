@@ -10,7 +10,7 @@ import { NO_OVERRIDES } from './plans.js';
 import { auditEvent } from './platform.js';
 import { rosterFromClasses } from './schedule.js';
 import { saveStudio } from './studio.js';
-import { getPersistence, unitOfWork, type Repositories } from './persistence.js';
+import { getPersistence, unitOfWork, type Persistence, type Repositories } from './persistence.js';
 import { DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, systemContext, type TenantContext } from './tenancy.js';
 
 const SEEDS_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds');
@@ -69,12 +69,25 @@ async function bootstrapPlatformAdmin(): Promise<void> {
   if (created) console.log(`🔐 Bootstrapped platform administrator ${configured.email}`);
 }
 
+/**
+ * Migrates the schema, or with `runMigrations` false checks that a release step already did (6.6, #42): code never
+ * runs on a schema older than it expects. A newer schema is fine, since migrations only expand until the code that
+ * reads the old shape is gone (docs/deployment.md, "Migrations").
+ */
+export async function prepareSchema(persistence: Persistence, runMigrations: boolean): Promise<void> {
+  if (runMigrations) return persistence.init();
+  const version = await persistence.schemaVersion();
+  if (version && version.applied < version.latest) {
+    throw new Error(`The database schema is at version ${version.applied}, and this build needs version ${version.latest}. Run the migrations first (npm run migrate).`);
+  }
+}
+
 /** Prepares the store, creates the default tenant, bootstraps the first admins, and seeds an empty database. Runs at startup. */
-export async function initializeData(): Promise<void> {
-  // Fail at startup, not at the first reset, when SEED_PROFILE is wrong.
+export async function initializeData({ runMigrations = true } = {}): Promise<void> {
+  // Fail at startup, not later, when SEED_PROFILE is wrong.
   getSeedProfile();
   const persistence = getPersistence();
-  await persistence.init();
+  await prepareSchema(persistence, runMigrations);
   await bootstrapPlatformAdmin();
   await ensureDefaultTenant(persistence.repositories);
   const ctx = systemContext('startup');

@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '1.5';
+export type ApiContractVersion = '2.0';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -570,7 +570,31 @@ export type PlatformAuditAction =
   | 'demo.credentials-regenerated'
   | 'demo.reset'
   | 'demo.deleted'
-  | 'demo.purged';
+  | 'demo.purged'
+  | 'diagnostics.viewed';
+
+/** A scheduled job's latest run (6.6, #45). */
+export interface JobRunSummary {
+  name: 'membership-lifecycle' | 'demo-purge';
+  startedAt: string;
+  finishedAt: string;
+  outcome: 'succeeded' | 'failed';
+}
+
+/** GET /api/platform/diagnostics: the service as a whole, for platform admins only (#45). */
+export interface PlatformDiagnostics {
+  generatedAt: string;
+  applicationVersion: string;
+  nodeVersion: string;
+  runtime: string;
+  uptimeSeconds: number;
+  /** schemaVersion is null for a store without migrations. */
+  database: { storage: string; schemaVersion: { applied: number; latest: number } | null };
+  /** A job is healthy when it succeeded in the last 10 minutes; it runs every minute. */
+  jobs: Array<{ name: JobRunSummary['name']; lastRun: JobRunSummary | null; lastSucceededAt: string | null; isHealthy: boolean }>;
+  /** Customer tenants by status; demos are counted apart. */
+  tenants: { total: number; byStatus: Record<TenantStatus, number>; demos: number };
+}
 
 /** One platform action or attempt. It names accounts and tenants by id only, and never holds member data or secrets. */
 export interface PlatformAuditEvent {

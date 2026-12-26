@@ -1,18 +1,34 @@
-// The jobs the API runs at startup and every minute: membership lifecycle changes, and the purge of expired demos.
-// Each job is on its own: one that fails is logged and runs again next time, and does not stop the other.
+// The scheduled jobs: membership lifecycle changes, and the purge of expired demos. The worker (worker.ts) runs them
+// every minute; the API runs them too unless RUN_SCHEDULED_JOBS=false (a deployment with a worker sets that).
+// Each job is on its own: one that fails is logged and runs again next time, and does not stop the other. Each run
+// is recorded for the platform's diagnostics (#45); a run that cannot be recorded is logged and does not fail.
 import { purgeExpiredDemos } from './application/demos.js';
+import type { JobName } from './application/operations.js';
 import { repositories, unitOfWork } from './application/persistence.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
+const FAILURES: Record<JobName, string> = {
+  'membership-lifecycle': 'Failed to process scheduled membership lifecycle changes',
+  'demo-purge': 'Failed to purge expired demos'
+};
+
+async function runJob(name: JobName, job: () => Promise<unknown>): Promise<void> {
+  const startedAt = new Date().toISOString();
+  let outcome: 'succeeded' | 'failed' = 'succeeded';
+  try {
+    await job();
+  } catch (error) {
+    outcome = 'failed';
+    console.error(FAILURES[name], error);
+  }
+  try {
+    await repositories().jobRuns.record({ name, startedAt, finishedAt: new Date().toISOString(), outcome });
+  } catch (error) {
+    console.error(`The run of the job ${name} could not be recorded`, error);
+  }
+}
+
 export async function runScheduledJobs(now = new Date()): Promise<void> {
-  try {
-    await processMembershipLifecycle();
-  } catch (error) {
-    console.error('Failed to process scheduled membership lifecycle changes', error);
-  }
-  try {
-    await purgeExpiredDemos(repositories(), unitOfWork(), now);
-  } catch (error) {
-    console.error('Failed to purge expired demos', error);
-  }
+  await runJob('membership-lifecycle', () => processMembershipLifecycle());
+  await runJob('demo-purge', () => purgeExpiredDemos(repositories(), unitOfWork(), now));
 }

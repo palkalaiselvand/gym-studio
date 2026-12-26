@@ -604,6 +604,18 @@ const DROP_DEPLOYMENT_SETTINGS = `
 DROP TABLE deployment_settings;
 `;
 
+// Version 16 (6.6, #45): each scheduled job's latest run, for the platform's diagnostics. The runtime role may
+// also read which migrations are applied, so an API that does not migrate can check that the schema is current.
+const JOB_RUNS = `
+CREATE TABLE job_runs (
+  data jsonb NOT NULL,
+  name text GENERATED ALWAYS AS (data->>'name') STORED,
+  PRIMARY KEY (name)
+);
+GRANT SELECT, INSERT, UPDATE ON job_runs TO ${APP_ROLE};
+GRANT SELECT ON schema_migrations TO ${APP_ROLE};
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -620,5 +632,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 12, name: 'instructors', sql: INSTRUCTORS },
   { version: 13, name: 'rooms', sql: ROOMS },
   { version: 14, name: 'tenant invites', sql: TENANT_INVITES },
-  { version: 15, name: 'retired license storage removed', sql: DROP_DEPLOYMENT_SETTINGS }
+  { version: 15, name: 'retired license storage removed', sql: DROP_DEPLOYMENT_SETTINGS },
+  { version: 16, name: 'job runs', sql: JOB_RUNS }
 ];

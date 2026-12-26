@@ -43,6 +43,13 @@ function withSeedFiles(files: Record<string, unknown>): void {
 }
 
 describe('initializeData', () => {
+  it('leaves the schema to the release step when told not to migrate, and a store without migrations is current (#42)', async () => {
+    const init = vi.spyOn(shared, 'init');
+    await setup.initializeData({ runMigrations: false });
+    expect(init).not.toHaveBeenCalled();
+    init.mockRestore();
+  });
+
   it('creates the default tenant, seeds an empty database, and skips the admin bootstrap when no admin is configured', async () => {
     await setup.initializeData();
     expect(await repos.tenants.list()).toEqual([

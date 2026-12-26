@@ -10,6 +10,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { auditEvent } from '../../src/application/platform.js';
 import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
+import { prepareSchema } from '../../src/application/data-setup.js';
 import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
 import { getStudio } from '../../src/application/studio.js';
 import { dropSchemas } from '../helpers/database.js';
@@ -88,6 +89,25 @@ if (!url) {
       await persistence.init();
       const applied = await admin<{ version: number; name: string }>(`SELECT version, name FROM ${schema}.schema_migrations ORDER BY version`);
       expect(applied).toEqual(MIGRATIONS.map(({ version, name }) => ({ version, name })));
+      expect(await persistence.schemaVersion()).toEqual({ applied: MIGRATIONS.length, latest: MIGRATIONS.length });
+      await persistence.close();
+    });
+
+    it('reports a schema the release step has not migrated yet (#42)', async () => {
+      const schema = newSchema();
+      await admin(`CREATE SCHEMA ${schema}; SET search_path TO ${schema};
+        ${MIGRATIONS.slice(0, 15).map((migration) => migration.sql).join('\n')}
+        CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+        GRANT SELECT ON schema_migrations TO ${APP_ROLE};
+        INSERT INTO schema_migrations (version, name) SELECT n, 'earlier' FROM generate_series(1, 15) AS n;`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      expect(await persistence.schemaVersion()).toEqual({ applied: 15, latest: MIGRATIONS.length });
+      await expect(prepareSchema(persistence, false)).rejects.toThrow(
+        `The database schema is at version 15, and this build needs version ${MIGRATIONS.length}. Run the migrations first (npm run migrate).`);
+      await prepareSchema(persistence, true);
+      await prepareSchema(persistence, false);
+      await admin(`TRUNCATE ${schema}.schema_migrations`);
+      expect(await persistence.schemaVersion()).toEqual({ applied: 0, latest: MIGRATIONS.length });
       await persistence.close();
     });
 
@@ -345,7 +365,9 @@ if (!url) {
       // Every table the repositories use, including any a later migration adds, follows the rules: all four
       // statements, except on the platform tables, which get only the ones the adapter runs.
       const LIMITED: Record<string, boolean[]> = {
-        schema_migrations: [false, false, false, false],
+        // Read only, so an API that does not migrate can check the schema is current (#42).
+        schema_migrations: [true, false, false, false],
+        job_runs: [true, true, true, false],
         platform_users: [true, true, true, false],
         platform_sessions: [true, true, false, true],
         platform_audit_events: [true, true, false, false],
@@ -409,8 +431,8 @@ if (!url) {
         .rejects.toThrow(/row-level security/);
       await expect(asRuntimeRole(schema, tenantB.tenantId, `UPDATE members SET tenant_id = '${ctx.tenantId}' WHERE id = 'MEM-B'`))
         .rejects.toThrow(/row-level security/);
-      // The migration record is off limits.
-      await expect(asRuntimeRole(schema, tenantB.tenantId, 'SELECT * FROM schema_migrations')).rejects.toThrow(/permission denied/);
+      // The migration record can be read, never changed.
+      await expect(asRuntimeRole(schema, tenantB.tenantId, "INSERT INTO schema_migrations (version, name) VALUES (999, 'x')")).rejects.toThrow(/permission denied/);
 
       expect(await admin(`SELECT data->>'id' AS id FROM ${schema}.members ORDER BY 1`)).toEqual([{ id: 'MEM-A' }, { id: 'MEM-B' }]);
       await persistence.close();

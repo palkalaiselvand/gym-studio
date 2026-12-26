@@ -42,7 +42,10 @@ const API_ENV_KEYS = [
   'NODE_ENV',
   'APP_VERSION',
   'MONGODB_URI',
-  'SEED_PROFILE'
+  'SEED_PROFILE',
+  'RUN_MIGRATIONS',
+  'RUN_SCHEDULED_JOBS',
+  'MIGRATION_DATABASE_URL'
 ];
 
 export interface TestServer {

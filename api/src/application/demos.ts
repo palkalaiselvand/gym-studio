@@ -29,7 +29,8 @@ const newPassword = (): string => randomBytes(15).toString('base64url');
 
 /** True once the demo is past its expiry and the purge grace. */
 export function isPurgeable(tenant: TenantRecord, now: Date): boolean {
-  return tenant.isDemo && Date.parse(tenant.demo!.expiresAt) + PURGE_GRACE_DAYS * DAY_MS <= now.getTime();
+  // Only a tenant the factory made: one marked as a demo without its metadata is never removed.
+  return tenant.isDemo && !!tenant.demo && Date.parse(tenant.demo.expiresAt) + PURGE_GRACE_DAYS * DAY_MS <= now.getTime();
 }
 
 /** Gives each demo account a new password, creating any that is missing. Their sessions end. */

@@ -46,6 +46,7 @@ import type {
   UserRepository
 } from '../../../application/persistence.js';
 import { DuplicateKeyError, isOpenInvite, reservationKey, RoomConflictError } from '../../../application/persistence.js';
+import type { JobRunRepository, JobStatus } from '../../../application/operations.js';
 import type { PlatformUserRecord } from '../../../application/platform.js';
 import { roomClash } from '../../../application/schedule.js';
 import type { TenantContext } from '../../../application/tenancy.js';
@@ -250,6 +251,7 @@ class MemoryState {
   readonly platformUsers = new Table<PlatformUserRecord>('platform user', 'id', [['email', (row) => row.email]]);
   readonly platformSessions = new Table<SessionRecord>('platform session', 'tokenHash');
   readonly platformAudit = new Table<PlatformAuditEvent>('platform audit event', 'id');
+  readonly jobRuns = new Table<JobStatus>('job run', 'name');
 
   /** True while any of the tenant's tables holds a row. */
   hasData(tenantId: string): boolean {
@@ -594,6 +596,16 @@ function settingsRepository(tables: TablesFor, journal: Journal): TenantSettings
   };
 }
 
+function jobRunRepository(table: Table<JobStatus>, journal: Journal): JobRunRepository {
+  return {
+    async record(run) {
+      const lastSucceededAt = run.outcome === 'succeeded' ? run.finishedAt : table.get(run.name)?.lastSucceededAt ?? null;
+      table.upsert(run.name, { name: run.name, lastRun: run, lastSucceededAt }, journal);
+    },
+    async list() { return table.all(); }
+  };
+}
+
 function accessPassRepository(tables: TablesFor, journal: Journal): AccessPassRepository {
   const t = (ctx: TenantContext) => tables(ctx).accessPasses;
   const unconsumed = (memberId: string, tokenHash: string) => (pass: AccessPassRecord) =>
@@ -737,7 +749,7 @@ class StatementJournal implements Journal {
 function autocommitRepositories(state: MemoryState): Repositories {
   const statement = new StatementJournal();
   const repos = createRepositories(state, statement);
-  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit']);
+  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit', 'jobRuns']);
   const wrapped: Record<string, Record<string, unknown>> = {};
   for (const [name, repository] of Object.entries(repos)) {
     if (platform.has(name)) {
@@ -776,6 +788,7 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     tenants: tenantRepository(state.tenantRecords, state.plans, (id) => state.hasData(id), journal),
     tenantData: tenantDataRepository(tables, journal),
     plans: planRepository(state.plans, journal),
+    jobRuns: jobRunRepository(state.jobRuns, journal),
     usage: tenantUsageRepository(tables),
     platformUsers: platformUserRepository(state.platformUsers, journal),
     platformSessions: platformSessionRepository(state.platformSessions, journal),
@@ -842,6 +855,8 @@ export function createMemoryPersistence(): Persistence {
     repositories: autocommitRepositories(state),
     unitOfWork: transactionalUnitOfWork(state),
     async init() {},
+    // No migrations: the tables are made in code.
+    async schemaVersion() { return null; },
     async close() {}
   };
 }

@@ -12,12 +12,14 @@ describe('loadConfig', () => {
       uiOrigins: new Set(['http://localhost:5173', 'http://127.0.0.1:5173']),
       trustProxyHops: 0,
       databaseUrl: DATABASE_URL,
-      databaseSchema: 'public'
+      databaseSchema: 'public',
+      runMigrations: true,
+      runScheduledJobs: true
     };
     expect(load()).toEqual(defaults);
     expect(load({
       PORT: '', NODE_ENV: ' ', UI_ORIGINS: '', TRUST_PROXY_HOPS: '', DATABASE_SCHEMA: ' ', STUDIO_ID: '', SEED_PROFILE: '',
-      ADMIN_EMAIL: '', ADMIN_PASSWORD: '', PLATFORM_ADMIN_EMAIL: '', PLATFORM_ADMIN_PASSWORD: ''
+      ADMIN_EMAIL: '', ADMIN_PASSWORD: '', PLATFORM_ADMIN_EMAIL: '', PLATFORM_ADMIN_PASSWORD: '', RUN_MIGRATIONS: '', RUN_SCHEDULED_JOBS: ' '
     })).toEqual(defaults);
   });
 
@@ -29,19 +31,23 @@ describe('loadConfig', () => {
     expect(load({
       PORT: ' 8080 ', NODE_ENV: 'production', UI_ORIGINS: 'https://app.example.test, http://10.0.0.5:8443,', TRUST_PROXY_HOPS: '2',
       DATABASE_URL: ' postgres://gym@localhost/gym ', DATABASE_SCHEMA: 'gym_2', STUDIO_ID: 'north-loop', SEED_PROFILE: 'dev',
-      ADMIN_EMAIL: 'admin@example.test', ADMIN_PASSWORD: 'x'.repeat(128)
+      ADMIN_EMAIL: 'admin@example.test', ADMIN_PASSWORD: 'x'.repeat(128), RUN_MIGRATIONS: 'false', RUN_SCHEDULED_JOBS: 'false'
     })).toEqual({
       port: 8080,
       uiOrigins: new Set(['https://app.example.test', 'http://10.0.0.5:8443']),
       trustProxyHops: 2,
       databaseUrl: 'postgres://gym@localhost/gym',
-      databaseSchema: 'gym_2'
+      databaseSchema: 'gym_2',
+      runMigrations: false,
+      runScheduledJobs: false
     });
   });
 
   it.each([
     ['PORT', 'http', 'PORT must be a port number (1 to 65535)'],
     ['PORT', '0', 'PORT must be a port number (1 to 65535)'],
+    ['RUN_MIGRATIONS', 'no', 'RUN_MIGRATIONS must be true or false'],
+    ['RUN_SCHEDULED_JOBS', 'yes', 'RUN_SCHEDULED_JOBS must be true or false'],
     ['PORT', '65536', 'PORT must be a port number (1 to 65535)'],
     ['NODE_ENV', 'prod', 'NODE_ENV must be development, test, or production'],
     ['UI_ORIGINS', '*', 'UI_ORIGINS must list origins'],

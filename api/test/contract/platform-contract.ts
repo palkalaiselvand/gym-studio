@@ -34,6 +34,27 @@ export function platformContract(adapter: ContractAdapter): void {
     await persistence.close();
   });
 
+  describe('job runs (#45)', () => {
+    const run = (name: 'membership-lifecycle' | 'demo-purge', minute: number, outcome: 'succeeded' | 'failed') =>
+      ({ name, startedAt: `2026-12-26T10:0${minute}:00.000Z`, finishedAt: `2026-12-26T10:0${minute}:01.000Z`, outcome });
+
+    it('keep each job\'s latest run, and its last success through later failures', async () => {
+      expect(await repos.jobRuns.list()).toEqual([]);
+      await repos.jobRuns.record(run('membership-lifecycle', 1, 'failed'));
+      expect(await repos.jobRuns.list()).toEqual([{ name: 'membership-lifecycle', lastRun: run('membership-lifecycle', 1, 'failed'), lastSucceededAt: null }]);
+      await repos.jobRuns.record(run('membership-lifecycle', 2, 'succeeded'));
+      await repos.jobRuns.record(run('membership-lifecycle', 3, 'failed'));
+      await repos.jobRuns.record(run('demo-purge', 4, 'succeeded'));
+      const listed = await repos.jobRuns.list();
+      expect(listed.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+        { name: 'demo-purge', lastRun: run('demo-purge', 4, 'succeeded'), lastSucceededAt: '2026-12-26T10:04:01.000Z' },
+        { name: 'membership-lifecycle', lastRun: run('membership-lifecycle', 3, 'failed'), lastSucceededAt: '2026-12-26T10:02:01.000Z' }
+      ]);
+      listed[0].lastRun.outcome = 'failed';
+      expect((await repos.jobRuns.list()).find((status) => status.name === 'demo-purge')!.lastRun.outcome).toBe('succeeded');
+    });
+  });
+
   describe('platform users', () => {
     it('stores accounts whole, as copies, and finds them by id and email', async () => {
       const second = platformUser('PLU-2', { role: 'platform-sales', createdAt: '2026-12-02T10:00:00.000Z' });

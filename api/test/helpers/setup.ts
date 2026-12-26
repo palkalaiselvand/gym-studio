@@ -14,7 +14,7 @@ import { dropSchemas, newTestSchema, testDatabaseUrl } from './database.js';
 const schema = newTestSchema();
 for (const key of [
   'PORT', 'ADMIN_EMAIL', 'ADMIN_PASSWORD', 'PLATFORM_ADMIN_EMAIL', 'PLATFORM_ADMIN_PASSWORD', 'UI_ORIGINS', 'TRUST_PROXY_HOPS', 'STUDIO_ID', 'APP_VERSION',
-  'MONGODB_URI', 'SEED_PROFILE', 'DATABASE_URL', 'DATABASE_SCHEMA', 'DATA_DIR'
+  'MONGODB_URI', 'SEED_PROFILE', 'DATABASE_URL', 'DATABASE_SCHEMA', 'DATA_DIR', 'RUN_MIGRATIONS', 'RUN_SCHEDULED_JOBS', 'MIGRATION_DATABASE_URL'
 ]) {
   delete process.env[key];
 }

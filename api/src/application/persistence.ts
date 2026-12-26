@@ -43,6 +43,7 @@ import type {
   StudioDetails
 } from '../types.js';
 import type { PlanRepository, TenantUsageRepository } from './plans.js';
+import type { JobRunRepository, SchemaVersion } from './operations.js';
 import type { PlatformAuditRepository, PlatformSessionRepository, PlatformUserRepository } from './platform.js';
 import type { TenantContext, TenantStatus, UserRole } from './tenancy.js';
 
@@ -469,6 +470,7 @@ export interface PlatformRepositories {
   platformUsers: PlatformUserRepository;
   platformSessions: PlatformSessionRepository;
   platformAudit: PlatformAuditRepository;
+  jobRuns: JobRunRepository;
 }
 
 export interface Repositories extends PlatformRepositories {
@@ -526,6 +528,8 @@ export interface Persistence {
   readonly unitOfWork: UnitOfWork;
   /** Prepares the store (indexes, migrations) before the API serves requests. Safe to run again. */
   init(): Promise<void>;
+  /** The applied and the latest schema version; null for a store without migrations. */
+  schemaVersion(): Promise<SchemaVersion | null>;
   /** Releases connections. The adapter cannot be used afterwards. */
   close(): Promise<void>;
 }
