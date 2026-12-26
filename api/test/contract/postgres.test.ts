@@ -7,12 +7,17 @@
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import { auditEvent } from '../../src/application/platform.js';
 import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
 import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
 import { getStudio } from '../../src/application/studio.js';
 import { dropSchemas } from '../helpers/database.js';
-import { repositoryContract } from './repository-contract.js';
+import { limitsContract } from './limits-contract.js';
+import { platformContract } from './platform-contract.js';
+import { repositoryContract, type ContractAdapter } from './repository-contract.js';
+import type { PlanCode } from '../../src/types.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const ctx = systemContext('contract');
@@ -48,9 +53,10 @@ if (!url) {
   });
 
   describe('repository contract: PostgreSQL adapter', () => {
-    repositoryContract({
-      create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() })
-    });
+    const adapter: ContractAdapter = { create: async () => createPostgresPersistence({ connectionString: url, schema: newSchema() }) };
+    repositoryContract(adapter);
+    platformContract(adapter);
+    limitsContract(adapter);
   });
 
   describe('the PostgreSQL adapter', () => {
@@ -117,8 +123,8 @@ if (!url) {
 
       const tenants = await persistence.repositories.tenants.list();
       expect(tenants.sort((a, b) => a.slug.localeCompare(b.slug))).toEqual([
-        { id: DEFAULT_TENANT_ID, slug: 'studio', name: 'Default studio', status: 'active', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) },
-        { id: otherTenant, slug: 'tenant-000000000000400080000000000000b2', name: `Tenant ${otherTenant}`, status: 'active', createdAt: expect.any(String) }
+        tenantRecord(DEFAULT_TENANT_ID, 'studio', { name: 'Default studio', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/) as unknown as string }),
+        tenantRecord(otherTenant, 'tenant-000000000000400080000000000000b2', { name: `Tenant ${otherTenant}`, createdAt: expect.any(String) as unknown as string })
       ]);
       expect(await persistence.repositories.members.findById(ctx, 'MEM-1')).toEqual({ id: 'MEM-1' });
       await expect(admin(`INSERT INTO ${schema}.members (tenant_id, data) VALUES ('00000000-0000-4000-8000-0000000000ff', '{"id": "MEM-2"}')`))
@@ -170,13 +176,29 @@ if (!url) {
         `SELECT conname AS name, condeferred AS deferred, pg_get_constraintdef(oid) AS columns FROM pg_constraint
          WHERE connamespace = $1::regnamespace AND contype = 'f' AND condeferrable ORDER BY 1`, [schema]);
       expect(keys.map((key) => key.name)).toEqual([
-        'access_passes_member_fk', 'class_bookings_class_fk', 'class_bookings_member_fk', 'class_waitlist_class_fk',
-        'class_waitlist_member_fk', 'maintenance_tickets_asset_fk', 'orientation_requests_member_fk'
+        'access_passes_member_fk', 'class_bookings_class_fk', 'class_bookings_member_fk', 'class_substitutions_class_fk',
+        'class_substitutions_instructor_fk', 'class_substitutions_substitute_fk', 'class_waitlist_class_fk',
+        'class_waitlist_member_fk', 'classes_instructor_fk', 'maintenance_tickets_asset_fk', 'orientation_requests_member_fk'
       ]);
       for (const key of keys) {
         expect(key.deferred).toBe(true);
         expect(key.columns).toMatch(/^FOREIGN KEY \(tenant_id, \w+\) REFERENCES (\w+\.)?\w+\(tenant_id, id\) DEFERRABLE INITIALLY DEFERRED$/);
       }
+      await persistence.close();
+    });
+
+    it('lets members rejoin a waitlist they left before version 6, but not wait twice', async () => {
+      const entry = (id: string, status: string) => ({
+        id, waitlistKey: 'MEM-KEPT:CLS-KEPT', memberId: 'MEM-KEPT', classId: 'CLS-KEPT', status, position: 1, createdAt: '2026-12-01T10:00:00.000Z'
+      }) as never;
+      const schema = await version4(
+        `INSERT INTO class_waitlist (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '${JSON.stringify(entry('WL-LEFT', 'cancelled'))}');`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      const { classWaitlist } = persistence.repositories;
+      await classWaitlist.insert(ctx, entry('WL-AGAIN', 'waiting'));
+      await expect(classWaitlist.insert(ctx, entry('WL-TWICE', 'waiting'))).rejects.toThrow(/class_waitlist_waiting_key_idx/);
+      expect(await classWaitlist.count(ctx)).toBe(2);
       await persistence.close();
     });
 
@@ -190,18 +212,22 @@ if (!url) {
       await persistence.close();
     });
 
-    it('lets a member who left a waitlist before the upgrade join it again, one waiting entry at a time', async () => {
-      const entry = (id: string, status: string) => JSON.stringify({
-        id, classId: 'CLS-KEPT', memberId: 'MEM-KEPT', waitlistKey: 'MEM-KEPT:CLS-KEPT', status, position: 0, createdAt: '2026-12-01T10:00:00.000Z'
-      });
-      const schema = await version4(`INSERT INTO class_waitlist (tenant_id, data) VALUES ('${DEFAULT_TENANT_ID}', '${entry('WL-LEFT', 'cancelled')}');`);
+    it.each([
+      ['no license', [], 'STARTER'],
+      ['an unsigned license', [['license', { sku: 'GROWTH' }]], 'GROWTH'],
+      ['a signed license, which wins over an unsigned one', [['license', { sku: 'STARTER' }], ['signed-license', { payload: { sku: 'ENTERPRISE' }, signature: 's' }]], 'ENTERPRISE'],
+      ['a license for no plan', [['license', { sku: 'CUSTOM' }]], 'STARTER']
+    ] as Array<[string, Array<[string, unknown]>, string]>)('gives an earlier tenant the plan of its deployment\'s license: %s', async (_label, settings, planCode) => {
+      const schema = newSchema();
+      await admin(`CREATE SCHEMA ${schema}; SET search_path TO ${schema};
+        ${MIGRATIONS.slice(0, 8).map((migration) => migration.sql).join('\n')}
+        CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+        INSERT INTO schema_migrations (version, name) SELECT n, 'earlier' FROM generate_series(1, 8) AS n;
+        INSERT INTO tenants (data) VALUES ('{"id": "${ctx.tenantId}", "slug": "studio", "name": "Tenant studio", "status": "active", "createdAt": "2026-12-01T10:00:00.000Z"}');
+        ${settings.map(([key, value]) => `INSERT INTO deployment_settings (key, value) VALUES ('${key}', '${JSON.stringify(value)}');`).join('\n')}`);
       const persistence = createPostgresPersistence({ connectionString: url, schema });
       await persistence.init();
-      const tenant = systemContext('upgrade', DEFAULT_TENANT_ID);
-      const waiting = JSON.parse(entry('WL-AGAIN', 'waiting'));
-      await persistence.repositories.classWaitlist.insert(tenant, waiting);
-      expect(await persistence.repositories.classWaitlist.count(tenant)).toBe(2);
-      await expect(persistence.repositories.classWaitlist.insert(tenant, { ...waiting, id: 'WL-TWICE' })).rejects.toThrow(/class_waitlist_waiting_key_idx/);
+      expect(await persistence.repositories.tenants.list()).toEqual([tenantRecord(ctx.tenantId, 'studio', { planCode: planCode as PlanCode })]);
       await persistence.close();
     });
 
@@ -209,7 +235,7 @@ if (!url) {
       const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
       await persistence.init();
       const { members, tenants } = persistence.repositories;
-      await tenants.insert({ id: ctx.tenantId, slug: 'studio', name: 'Studio', status: 'active', createdAt: '2026-12-01T10:00:00.000Z' });
+      await tenants.insert(tenantRecord(ctx.tenantId, 'studio'));
       await expect(persistence.unitOfWork.run(ctx, async (tx) => {
         expect(tx).toBe(persistence.repositories);
         await members.insert(ctx, { id: 'MEM-JOINED' } as never);
@@ -267,7 +293,7 @@ if (!url) {
       await persistence.init();
       const { tenants, members } = persistence.repositories;
       for (const [tenant, slug] of [[ctx, 'tenant-a'], [tenantB, 'tenant-b']] as const) {
-        await tenants.insert({ id: tenant.tenantId, slug, name: slug, status: 'active', createdAt: '2026-12-18T10:00:00.000Z' });
+        await tenants.insert(tenantRecord(tenant.tenantId, slug));
       }
       await members.insert(ctx, { id: 'MEM-A' } as never);
       await members.insert(tenantB, { id: 'MEM-B' } as never);
@@ -320,16 +346,23 @@ if (!url) {
       );
       const tenantOwned = tables.filter((table) => table.tenant_owned);
       expect(tenantOwned.map((table) => table.name)).toEqual([
-        'access_passes', 'class_bookings', 'class_waitlist', 'classes', 'enrollments', 'facility_assets', 'locations',
-        'maintenance_tickets', 'members', 'orientation_requests', 'tenant_sessions', 'tenant_settings', 'tenant_users'
+        'access_passes', 'class_bookings', 'class_substitutions', 'class_waitlist', 'classes', 'enrollments', 'facility_assets',
+        'instructors', 'locations', 'maintenance_tickets', 'members', 'orientation_requests', 'rooms', 'tenant_sessions', 'tenant_settings', 'tenant_users'
       ]);
-      // Every table the repositories use, including any a later migration adds, follows the rules.
+      // Every table the repositories use, including any a later migration adds, follows the rules: all four
+      // statements, except on the platform tables, which get only the ones the adapter runs.
+      const LIMITED: Record<string, boolean[]> = {
+        schema_migrations: [false, false, false, false],
+        platform_users: [true, true, true, false],
+        platform_sessions: [true, true, false, true],
+        platform_audit_events: [true, true, false, false],
+        plans: [true, false, true, false]
+      };
       for (const table of tables) {
-        const used = table.name !== 'schema_migrations';
         expect(table, table.name).toMatchObject({
           enabled: table.tenant_owned,
           forced: table.tenant_owned,
-          granted: [used, used, used, used]
+          granted: LIMITED[table.name] ?? [true, true, true, true]
         });
       }
       const policies = await admin<{ tablename: string; qual: string; with_check: string }>(
@@ -339,6 +372,18 @@ if (!url) {
         expect(policy.qual).toBe("(tenant_id = (NULLIF(current_setting('app.tenant_id'::text, true), ''::text))::uuid)");
         expect(policy.with_check).toBe(policy.qual);
       }
+      await persistence.close();
+    });
+
+    it('lets the runtime role add audit events, but never change or remove one', async () => {
+      const schema = newSchema();
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      await persistence.init();
+      await persistence.repositories.platformAudit.insert(auditEvent({ action: 'tenant.viewed', outcome: 'denied', actorPlatformUserId: 'PLU-1' }));
+      for (const sql of ["UPDATE platform_audit_events SET data = '{}'", 'DELETE FROM platform_audit_events', 'TRUNCATE platform_audit_events']) {
+        await expect(asRuntimeRole(schema, null, sql), sql).rejects.toThrow(/permission denied/);
+      }
+      expect(await persistence.repositories.platformAudit.list({ limit: 10 })).toHaveLength(1);
       await persistence.close();
     });
 
@@ -452,7 +497,7 @@ if (!url) {
         const [mainA, ...othersA] = await repos.locations.list(ctx);
         expect(othersA).toEqual([]);
         expect(mainA).toEqual({
-          id: expect.stringMatching(/^LOC-[0-9a-f-]{36}$/), name: 'Main location', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
+          id: expect.stringMatching(/^LOC-[0-9a-f-]{36}$/), name: 'Main location', timezone: 'Asia/Kolkata', createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/),
           address: studioA.address, cityStateZip: studioA.cityStateZip, phone: studioA.phone, email: studioA.email, hours: studioA.hours
         });
         expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: 'Studio A', tagline: 'Strong', classes: [{ id: 'CLS-1' }] });
@@ -463,7 +508,7 @@ if (!url) {
 
         // Tenant B had a class but no studio: a bare main location, and no studio record.
         const [mainB] = await repos.locations.list(tenantB);
-        expect(mainB).toEqual({ id: expect.stringMatching(/^LOC-/), name: 'Main location', createdAt: expect.any(String) });
+        expect(mainB).toEqual({ id: expect.stringMatching(/^LOC-/), name: 'Main location', timezone: 'Asia/Kolkata', createdAt: expect.any(String) });
         expect(await getStudio(tenantB, repos)).toBeNull();
         expect(await repos.classes.findById(tenantB, 'CLS-B')).toEqual({ id: 'CLS-B', name: 'Yoga', locationId: mainB.id });
 
@@ -473,6 +518,82 @@ if (!url) {
            WHERE n.nspname = $1 AND c.relname IN ('studios', 'tenant_settings', 'locations', 'classes', 'facility_assets', 'maintenance_tickets')
            ORDER BY 1`, [schema])).toEqual(
           ['classes', 'facility_assets', 'locations', 'maintenance_tickets', 'tenant_settings'].map((name) => ({ name, forced: true })));
+        await persistence.close();
+        await dropSchemas([schema]);
+      } finally {
+        await dropOwner();
+      }
+    });
+
+    it('reads times, instructors, and rooms from the text of stored classes, even for an owner that is not a superuser', async () => {
+      const { ownerUrl, dropOwner } = await createOwner();
+      const schema = newSchema();
+      const stored = (id: string, overrides: object) => ({
+        id, name: id, category: 'Yoga', trainer: 'Asha Rao', time: '07:00 AM - 07:50 AM', days: ['Mon', 'Wed'], room: 'Studio A', locationId: 'LOC-1', ...overrides
+      });
+      const insert = (table: string, tenantId: string, data: object) =>
+        `INSERT INTO ${table} (tenant_id, data) VALUES ('${tenantId}', '${JSON.stringify(data)}');`;
+      const before = MIGRATIONS.slice(0, 6);
+      try {
+        const client = new pg.Client({ connectionString: ownerUrl.toString() });
+        await client.connect();
+        await client.query(`CREATE SCHEMA ${schema}; SET search_path TO ${schema};
+          ${before.map((migration) => migration.sql).join('\n')}
+          CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+          ${before.map(({ version, name }) => `INSERT INTO schema_migrations (version, name) VALUES (${version}, '${name}');`).join('\n')}
+          ${[ctx, tenantB].map(({ tenantId }, index) => `
+            INSERT INTO tenants (data) VALUES ('${JSON.stringify({ id: tenantId, slug: `t-${index}`, name: 'T', status: 'active', createdAt: '2026-12-01T10:00:00.000Z' })}');
+            SET app.tenant_id = '${tenantId}';
+            ${insert('locations', tenantId, { id: 'LOC-1', name: 'Main', createdAt: '2026-12-01T10:00:00.000Z' })}
+            ${insert('classes', tenantId, stored('CLS-1', {}))}`).join('\n')}
+          SET app.tenant_id = '${ctx.tenantId}';
+          ${[
+            stored('CLS-2', { category: 'Pilates', time: '07:30 AM - 08:30 AM', days: ['Wed'], room: ' studio a ', trainer: 'Jordan Cruz ' }),
+            stored('CLS-3', { category: 'Pilates', time: '11:00 PM - 12:00 AM' }),
+            stored('CLS-4', { time: '12:15 PM - 1:00 PM', room: 'Loft' }),
+            stored('CLS-5', { time: '11:30 PM - 12:30 AM', trainer: ' ', room: '' }),
+            stored('CLS-6', { time: 'Mornings', category: undefined, trainer: 'Sam Okafor' })
+          ].map((cls) => insert('classes', ctx.tenantId, cls)).join('\n')}
+          ${insert('members', ctx.tenantId, { id: 'MEM-1' })}
+          ${insert('class_bookings', ctx.tenantId, { id: 'BKG-1', bookingKey: 'k', memberId: 'MEM-1', classId: 'CLS-2' })}`);
+        await client.end();
+
+        const persistence = createPostgresPersistence({ connectionString: ownerUrl.toString(), schema });
+        await persistence.init();
+        const repos = persistence.repositories;
+        const classes = new Map((await repos.classes.list(ctx)).map((cls) => [cls.id, cls]));
+        const times = [...classes.values()].sort((a, b) => a.id.localeCompare(b.id)).map((cls) => [cls.id, cls.startTime, cls.durationMinutes]);
+        expect(times).toEqual([
+          ['CLS-1', '07:00', 50], ['CLS-2', '07:30', 60], ['CLS-3', '23:00', 60], ['CLS-4', '12:15', 45],
+          // Past midnight, or not a time: left for staff to set.
+          ['CLS-5', undefined, undefined], ['CLS-6', undefined, undefined]
+        ]);
+
+        const instructors = await repos.instructors.list(ctx);
+        const named = (name: string) => instructors.find((found) => found.name === name)!;
+        expect(instructors).toHaveLength(3);
+        expect(named('Asha Rao')).toEqual({
+          id: expect.stringMatching(/^INS-[0-9a-f-]{36}$/), name: 'Asha Rao', specialties: ['Yoga', 'Pilates'].sort(), active: true,
+          createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/)
+        });
+        expect(named('Sam Okafor').specialties).toEqual([]);
+        expect(classes.get('CLS-2')!.instructorId).toBe(named('Jordan Cruz').id);
+        expect(classes.get('CLS-5')).not.toHaveProperty('instructorId');
+
+        const rooms = await repos.rooms.list(ctx);
+        expect(rooms.map((found) => found.name).sort()).toEqual(['Loft', expect.stringMatching(/^studio a$/i)]);
+        const studioA = rooms.find((found) => found.name !== 'Loft')!;
+        expect(studioA).toMatchObject({ id: expect.stringMatching(/^ROOM-/), locationId: 'LOC-1', active: true });
+        expect(['CLS-1', 'CLS-3', 'CLS-6'].map((id) => classes.get(id)!.roomId)).toEqual([studioA.id, studioA.id, studioA.id]);
+        // CLS-2 overlapped CLS-1: it keeps its text and its booking, and reserves no room.
+        expect(classes.get('CLS-2')).toMatchObject({ room: ' studio a ' });
+        expect(classes.get('CLS-2')).not.toHaveProperty('roomId');
+        expect(classes.get('CLS-5')).not.toHaveProperty('roomId');
+        expect(await repos.classBookings.count(ctx)).toBe(1);
+        // The other tenant has a room and an instructor of its own.
+        expect(await repos.rooms.list(tenantB)).toHaveLength(1);
+        expect((await repos.rooms.list(tenantB))[0].id).not.toBe(studioA.id);
+        expect(await repos.instructors.list(tenantB)).toHaveLength(1);
         await persistence.close();
         await dropSchemas([schema]);
       } finally {

@@ -1,7 +1,7 @@
 // Shared factories and a routable fetch stub for UI tests.
 import { vi } from 'vitest';
-import { INITIAL_MEMBERS, INITIAL_STUDIO_DETAILS } from '../src/data/mockData';
-import type { AuthenticatedUser, Member, StudioDetails } from '../src/types';
+import { INITIAL_MEMBERS, INITIAL_STUDIO_DETAILS } from './sample-data';
+import type { AuthenticatedUser, Member, StudioDetails, TenantPlanSummary } from '../src/types';
 
 export const TODAY = new Date().toISOString().slice(0, 10);
 
@@ -48,6 +48,16 @@ export function makeStudio(overrides: Partial<StudioDetails> = {}): StudioDetail
 
 export function makeUser(role: AuthenticatedUser['role'], overrides: Partial<AuthenticatedUser> = {}): AuthenticatedUser {
   return { id: `USR-${role}`, email: `${role}@example.com`, role, memberId: role === 'member' ? 'MEM-T1' : null, studioId: 'apex-main', ...overrides };
+}
+
+/** A STARTER studio with one of its three seats and none of its locations used, unless overridden. */
+export function makePlanSummary(usage: Partial<TenantPlanSummary['usage']> = {}, limits: Partial<TenantPlanSummary['limits']> = {}): TenantPlanSummary {
+  return {
+    planCode: 'STARTER',
+    features: ['member-directory', 'class-booking', 'brand-customization'],
+    limits: { maxSeats: 3, maxLocations: 1, maxActiveMembers: 500, ...limits },
+    usage: { seats: 1, locations: 0, members: 0, ...usage }
+  };
 }
 
 type Handler = (request: { url: string; method: string; body: unknown; headers: Headers }) => unknown;
@@ -98,4 +108,12 @@ export function fail(error: string, status = 400): FetchRoute {
 /** Requests the fetch mock received, as "METHOD /path". */
 export function requests(mock: ReturnType<typeof mockFetch>): string[] {
   return mock.mock.calls.map(([input, init]) => `${((init as RequestInit | undefined)?.method || 'GET').toUpperCase()} ${new URL(String(input), 'http://localhost').pathname.replace(/^\/api/, '')}`);
+}
+
+/** A promise the test settles later. */
+export function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
 }

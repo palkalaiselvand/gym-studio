@@ -1,7 +1,8 @@
+import { createServer, type AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
 import { enrollmentBody, signInAdmin } from '../helpers/fixtures.js';
-import { startServer, type TestServer } from '../helpers/server.js';
+import { freePort, startServer, type TestServer } from '../helpers/server.js';
 
 /** A failed sign-in as nginx would forward it: the last X-Forwarded-For entry is the address nginx saw. */
 async function failedSignIn(server: TestServer, forwardedFor: string): Promise<number> {
@@ -49,24 +50,25 @@ describe('configured deployment settings', () => {
 
     const denied = await fetch(`${server.baseUrl}/api/health`, { headers: { Origin: 'https://evil.example' } });
     expect(denied.status).toBe(200);
+    expect((await denied.json()).status).toBe('online');
     expect(denied.headers.get('access-control-allow-origin')).toBeNull();
     expect(denied.headers.get('access-control-allow-credentials')).toBeNull();
   });
 
-  it('answers a preflight from a disallowed origin without CORS headers instead of a 500', async () => {
-    const preflight = await fetch(`${server.baseUrl}/api/members`, {
+  it('answers a preflight with CORS headers only for UI_ORIGINS', async () => {
+    const preflight = (origin: string) => fetch(`${server.baseUrl}/api/auth/login`, {
       method: 'OPTIONS',
-      headers: { Origin: 'https://evil.example', 'Access-Control-Request-Method': 'POST' },
+      headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' }
     });
-    expect(preflight.status).toBeLessThan(500);
-    expect(preflight.headers.get('access-control-allow-origin')).toBeNull();
-
-    const allowed = await fetch(`${server.baseUrl}/api/members`, {
-      method: 'OPTIONS',
-      headers: { Origin: 'https://app.suite.test', 'Access-Control-Request-Method': 'POST' },
-    });
+    const allowed = await preflight('https://app.suite.test');
     expect(allowed.status).toBe(204);
     expect(allowed.headers.get('access-control-allow-origin')).toBe('https://app.suite.test');
+
+    const denied = await preflight('https://evil.example');
+    expect(denied.status).toBeLessThan(500);
+    for (const name of ['origin', 'credentials', 'methods', 'headers']) {
+      expect(denied.headers.get(`access-control-allow-${name}`), name).toBeNull();
+    }
   });
 
   it('locks out one visitor behind the proxy, not everyone, and ignores addresses the visitor adds', async () => {
@@ -110,6 +112,17 @@ describe('default settings', () => {
 });
 
 describe('startup', () => {
+  it('refuses to start when its port is in use', async () => {
+    const other = createServer();
+    await new Promise<void>((resolve) => { other.listen(0, resolve); });
+    const { port } = other.address() as AddressInfo;
+    try {
+      await expect(startServer({ PORT: String(port) })).rejects.toThrow(/API exited during startup[\s\S]*Failed to listen on port/);
+    } finally {
+      other.close();
+    }
+  });
+
   it('refuses to start with an incomplete admin bootstrap configuration', async () => {
     await expect(startServer({ ADMIN_PASSWORD: '' })).rejects.toThrow(/API exited during startup[\s\S]*Set both ADMIN_EMAIL and ADMIN_PASSWORD/);
   });
@@ -118,12 +131,17 @@ describe('startup', () => {
     await expect(startServer({ TRUST_PROXY_HOPS: 'true' })).rejects.toThrow(/API exited during startup[\s\S]*Set TRUST_PROXY_HOPS to the number of reverse proxies/);
   });
 
-  it('refuses to start without a database', async () => {
-    await expect(startServer({ DATABASE_URL: ' ' })).rejects.toThrow(/API exited during startup[\s\S]*Set DATABASE_URL to the PostgreSQL database/);
+  it('refuses to start when the database cannot be reached', async () => {
+    const DATABASE_URL = `postgresql://gym@127.0.0.1:${await freePort()}/gym`;
+    await expect(startServer({ DATABASE_URL })).rejects.toThrow(/API exited during startup[\s\S]*Failed to start server:[\s\S]*ECONNREFUSED/);
   });
 
-  it('refuses to start with several problems, and names each one', async () => {
-    await expect(startServer({ UI_ORIGINS: 'https://app.suite.test/path', NODE_ENV: 'staging' }))
-      .rejects.toThrow(/API exited during startup[\s\S]*2 problems[\s\S]*UI_ORIGINS must list origins[\s\S]*NODE_ENV must be one of/);
+  it('lists every wrong setting at once', async () => {
+    await expect(startServer({ UI_ORIGINS: '*', NODE_ENV: 'prod' }))
+      .rejects.toThrow(/The configuration is not valid:\s+- NODE_ENV must be [^\n]+\s+- UI_ORIGINS must list origins/);
+  });
+
+  it('refuses to start without a database', async () => {
+    await expect(startServer({ DATABASE_URL: ' ' })).rejects.toThrow(/API exited during startup[\s\S]*Set DATABASE_URL to the PostgreSQL database/);
   });
 });

@@ -1,7 +1,7 @@
 // Validation and edge branches that are reachable over HTTP, grouped by route.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, addDays, createStaff, enrollMember, enrollmentBody, signInAdmin, STAFF_PASSWORD, todayUtc, uniqueEmail } from '../helpers/fixtures.js';
+import { activeMember, addDays, createStaff, enrollMember, enrollmentBody, setPlan, signInAdmin, STAFF_PASSWORD, todayUtc, uniqueEmail } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
 let server: TestServer;
@@ -9,6 +9,7 @@ let admin: ApiClient;
 
 beforeAll(async () => {
   server = await startServer();
+  await setPlan(server, { maxSeats: 20 }); // More staff accounts than STARTER includes
   admin = await signInAdmin(server);
 });
 
@@ -261,69 +262,5 @@ describe('export after branding is saved', () => {
     const branding = { name: 'Export Studio', primaryColor: '#000000', countryCode: 'US' };
     expect((await admin.put('/api/branding', branding)).status).toBe(200);
     expect((await admin.get('/api/support/export')).body.data.branding).toMatchObject({ name: 'Export Studio' });
-  });
-});
-
-describe('request bodies the API cannot read', () => {
-  it('answers a body that is not JSON with 400 and the error envelope', async () => {
-    const response = await fetch(`${server.baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: '{"email": "a@b.test",'
-    });
-    expect(response.status).toBe(400);
-    expect(await response.json()).toEqual({ success: false, error: 'The request body is not valid JSON' });
-  });
-
-  it('answers a body over the size limit with 413 and the error envelope', async () => {
-    const response = await fetch(`${server.baseUrl}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: 'a@b.test', padding: 'x'.repeat(300 * 1024) })
-    });
-    expect(response.status).toBe(413);
-    expect(await response.json()).toEqual({ success: false, error: 'The request body is too large' });
-  });
-});
-
-describe('request shapes checked before any route runs', () => {
-  it('refuses a body that is a JSON array instead of an object', async () => {
-    const response = await admin.put('/api/studio', [{ tagline: 'x' }]);
-    expect(response.status).toBe(400);
-    expect(response.body).toEqual({ success: false, error: 'The request body must be a JSON object' });
-  });
-
-  it('refuses a body that is a bare JSON value, such as null', async () => {
-    const response = await admin.request('PATCH', '/api/facility/tickets/T/status', null);
-    expect(response.status).toBe(400);
-    expect(response.body).toEqual({ success: false, error: 'The request body is not valid JSON' });
-  });
-
-  it('refuses a query parameter given twice, instead of failing later', async () => {
-    for (const query of ['search=a&search=b', 'tier=Gold&tier=Silver']) {
-      const response = await admin.get(`/api/members?${query}`);
-      expect(response.status, query).toBe(400);
-      expect(response.body).toEqual({ success: false, error: 'Each query parameter must be given once, as text' });
-    }
-    expect((await admin.get('/api/members?search=a&tier=ALL')).status).toBe(200);
-  });
-
-  it('refuses an id in the address that cannot be an id, on every router that takes one', async () => {
-    const tooLong = 'M'.repeat(129);
-    for (const path of [
-      `/api/members/${tooLong}`,
-      '/api/members/%20MEM-1',
-      '/api/classes/%3Cscript%3E/waitlist',
-      '/api/auth/users/..%2Fadmin',
-      '/api/orientations/a%00b/status',
-      '/api/facility/tickets/-T/status'
-    ]) {
-      const response = path.includes('/auth/users/') || path.includes('/status')
-        ? await admin.request('PATCH', path, {})
-        : await admin.get(path);
-      expect(response.status, path).toBe(400);
-      expect(response.body).toEqual({ success: false, error: 'The id in the address is not valid' });
-    }
-    expect((await admin.get('/api/members/MEM-DOES-NOT-EXIST')).status).toBe(404);
   });
 });

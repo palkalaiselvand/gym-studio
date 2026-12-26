@@ -13,6 +13,7 @@ import type { FacilityAsset, MaintenanceTicket, StudioDetails } from '../../src/
 import { ApiClient } from '../helpers/client.js';
 import { enrollmentBody, signInAdmin } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 const SEEDS = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds/demo');
 const seedStudio = JSON.parse(fs.readFileSync(path.join(SEEDS, 'studio.json'), 'utf-8')) as StudioDetails;
@@ -30,7 +31,7 @@ beforeAll(async () => {
   server = await startInProcessServer();
   repos = server.repos;
   anonymous = new ApiClient(server.baseUrl);
-  await repos.tenants.insert({ id: TENANT_B, slug: 'tenant-b', name: 'Tenant B', status: 'active', createdAt: new Date().toISOString() });
+  await repos.tenants.insert(tenantRecord(TENANT_B, 'tenant-b', { name: 'Tenant B' }));
   tenantB = systemContext('test', TENANT_B);
   // Tenant B: its own studio, branding, one class, one asset with one ticket, and an admin.
   const locationId = await unitOfWork().run(tenantB, (tx) => saveStudio(tenantB, { ...seedStudio, name: 'Tenant B Studio' }, tx));

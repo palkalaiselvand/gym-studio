@@ -6,8 +6,7 @@ import { applyBranding, DEFAULT_BRANDING, formatMoney, useBranding } from '../sr
 import { Header } from '../src/components/Header';
 import { LoginScreen } from '../src/components/LoginScreen';
 import { Toast } from '../src/components/Toast';
-import { INITIAL_STUDIO_DETAILS } from '../src/data/mockData';
-import { sampleDataEnabled, storageService } from '../src/services/storageService';
+import { storageService } from '../src/services/storageService';
 import { getMembershipTierPrice, hasStudioAccess } from '../src/utils/membership';
 import { daysFromToday, makeMember, makeUser, mockFetch, ok } from './helpers';
 
@@ -109,41 +108,21 @@ describe('BrandingProvider', () => {
   });
 });
 
-describe('storageService (read-only studio copy)', () => {
-  it('has no studio copy until one is saved, then returns it for this studio only', () => {
-    expect(storageService.getCachedStudioDetails()).toBeNull();
-    storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, name: 'Live Studio' });
-    expect(storageService.getCachedStudioDetails()?.name).toBe('Live Studio');
-    expect(localStorage.getItem('apex_gym_studio_v1:studio')).toContain('Live Studio');
+describe('storageService', () => {
+  it('deletes the member and studio data that earlier versions left in the browser, and nothing else', () => {
+    localStorage.setItem('apex_gym_members_v1', '[{"name":"Old Member"}]');
+    localStorage.setItem('apex_gym_members_v1:studio', '[{"name":"Old Member"}]');
+    localStorage.setItem('apex_gym_studio_v1:tenant-b', '{}');
+    localStorage.setItem('another-app', 'kept');
+    storageService.removeLegacyData();
+    expect(Object.keys(localStorage)).toEqual(['another-app']);
   });
 
-  it('keeps no member data in the browser', () => {
-    expect(Object.keys(storageService).sort()).toEqual(['getCachedStudioDetails', 'getSampleStudioDetails', 'saveStudioDetails']);
-  });
-
-  it('treats an unreadable copy as none', () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    localStorage.setItem('apex_gym_studio_v1:studio', '{not json');
-    expect(storageService.getCachedStudioDetails()).toBeNull();
-    expect(error).toHaveBeenCalledTimes(1);
-  });
-
-  it('logs instead of throwing when storage is full', () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('QuotaExceeded'); });
-    storageService.saveStudioDetails(INITIAL_STUDIO_DETAILS);
-    expect(error).toHaveBeenCalledWith('Failed to save studio details', expect.any(Error));
-  });
-
-  it('offers the sample studio only when VITE_ENABLE_SAMPLE_DATA is "true" outside a production build', () => {
-    expect(sampleDataEnabled()).toBe(false);
-    expect(storageService.getSampleStudioDetails()).toBeNull();
-    vi.stubEnv('VITE_ENABLE_SAMPLE_DATA', 'true');
-    expect(storageService.getSampleStudioDetails()).toEqual(INITIAL_STUDIO_DETAILS);
-    vi.stubEnv('PROD', true);
-    expect(sampleDataEnabled()).toBe(false);
-    expect(storageService.getSampleStudioDetails()).toBeNull();
-    vi.unstubAllEnvs();
+  it('carries on when the browser blocks storage', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(window, 'localStorage', 'get').mockImplementationOnce(() => { throw new Error('SecurityError'); });
+    expect(() => storageService.removeLegacyData()).not.toThrow();
+    expect(warn).toHaveBeenCalledWith('Browser storage is not available', expect.any(Error));
   });
 });
 
@@ -256,15 +235,17 @@ describe('LoginScreen', () => {
 });
 
 describe('entry point', () => {
-  it('mounts the app inside the branding provider', async () => {
+  it('mounts the app inside the branding provider, and clears data cached by earlier versions', async () => {
+    localStorage.setItem('apex_gym_members_v1:studio', '[]');
     mockFetch({
       'GET /health': { status: 200, body: { status: 'online' } },
       'GET /public/t/studio/branding': ok(DEFAULT_BRANDING),
-      'GET /auth/me': { status: 401, body: { success: false, error: 'Authentication required' } },
-      'GET /public/t/studio/studio': ok(INITIAL_STUDIO_DETAILS)
+      'GET /auth/me': { status: 401, body: { success: false, error: 'Authentication required' } }
     });
+    window.history.replaceState(null, '', '/t/studio');
     document.body.innerHTML = '<div id="root"></div>';
     await act(async () => { await import('../src/main'); });
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(localStorage).toHaveLength(0);
   });
 });

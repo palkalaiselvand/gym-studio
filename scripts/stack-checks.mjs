@@ -91,17 +91,16 @@ async function signInAdmin() {
 }
 
 async function smoke() {
-  await check('the API reports healthy, with its contract version', async () => {
+  await check('the API reports healthy, with a request id', async () => {
     const response = await new Client().get('/api/health');
     expectStatus(response, 200, 'GET /api/health');
     expect(response.json?.status === 'online', 'health status is not "online"');
-    expect(/^\d+\.\d+$/.test(response.json?.apiContractVersion ?? ''), 'health has no apiContractVersion');
     expect(response.headers.get('x-request-id'), 'no X-Request-Id header');
   });
 
   if (!apiOnly) {
-    await check('the SPA is served at / and at a studio address', async () => {
-      for (const path of ['/', `/t/${slug}`]) {
+    await check('the SPA is served at /, at a studio address, and at the platform console', async () => {
+      for (const path of ['/', `/t/${slug}`, '/platform']) {
         const response = await new Client().get(path);
         expectStatus(response, 200, `GET ${path}`);
         expect(/<div id="root">/.test(response.text), `GET ${path} is not the SPA's page`);

@@ -18,16 +18,19 @@ import type {
   ClassBooking,
   ClassBookingRepository,
   ClassRepository,
+  ClassSubstitutionRepository,
   ClassWaitlistRepository,
   EnrollmentRecord,
   EnrollmentRepository,
   FacilityAssetRepository,
+  InstructorRepository,
   LicenseRepository,
   MaintenanceTicketRepository,
   MemberRepository,
   OrientationRequestRepository,
   Persistence,
   Repositories,
+  RoomRepository,
   SessionRecord,
   SessionRepository,
   LocationRecord,
@@ -40,21 +43,30 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { DuplicateKeyError, reservationKey } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey, RoomConflictError } from '../../../application/persistence.js';
+import type { PlatformUserRecord } from '../../../application/platform.js';
+import { roomClash } from '../../../application/schedule.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
+  ClassSubstitution,
   ClassWaitlistEntry,
   FacilityAsset,
+  Instructor,
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  Plan,
+  PlatformAuditEvent,
+  Room,
   StudioClass,
 } from '../../../types.js';
+import { initialPlans, planRepository, tenantUsageRepository } from './plans.js';
+import { platformAuditRepository, platformSessionRepository, platformUserRepository } from './platform.js';
 
 // ---------------------------------------------------------------------------------------------------
 // Undo journal: how a failed unit of work is rolled back
 
-interface Journal {
+export interface Journal {
   /** Remembers how to undo one write. */
   record(undo: () => void): void;
 }
@@ -96,11 +108,11 @@ function allOrNothing(journal: Journal, write: (journal: Journal) => void): void
 
 const copy = <T>(record: T): T => structuredClone(record);
 
-/** A unique field. Rows whose value is `undefined` are left out, like a partial unique index. */
+/** A field no two rows may share. A row whose value is undefined is not checked. */
 type Unique<T> = readonly [field: string, valueOf: (row: T) => unknown];
 
 /** Rows by key, with unique fields. Every row read or written is a copy. */
-class Table<T extends object> {
+export class Table<T extends object> {
   private readonly rows = new Map<string, T>();
 
   /** With `refusal`, the table is empty and refuses every write with that reason. */
@@ -193,8 +205,8 @@ class Table<T extends object> {
     });
   }
 
-  private conflict(field: string): DuplicateKeyError {
-    return new DuplicateKeyError(`Cannot store the ${this.label}: another ${this.label} has the same ${field} (unique constraint)`, field);
+  private conflict(field: string): Error {
+    return new DuplicateKeyError(`Cannot store the ${this.label}: another ${this.label} has the same ${field} (unique constraint)`);
   }
 }
 
@@ -210,8 +222,10 @@ function tenantTables(refusal?: string) {
     locations: new Table<LocationRecord>('location', 'id', [], refusal),
     classes: new Table<StudioClass>('class', 'id', [], refusal),
     classBookings: new Table<ClassBooking>('class booking', 'id', [['bookingKey', (row) => row.bookingKey]], refusal),
-    classWaitlist: new Table<ClassWaitlistEntry>(
-      'waitlist entry', 'id', [['waitlistKey', (row) => row.status === 'waiting' ? row.waitlistKey : undefined]], refusal),
+    classWaitlist: new Table<ClassWaitlistEntry>('waitlist entry', 'id', [['waitlistKey', (row) => row.status === 'waiting' ? row.waitlistKey : undefined]], refusal),
+    rooms: new Table<Room>('room', 'id', [['name', (row) => `${row.locationId}:${row.name.toLowerCase()}`]], refusal),
+    instructors: new Table<Instructor>('instructor', 'id', [], refusal),
+    classSubstitutions: new Table<ClassSubstitution>('class substitution', 'id', [['class and date', (row) => row.status === 'cancelled' ? undefined : `${row.classId}:${row.date}`]], refusal),
     enrollments: new Table<EnrollmentRecord>('enrollment', 'id', [['memberId', (row) => row.memberId]], refusal),
     users: new Table<UserAccount>('user', 'id', [['email', (row) => row.email]], refusal),
     sessions: new Table<SessionRecord>('session', 'tokenHash', [], refusal),
@@ -223,12 +237,16 @@ function tenantTables(refusal?: string) {
   };
 }
 
-type TenantTables = ReturnType<typeof tenantTables>;
+export type TenantTables = ReturnType<typeof tenantTables>;
 
-/** Everything the adapter stores: the tenants, one set of tables per tenant, and the deployment-wide license. */
+/** Everything the adapter stores: the platform's records, one set of tables per tenant, and the deployment-wide license. */
 class MemoryState {
   readonly tenantRecords = new Table<TenantRecord>('tenant', 'id', [['slug', (row) => row.slug]]);
   private readonly tenants = new Map<string, TenantTables>();
+  readonly plans = initialPlans(new Table<Plan>('plan', 'code'));
+  readonly platformUsers = new Table<PlatformUserRecord>('platform user', 'id', [['email', (row) => row.email]]);
+  readonly platformSessions = new Table<SessionRecord>('platform session', 'tokenHash');
+  readonly platformAudit = new Table<PlatformAuditEvent>('platform audit event', 'id');
   readonly license = new Table<Setting>('license', 'key');
 
   /** The tenant's tables; while the tenant does not exist, empty tables that refuse writes. */
@@ -246,14 +264,24 @@ class MemoryState {
 // ---------------------------------------------------------------------------------------------------
 // Repositories
 
-type TablesFor = (ctx: TenantContext) => TenantTables;
+export type TablesFor = (ctx: TenantContext) => TenantTables;
 
-function tenantRepository(table: Table<TenantRecord>, journal: Journal): TenantRepository {
+function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, journal: Journal): TenantRepository {
+  const planExists = (code: string) => {
+    if (!plans.has(code)) throw new Error(`Cannot store the tenant: plan ${code} does not exist (foreign key)`);
+  };
   return {
     async list() { return table.all(); },
     async findById(id) { return table.get(id); },
     async findBySlug(slug) { return table.findOne((tenant) => tenant.slug === slug); },
-    async insert(tenant) { table.insert(tenant.id, tenant, journal); }
+    async insert(tenant) {
+      planExists(tenant.planCode);
+      table.insert(tenant.id, tenant, journal);
+    },
+    async update(id, changes) {
+      if (changes.planCode !== undefined) planExists(changes.planCode);
+      table.update(id, (tenant) => ({ ...tenant, ...changes }), journal);
+    }
   };
 }
 
@@ -294,13 +322,23 @@ function locationRepository(tables: TablesFor, journal: Journal): LocationReposi
     async insert(ctx, location) { t(ctx).insert(location.id, location, journal); },
     async save(ctx, location) { t(ctx).update(location.id, () => location, journal); },
     async deleteAll(ctx) {
-      const { classes, facilityAssets, maintenanceTickets, locations } = tables(ctx);
-      if (classes.count() + facilityAssets.count() + maintenanceTickets.count() > 0) {
-        throw new Error('Cannot delete the locations: classes, facility assets, or maintenance tickets name them (foreign key)');
+      const { classes, rooms, facilityAssets, maintenanceTickets, locations } = tables(ctx);
+      if (classes.count() + rooms.count() + facilityAssets.count() + maintenanceTickets.count() > 0) {
+        throw new Error('Cannot delete the locations: classes, rooms, facility assets, or maintenance tickets name them (foreign key)');
       }
       locations.deleteWhere(() => true, journal);
     }
   };
+}
+
+/** What PostgreSQL checks on every class written: its location, that its room is there, and that the room is free. */
+function checkClass(tables: TenantTables, cls: StudioClass): void {
+  located(tables, cls, 'class');
+  if (cls.roomId !== undefined && tables.rooms.get(cls.roomId)?.locationId !== cls.locationId) {
+    throw new Error(`Cannot store the class: room ${cls.roomId} is not at its location (foreign key)`);
+  }
+  const other = roomClash(cls, tables.classes.all());
+  if (other) throw new RoomConflictError(`Cannot store the class: class ${other.id} uses room ${cls.roomId} at the same time`);
 }
 
 function classRepository(tables: TablesFor, journal: Journal): ClassRepository {
@@ -312,7 +350,7 @@ function classRepository(tables: TablesFor, journal: Journal): ClassRepository {
     },
     async findById(ctx, id) { return t(ctx).get(id); },
     async reserveSpot(ctx, id) {
-      return t(ctx).update(id, (cls) => (cls.spotsLeft > 0 ? { ...cls, spotsLeft: cls.spotsLeft - 1 } : null), journal);
+      return t(ctx).update(id, (cls) => (cls.spotsLeft > 0 && cls.cancelledAt === undefined ? { ...cls, spotsLeft: cls.spotsLeft - 1 } : null), journal);
     },
     async releaseSpot(ctx, id) {
       return t(ctx).update(id, (cls) => (cls.spotsLeft < cls.capacity ? { ...cls, spotsLeft: cls.spotsLeft + 1 } : null), journal);
@@ -322,11 +360,79 @@ function classRepository(tables: TablesFor, journal: Journal): ClassRepository {
       const all = tables(ctx);
       allOrNothing(journal, (local) => {
         for (const cls of classes) {
-          located(all, cls, 'class');
+          checkClass(all, cls);
           all.classes.insert(cls.id, cls, local);
         }
       });
     },
+    async save(ctx, cls) {
+      const all = tables(ctx);
+      all.classes.update(cls.id, () => {
+        checkClass(all, cls);
+        return cls;
+      }, journal);
+    },
+    async deleteAll(ctx) { t(ctx).deleteWhere(() => true, journal); }
+  };
+}
+
+function roomRepository(tables: TablesFor, journal: Journal): RoomRepository {
+  const t = (ctx: TenantContext) => tables(ctx).rooms;
+  return {
+    async list(ctx) { return t(ctx).all(); },
+    async findById(ctx, id) { return t(ctx).get(id); },
+    async insertMany(ctx, rooms) {
+      const all = tables(ctx);
+      allOrNothing(journal, (local) => {
+        for (const room of rooms) {
+          located(all, room, 'room');
+          all.rooms.insert(room.id, room, local);
+        }
+      });
+    },
+    async save(ctx, room) {
+      const all = tables(ctx);
+      all.rooms.update(room.id, (stored) => {
+        located(all, room, 'room');
+        if (stored.locationId !== room.locationId && all.classes.column((cls) => cls.roomId).includes(room.id)) {
+          throw new Error(`Cannot move room ${room.id}: a class names it (foreign key)`);
+        }
+        return room;
+      }, journal);
+    },
+    async deleteAll(ctx) {
+      const { classes, rooms } = tables(ctx);
+      if (classes.column((cls) => cls.roomId).some((roomId) => roomId !== undefined)) {
+        throw new Error('Cannot delete the rooms: classes name them (foreign key)');
+      }
+      rooms.deleteWhere(() => true, journal);
+    }
+  };
+}
+
+function instructorRepository(tables: TablesFor, journal: Journal): InstructorRepository {
+  const t = (ctx: TenantContext) => tables(ctx).instructors;
+  return {
+    async list(ctx) { return t(ctx).all(); },
+    async findById(ctx, id) { return t(ctx).get(id); },
+    async insertMany(ctx, instructors) {
+      const table = t(ctx);
+      allOrNothing(journal, (local) => {
+        for (const instructor of instructors) table.insert(instructor.id, instructor, local);
+      });
+    },
+    async save(ctx, instructor) { t(ctx).update(instructor.id, () => instructor, journal); },
+    async deleteAll(ctx) { t(ctx).deleteWhere(() => true, journal); }
+  };
+}
+
+function classSubstitutionRepository(tables: TablesFor, journal: Journal): ClassSubstitutionRepository {
+  const t = (ctx: TenantContext) => tables(ctx).classSubstitutions;
+  return {
+    async list(ctx) { return t(ctx).all(); },
+    async findById(ctx, id) { return t(ctx).get(id); },
+    async insert(ctx, substitution) { t(ctx).insert(substitution.id, substitution, journal); },
+    async save(ctx, substitution) { t(ctx).update(substitution.id, () => substitution, journal); },
     async deleteAll(ctx) { t(ctx).deleteWhere(() => true, journal); }
   };
 }
@@ -363,8 +469,10 @@ function classWaitlistRepository(tables: TablesFor, journal: Journal): ClassWait
       return t(ctx).find((entry) => entry.memberId === memberId && entry.status === 'waiting');
     },
     async findForMember(ctx, memberId, classId) {
-      const key = reservationKey(memberId, classId);
-      return t(ctx).findOne((entry) => entry.waitlistKey === key && entry.status === 'waiting');
+      const entries = t(ctx).find((entry) => entry.memberId === memberId && entry.classId === classId);
+      const waiting = entries.find((entry) => entry.status === 'waiting');
+      if (waiting) return waiting;
+      return entries.sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())[0] ?? null;
     },
     async count(ctx) { return t(ctx).count(); },
     async insert(ctx, entry) { t(ctx).insert(entry.id, entry, journal); },
@@ -543,7 +651,7 @@ function orientationRequestRepository(tables: TablesFor, journal: Journal): Orie
 }
 
 // ---------------------------------------------------------------------------------------------------
-// References between a tenant's records (the foreign keys of migration 5 on PostgreSQL)
+// References between a tenant's records (the deferred foreign keys on PostgreSQL)
 
 /** Each is checked when a write's transaction ends: after a write outside a unit of work, or at the unit of work's end. */
 const REFERENCES = [
@@ -553,14 +661,18 @@ const REFERENCES = [
   ['classWaitlist', 'classId', 'classes'],
   ['accessPasses', 'memberId', 'members'],
   ['orientationRequests', 'memberId', 'members'],
-  ['maintenanceTickets', 'assetId', 'facilityAssets']
+  ['maintenanceTickets', 'assetId', 'facilityAssets'],
+  ['classes', 'instructorId', 'instructors'],
+  ['classSubstitutions', 'classId', 'classes'],
+  ['classSubstitutions', 'instructorId', 'instructors'],
+  ['classSubstitutions', 'substituteId', 'instructors']
 ] as const;
 
-/** The tenant's broken references, one "<table>.<field> <value>" per referring row. */
+/** The tenant's broken references, one "<table>.<field> <value>" per referring row. A missing value refers to nothing. */
 function brokenReferences(tables: TenantTables): string[] {
   return REFERENCES.flatMap(([child, field, parent]) =>
     (tables[child] as Table<object>).column((row) => (row as Record<string, unknown>)[field])
-      .filter((value) => !tables[parent].has(value as string))
+      .filter((value) => value !== undefined && value !== null && !tables[parent].has(value as string))
       .map((value) => `${child}.${field} ${value}`));
 }
 
@@ -596,7 +708,7 @@ class StatementJournal implements Journal {
 function autocommitRepositories(state: MemoryState): Repositories {
   const statement = new StatementJournal();
   const repos = createRepositories(state, statement);
-  const platform = new Set(['tenants', 'license']);
+  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit', 'license']);
   const wrapped: Record<string, Record<string, unknown>> = {};
   for (const [name, repository] of Object.entries(repos)) {
     if (platform.has(name)) {
@@ -622,22 +734,30 @@ function autocommitRepositories(state: MemoryState): Repositories {
 
 /**
  * The repositories over the state. `journal` records their writes for a rollback. With `boundTenant`
- * (inside a unit of work), they serve only that tenant.
+ * (inside a unit of work), they serve only that tenant, or no tenant when it is null (the platform's own).
  */
-function createRepositories(state: MemoryState, journal: Journal, boundTenant?: string): Repositories {
+function createRepositories(state: MemoryState, journal: Journal, boundTenant?: string | null): Repositories {
   const tables: TablesFor = (ctx) => {
     if (boundTenant !== undefined && ctx.tenantId !== boundTenant) {
-      throw new Error(`This unit of work belongs to tenant ${boundTenant}; tenant ${ctx.tenantId} cannot use it`);
+      throw new Error(`This unit of work belongs to ${boundTenant === null ? 'the platform' : `tenant ${boundTenant}`}; tenant ${ctx.tenantId} cannot use it`);
     }
     return state.tables(ctx.tenantId);
   };
   return {
-    tenants: tenantRepository(state.tenantRecords, journal),
+    tenants: tenantRepository(state.tenantRecords, state.plans, journal),
+    plans: planRepository(state.plans, journal),
+    usage: tenantUsageRepository(tables),
+    platformUsers: platformUserRepository(state.platformUsers, journal),
+    platformSessions: platformSessionRepository(state.platformSessions, journal),
+    platformAudit: platformAuditRepository(state.platformAudit, journal),
     members: memberRepository(tables, journal),
     locations: locationRepository(tables, journal),
     classes: classRepository(tables, journal),
     classBookings: classBookingRepository(tables, journal),
     classWaitlist: classWaitlistRepository(tables, journal),
+    rooms: roomRepository(tables, journal),
+    instructors: instructorRepository(tables, journal),
+    classSubstitutions: classSubstitutionRepository(tables, journal),
     enrollments: enrollmentRepository(tables, journal),
     users: userRepository(tables, journal),
     sessions: sessionRepository(tables, journal),
@@ -650,34 +770,36 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
   };
 }
 
-/** Runs a tenant's units of work one at a time, and undoes all of a unit of work's writes when it fails. */
+/** Runs a tenant's (or the platform's) units of work one at a time, and undoes all of a unit of work's writes when it fails. */
 function transactionalUnitOfWork(state: MemoryState): UnitOfWork {
-  const tails = new Map<string, Promise<void>>();
+  const tails = new Map<string | null, Promise<void>>();
   const inUnitOfWork = new AsyncLocalStorage<true>();
-  return {
-    async run(ctx, work) {
-      // It would wait for itself forever.
-      if (inUnitOfWork.getStore()) throw new Error('A unit of work cannot start inside another one');
-      const previous = tails.get(ctx.tenantId) ?? Promise.resolve();
-      let release!: () => void;
-      tails.set(ctx.tenantId, new Promise<void>((resolve) => {
-        release = resolve;
-      }));
-      await previous;
-      const log = new UndoLog();
-      try {
-        const result = await inUnitOfWork.run(true, () => work(createRepositories(state, log, ctx.tenantId)));
-        // The end of the transaction: its references must hold now, whatever order its steps came in.
-        const broken = brokenReferences(state.tables(ctx.tenantId));
-        if (broken.length > 0) throw referenceError(broken);
-        return result;
-      } catch (error) {
-        log.rollback();
-        throw error;
-      } finally {
-        release();
-      }
+  async function run<T>(tenantId: string | null, work: (repos: Repositories) => Promise<T>): Promise<T> {
+    // It would wait for itself forever.
+    if (inUnitOfWork.getStore()) throw new Error('A unit of work cannot start inside another one');
+    const previous = tails.get(tenantId) ?? Promise.resolve();
+    let release!: () => void;
+    tails.set(tenantId, new Promise<void>((resolve) => {
+      release = resolve;
+    }));
+    await previous;
+    const log = new UndoLog();
+    try {
+      const result = await inUnitOfWork.run(true, () => work(createRepositories(state, log, tenantId)));
+      // The end of the transaction: its references must hold now, whatever order its steps came in.
+      const broken = tenantId === null ? [] : brokenReferences(state.tables(tenantId));
+      if (broken.length > 0) throw referenceError(broken);
+      return result;
+    } catch (error) {
+      log.rollback();
+      throw error;
+    } finally {
+      release();
     }
+  }
+  return {
+    run: (ctx, work) => run(ctx.tenantId, work),
+    runPlatform: (work) => run(null, work)
   };
 }
 

@@ -322,13 +322,265 @@ ${REFERENCES.map(([table, column, parent]) => `ALTER TABLE ${table} ADD CONSTRAI
   FOREIGN KEY (tenant_id, ${column}) REFERENCES ${parent} (tenant_id, id) DEFERRABLE INITIALLY DEFERRED;`).join('\n')}
 `;
 
-// 0006: one waiting entry per member and class (#57). The waitlist key was unique across every entry, so a
-// member who left a waitlist, or was promoted from it, could never join it again. Only waiting entries are
-// unique now; cancelled and promoted entries stay as history. No existing row can break the new index,
-// because the old constraint was stricter.
-const WAITING_ENTRIES_UNIQUE = `
+// 0006: a member can rejoin a class waitlist (issue #57). waitlist_key was unique over every entry, so one that
+// was cancelled or promoted kept the member off the list for good. Only waiting entries are unique now.
+const WAITLIST_REJOIN = `
 ALTER TABLE class_waitlist DROP CONSTRAINT class_waitlist_tenant_id_waitlist_key_key;
 CREATE UNIQUE INDEX class_waitlist_waiting_key_idx ON class_waitlist (tenant_id, waitlist_key) WHERE data->>'status' = 'waiting';
+`;
+
+// 0007: the vendor's accounts and sessions (milestone 6.4, issue #18). Platform tables: they hold no tenant rows, so
+// they have no tenant_id and no row-level security. The runtime role gets only the statements the adapter uses:
+// accounts are disabled, never deleted (audit events name them), and a session is never changed.
+const PLATFORM_USERS = `
+CREATE TABLE platform_users (
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  email text GENERATED ALWAYS AS (data->>'email') STORED NOT NULL,
+  PRIMARY KEY (id),
+  UNIQUE (email)
+);
+
+CREATE TABLE platform_sessions (
+  data jsonb NOT NULL,
+  token_hash text GENERATED ALWAYS AS (data->>'tokenHash') STORED,
+  user_id text GENERATED ALWAYS AS (data->>'userId') STORED NOT NULL,
+  PRIMARY KEY (token_hash)
+);
+CREATE INDEX platform_sessions_user_idx ON platform_sessions (user_id);
+
+GRANT SELECT, INSERT, UPDATE ON platform_users TO ${APP_ROLE};
+GRANT SELECT, INSERT, DELETE ON platform_sessions TO ${APP_ROLE};
+`;
+
+// 0008: the platform audit log (issue #19). Append-only: the runtime role may read and add events, nothing else.
+// target_tenant_id is no foreign key, because events outlive their tenant, and is not called tenant_id, because the
+// events belong to the platform, not to that tenant. `position` is the order they were stored in.
+const PLATFORM_AUDIT = `
+CREATE TABLE platform_audit_events (
+  position bigint GENERATED ALWAYS AS IDENTITY,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  action text GENERATED ALWAYS AS (data->>'action') STORED NOT NULL,
+  target_tenant_id text GENERATED ALWAYS AS (data->>'tenantId') STORED,
+  PRIMARY KEY (id),
+  UNIQUE (position)
+);
+CREATE INDEX platform_audit_events_tenant_idx ON platform_audit_events (target_tenant_id, position);
+CREATE INDEX platform_audit_events_action_idx ON platform_audit_events (action, position);
+
+GRANT SELECT, INSERT ON platform_audit_events TO ${APP_ROLE};
+`;
+
+// 0009: plans, and each tenant's plan (issue #22). `plans` is a platform table whose three codes are fixed, so the
+// runtime role may read and edit it only. A tenant names its plan (a foreign key) and may override its limits.
+// Existing tenants keep the features they had: they take the plan of the license this deployment stored, or STARTER,
+// which a deployment without one ran with. The values must not change here; INITIAL_PLANS in application/plans.ts
+// repeats them for the in-memory adapter.
+const PLANS = `
+CREATE TABLE plans (
+  data jsonb NOT NULL,
+  code text GENERATED ALWAYS AS (data->>'code') STORED,
+  PRIMARY KEY (code)
+);
+INSERT INTO plans (data) VALUES
+  ('{"code": "STARTER", "maxLocations": 1, "includedSeats": 3, "maxActiveMembers": 500,
+     "features": ["member-directory", "class-booking", "brand-customization"]}'),
+  ('{"code": "GROWTH", "maxLocations": 3, "includedSeats": 10, "maxActiveMembers": 5000,
+     "features": ["member-directory", "class-booking", "brand-customization", "facility-ops", "network-roaming"]}'),
+  ('{"code": "ENTERPRISE", "maxLocations": 25, "includedSeats": 50, "maxActiveMembers": 25000,
+     "features": ["member-directory", "class-booking", "brand-customization", "facility-ops", "network-roaming", "advanced-admin", "support-portal"]}');
+GRANT SELECT, UPDATE ON plans TO ${APP_ROLE};
+
+UPDATE tenants SET data = data || jsonb_build_object(
+  'isDemo', false,
+  'planCode', COALESCE(
+    (SELECT code FROM plans JOIN deployment_settings ON key = 'signed-license' AND value->'payload'->>'sku' = code),
+    (SELECT code FROM plans JOIN deployment_settings ON key = 'license' AND value->>'sku' = code),
+    'STARTER'),
+  'overrides', '{"maxSeats": null, "maxLocations": null, "maxActiveMembers": null}'::jsonb
+);
+ALTER TABLE tenants ADD COLUMN plan_code text GENERATED ALWAYS AS (data->>'planCode') STORED NOT NULL;
+ALTER TABLE tenants ADD CONSTRAINT tenants_plan_fk FOREIGN KEY (plan_code) REFERENCES plans (code);
+`;
+
+// 0010: every location has a time zone (issue #24). FORCE is lifted because the migration runs as the tables' owner,
+// without a tenant.
+const LOCATION_TIME_ZONES = `
+ALTER TABLE locations NO FORCE ROW LEVEL SECURITY;
+UPDATE locations SET data = '{"timezone": "Asia/Kolkata"}'::jsonb || data;
+ALTER TABLE locations FORCE ROW LEVEL SECURITY;
+`;
+
+/** The grants, row-level security, and policy every new tenant-owned table needs. `FORCE` is separate: see migration 4. */
+const tenantOwned = (table: string) => `
+GRANT SELECT, INSERT, UPDATE, DELETE ON ${table} TO ${APP_ROLE};
+ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON ${table} USING (${IS_CURRENT_TENANT}) WITH CHECK (${IS_CURRENT_TENANT});`;
+const NOW_TEXT = `to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+// 0011: class times the server can compare (issue #69). Classes had only a text such as "07:00 AM - 07:50 AM";
+// startTime ("07:00") and durationMinutes are read from it. A text in another form, or one that ends before it
+// starts, is left as it is: that class has no known time until staff edit it.
+const MINUTES = (hour: number) => `((part[${hour}]::int % 12) + CASE part[${hour + 2}] WHEN 'PM' THEN 12 ELSE 0 END) * 60 + part[${hour + 1}]::int`;
+const CLASS_TIMES = `
+ALTER TABLE classes NO FORCE ROW LEVEL SECURITY;
+UPDATE classes SET data = classes.data || jsonb_build_object(
+  'startTime', lpad((times.starts / 60)::text, 2, '0') || ':' || lpad((times.starts % 60)::text, 2, '0'),
+  'durationMinutes', times.ends - times.starts)
+FROM (
+  SELECT tenant_id, id, ${MINUTES(1)} AS starts,
+    -- A class that ends at midnight ends with the day.
+    COALESCE(NULLIF(${MINUTES(4)}, 0), 1440) AS ends
+  FROM (
+    SELECT tenant_id, id, regexp_match(data->>'time',
+      '^(0?[1-9]|1[0-2]):([0-5][0-9]) (AM|PM) - (0?[1-9]|1[0-2]):([0-5][0-9]) (AM|PM)$') AS part
+    FROM classes
+  ) AS parsed WHERE part IS NOT NULL
+) AS times
+WHERE times.tenant_id = classes.tenant_id AND times.id = classes.id AND times.ends > times.starts;
+ALTER TABLE classes FORCE ROW LEVEL SECURITY;
+`;
+
+// 0012: the instructor roster and substitute requests (issue #70).
+// - Every trainer name on a class becomes one instructor of that tenant, who teaches the categories of those classes,
+//   and the classes name them (data.instructorId). A class without a trainer name gets none.
+// - An instructor who already teaches two classes at once keeps both: the clash check applies to later changes.
+// - One request that is not cancelled per class and date.
+const INSTRUCTORS = `
+CREATE TABLE instructors (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+${tenantOwned('instructors')}
+
+CREATE TABLE class_substitutions (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  class_id text GENERATED ALWAYS AS (data->>'classId') STORED,
+  instructor_id text GENERATED ALWAYS AS (data->>'instructorId') STORED,
+  substitute_id text GENERATED ALWAYS AS (data->>'substituteId') STORED,
+  PRIMARY KEY (tenant_id, id),
+  CONSTRAINT class_substitutions_class_fk FOREIGN KEY (tenant_id, class_id)
+    REFERENCES classes (tenant_id, id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT class_substitutions_instructor_fk FOREIGN KEY (tenant_id, instructor_id)
+    REFERENCES instructors (tenant_id, id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT class_substitutions_substitute_fk FOREIGN KEY (tenant_id, substitute_id)
+    REFERENCES instructors (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE UNIQUE INDEX class_substitutions_date_key ON class_substitutions (tenant_id, class_id, (data->>'date'))
+  WHERE data->>'status' <> 'cancelled';
+${tenantOwned('class_substitutions')}
+
+ALTER TABLE classes NO FORCE ROW LEVEL SECURITY;
+INSERT INTO instructors (tenant_id, data)
+SELECT tenant_id, jsonb_build_object(
+  'id', 'INS-' || gen_random_uuid(),
+  'name', btrim(data->>'trainer'),
+  'specialties', COALESCE(jsonb_agg(DISTINCT data->'category') FILTER (WHERE data ? 'category'), '[]'),
+  'active', true,
+  'createdAt', ${NOW_TEXT})
+FROM classes WHERE btrim(data->>'trainer') <> '' GROUP BY tenant_id, btrim(data->>'trainer');
+
+UPDATE classes SET data = classes.data || jsonb_build_object('instructorId', instructors.id)
+FROM instructors
+WHERE instructors.tenant_id = classes.tenant_id AND instructors.data->>'name' = btrim(classes.data->>'trainer');
+
+ALTER TABLE classes ADD COLUMN instructor_id text GENERATED ALWAYS AS (data->>'instructorId') STORED;
+ALTER TABLE classes ADD CONSTRAINT classes_instructor_fk FOREIGN KEY (tenant_id, instructor_id)
+  REFERENCES instructors (tenant_id, id) DEFERRABLE INITIALLY DEFERRED;
+CREATE INDEX classes_instructor_idx ON classes (tenant_id, instructor_id);
+
+${['classes', 'instructors', 'class_substitutions'].map((table) => `ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+`;
+
+// 0013: rooms, and no two active classes in one room at the same time (issue #71).
+// - The database itself refuses the overlap, however many writers there are: the exclusion constraint
+//   classes_room_free compares classes.room_use, the times of the week the class occupies its room.
+// - No extension is needed (btree_gist would be, to combine "same room" with "overlapping time", and a managed host or
+//   the migration user may not allow it). Instead tenant and room are part of the range itself: each period runs from
+//   "<tenant>/<length>:<room id>/<minute of the week>" to the same with the end minute, as text in byte order. The
+//   length keeps one room's key from being the start of another's, so periods of different rooms never overlap.
+//   Multirange types need PostgreSQL 14 or later. The function has a standard SQL body, which is bound to the type
+//   when it is created, so a restored dump works without a search_path.
+// - A class occupies nothing (NULL) when it has no room, is cancelled, or has no known time.
+// - Every room text on a class becomes one room of its location (ignoring case), and the class reserves it. Where
+//   stored classes already overlap in a room, the first by id gets it. The others keep their room text, bookings, and
+//   place in the class list, but reserve no room (no data.roomId) until staff move them: the schedule shows them so.
+const ROOMS = `
+-- Runs the deferred checks of the rows earlier migrations changed: a table with checks waiting cannot be altered.
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
+
+CREATE TABLE rooms (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  location_id text GENERATED ALWAYS AS (data->>'locationId') STORED NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, location_id, id),
+  CONSTRAINT rooms_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants (id),
+  CONSTRAINT rooms_location_fk FOREIGN KEY (tenant_id, location_id) REFERENCES locations (tenant_id, id)
+);
+CREATE UNIQUE INDEX rooms_name_key ON rooms (tenant_id, location_id, lower(data->>'name'));
+${tenantOwned('rooms')}
+
+CREATE TYPE room_period AS RANGE (subtype = text, collation = "C", multirange_type_name = room_periods);
+CREATE FUNCTION class_room_use(tenant uuid, class jsonb) RETURNS room_periods LANGUAGE sql IMMUTABLE PARALLEL SAFE
+BEGIN ATOMIC
+  SELECT range_agg(room_period(
+    room.key || lpad(starts.minute::text, 5, '0'),
+    room.key || lpad((starts.minute + (class->>'durationMinutes')::int)::text, 5, '0')))
+  FROM (SELECT tenant::text || '/' || length(class->>'roomId') || ':' || (class->>'roomId') || '/' AS key) AS room,
+    jsonb_array_elements_text(class->'days') AS day,
+    LATERAL (SELECT (array_position(ARRAY['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], day) - 1) * 1440
+      + left(class->>'startTime', 2)::int * 60 + right(class->>'startTime', 2)::int AS minute) AS starts
+  WHERE room.key IS NOT NULL AND NOT class ? 'cancelledAt' AND starts.minute IS NOT NULL AND class ? 'durationMinutes';
+END;
+
+ALTER TABLE classes ADD COLUMN room_id text GENERATED ALWAYS AS (data->>'roomId') STORED;
+ALTER TABLE classes ADD COLUMN room_use room_periods GENERATED ALWAYS AS (class_room_use(tenant_id, data)) STORED;
+ALTER TABLE classes ADD CONSTRAINT classes_room_free EXCLUDE USING gist (room_use WITH &&);
+ALTER TABLE classes ADD CONSTRAINT classes_room_fk FOREIGN KEY (tenant_id, location_id, room_id)
+  REFERENCES rooms (tenant_id, location_id, id);
+CREATE INDEX classes_room_idx ON classes (tenant_id, location_id, room_id);
+
+ALTER TABLE classes NO FORCE ROW LEVEL SECURITY;
+INSERT INTO rooms (tenant_id, data)
+SELECT tenant_id, jsonb_build_object(
+  'id', 'ROOM-' || gen_random_uuid(),
+  'locationId', location_id,
+  'name', min(btrim(data->>'room')),
+  'active', true,
+  'createdAt', ${NOW_TEXT})
+FROM classes WHERE btrim(data->>'room') <> '' GROUP BY tenant_id, location_id, lower(btrim(data->>'room'));
+
+DO $$
+DECLARE
+  link record;
+BEGIN
+  FOR link IN
+    SELECT classes.tenant_id, classes.id, rooms.id AS room_id FROM classes
+    JOIN rooms ON rooms.tenant_id = classes.tenant_id AND rooms.location_id = classes.location_id
+      AND lower(rooms.data->>'name') = lower(btrim(classes.data->>'room'))
+    ORDER BY classes.tenant_id, classes.id
+  LOOP
+    BEGIN
+      UPDATE classes SET data = data || jsonb_build_object('roomId', link.room_id)
+      WHERE classes.tenant_id = link.tenant_id AND classes.id = link.id;
+    EXCEPTION WHEN exclusion_violation THEN
+      RAISE NOTICE 'Class % overlaps another class in room %: it reserves no room', link.id, link.room_id;
+    END;
+  END LOOP;
+END $$;
+SET CONSTRAINTS ALL IMMEDIATE;
+SET CONSTRAINTS ALL DEFERRED;
+
+ALTER TABLE classes FORCE ROW LEVEL SECURITY;
+ALTER TABLE rooms FORCE ROW LEVEL SECURITY;
 `;
 
 export const MIGRATIONS: readonly Migration[] = [
@@ -337,5 +589,13 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 3, name: 'row-level security', sql: ROW_LEVEL_SECURITY },
   { version: 4, name: 'locations', sql: LOCATIONS },
   { version: 5, name: 'record references', sql: RECORD_REFERENCES },
-  { version: 6, name: 'waiting entries unique', sql: WAITING_ENTRIES_UNIQUE }
+  // Name and index as main released them (PR #107), so databases that already applied version 6 stay in step.
+  { version: 6, name: 'waiting entries unique', sql: WAITLIST_REJOIN },
+  { version: 7, name: 'platform users', sql: PLATFORM_USERS },
+  { version: 8, name: 'platform audit log', sql: PLATFORM_AUDIT },
+  { version: 9, name: 'plans', sql: PLANS },
+  { version: 10, name: 'location time zones', sql: LOCATION_TIME_ZONES },
+  { version: 11, name: 'class times', sql: CLASS_TIMES },
+  { version: 12, name: 'instructors', sql: INSTRUCTORS },
+  { version: 13, name: 'rooms', sql: ROOMS }
 ];

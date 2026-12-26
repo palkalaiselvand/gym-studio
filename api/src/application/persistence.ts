@@ -8,30 +8,40 @@
 // - Tenant-owned repositories take a TenantContext first and see only that tenant's records. A tenant's
 //   records can be written only once the tenant exists (TenantRepository).
 // - Platform repositories take no TenantContext and hold platform metadata, never member data:
-//   TenantRepository. LicenseRepository is a deployment-wide store of the retired licensing model and is
+//   TenantRepository, PlanRepository, and the ones in platform.ts. LicenseRepository is a deployment-wide store of the retired licensing model and is
 //   removed in milestone 6.6.
 // - Records are values: changing a record a repository returned, or one a caller passed in, never changes
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
 // - `insertMany` is all or nothing: when one record is rejected, none is stored.
-// - A record that names a location (`locationId`) must name one of its own tenant's locations.
+// - A record that names a location (`locationId`) must name one of its own tenant's locations. A class that names a
+//   room (`roomId`) must name one at its own location.
 // - Records that name another record of their tenant must name one that exists: a booking or waitlist entry its
-//   member and class, an access pass or orientation request its member, a maintenance ticket its asset. The
+//   member and class, an access pass or orientation request its member, a maintenance ticket its asset, a class its
+//   instructor (when it has one), and a substitution its class, instructor, and substitute (when it has one). The
 //   check runs when the write's transaction ends: at once for a write outside a unit of work, and when the unit
 //   of work ends otherwise, so its steps may come in any order. A broken reference rejects the write, or the
 //   whole unit of work. (Enrollments and member accounts keep the id of a deleted member on purpose.)
+// - A write that would store a second record with the same id or unique key is rejected with DuplicateKeyError.
 // - A guarantee a caller relies on is stated on the method, and every adapter must provide it. The shared
 //   repository contract suite (api/test/contract/) tests these guarantees on every adapter.
 import type { Branding } from '../branding.js';
 import type {
+  ClassSubstitution,
   ClassWaitlistEntry,
   FacilityAsset,
   FacilityAssetStatus,
+  Instructor,
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  PlanCode,
+  PlanOverrides,
+  Room,
   StudioClass,
   StudioDetails
 } from '../types.js';
+import type { PlanRepository, TenantUsageRepository } from './plans.js';
+import type { PlatformAuditRepository, PlatformSessionRepository, PlatformUserRepository } from './platform.js';
 import type { TenantContext, TenantStatus, UserRole } from './tenancy.js';
 
 // ---------------------------------------------------------------------------------------------------
@@ -45,7 +55,7 @@ export type LocationField = (typeof LOCATION_FIELDS)[number];
  * A physical site of the tenant (Pillar 8 §2). The tenant's first location holds the studio record's address,
  * contact details, and hours; classes, facility assets, and maintenance tickets belong to one location.
  */
-export type LocationRecord = { id: string; name: string; createdAt: string } & Pick<StudioDetails, LocationField>;
+export type LocationRecord = { id: string; name: string; /** IANA name */ timezone: string; createdAt: string } & Pick<StudioDetails, LocationField>;
 
 /** The tenant-level part of the studio record: everything but the first location's fields. */
 export type StudioProfile = Omit<StudioDetails, LocationField>;
@@ -105,23 +115,35 @@ export interface TenantRecord {
   slug: string;
   name: string;
   status: TenantStatus;
+  /** A sales demo with sample data only (milestone 6.5). */
+  isDemo: boolean;
+  /** Names a stored plan. */
+  planCode: PlanCode;
+  /** The tenant's own limits in place of the plan's. */
+  overrides: PlanOverrides;
   createdAt: string;
 }
 
 /**
- * A write refused because another record already holds one of its unique keys (an id, an email, a booking
- * key). Every adapter throws this, so callers need not know the driver's errors.
+ * A write was rejected because another record has the same id or unique key: it was checked for and has been stored
+ * since, by a concurrent request. The message names the key and is for the log, not for clients.
  */
 export class DuplicateKeyError extends Error {
-  override readonly name = 'DuplicateKeyError';
-
-  /** `key` names the unique key or constraint, for the logs; it is never shown to API clients. */
-  constructor(message: string, readonly key: string, options?: { cause?: unknown }) {
+  constructor(message: string, options?: ErrorOptions) {
     super(message, options);
+    this.name = 'DuplicateKeyError';
   }
 }
 
-/** The key that makes a member's booking, or waitlist entry, unique per class. */
+/** A class was refused because another active class uses its room at an overlapping time. The message is for the log. */
+export class RoomConflictError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = 'RoomConflictError';
+  }
+}
+
+/** The key that makes a member's booking, or waiting waitlist entry, unique per class. */
 export function reservationKey(memberId: string, classId: string): string {
   return `${memberId}:${classId}`;
 }
@@ -135,8 +157,13 @@ export interface TenantRepository {
   findById(id: string): Promise<TenantRecord | null>;
   /** The tenant a public URL names (/api/public/t/{slug}/…). */
   findBySlug(slug: string): Promise<TenantRecord | null>;
-  /** Rejects a tenant whose id or slug is taken. */
+  /** Rejects a tenant whose id or slug is taken, or whose plan does not exist. */
   insert(tenant: TenantRecord): Promise<void>;
+  /**
+   * Sets the given fields and leaves the others unchanged; does nothing when there is no such tenant. Rejects a plan
+   * that does not exist.
+   */
+  update(id: string, changes: Partial<Pick<TenantRecord, 'name' | 'status' | 'planCode' | 'overrides'>>): Promise<void>;
 }
 
 export interface MemberRepository {
@@ -155,7 +182,7 @@ export interface MemberRepository {
 }
 
 /**
- * The tenant's locations. Classes, facility assets, and maintenance tickets name one of them (`locationId`),
+ * The tenant's locations. Classes, rooms, facility assets, and maintenance tickets name one of them (`locationId`),
  * and a location cannot be removed while any of them does.
  */
 export interface LocationRepository {
@@ -166,20 +193,65 @@ export interface LocationRepository {
   insert(ctx: TenantContext, location: LocationRecord): Promise<void>;
   /** Replaces the stored location that has the same id; does nothing when there is none. */
   save(ctx: TenantContext, location: LocationRecord): Promise<void>;
-  /** Rejects, and removes nothing, while a class, facility asset, or maintenance ticket names a location. */
+  /** Rejects, and removes nothing, while a class, room, facility asset, or maintenance ticket names a location. */
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
+/**
+ * Classes, active and cancelled (`cancelledAt`). Two active classes can never hold the same room at overlapping times:
+ * a write that would do so is rejected with RoomConflictError, and of several concurrent ones at most one succeeds.
+ */
 export interface ClassRepository {
   list(ctx: TenantContext, filter?: { category?: string }): Promise<StudioClass[]>;
   findById(ctx: TenantContext, id: string): Promise<StudioClass | null>;
-  /** Atomically takes one spot. False, and nothing changes, when the class is full or missing. */
+  /** Atomically takes one spot. False, and nothing changes, when the class is full, cancelled, or missing. */
   reserveSpot(ctx: TenantContext, id: string): Promise<boolean>;
   /** Atomically gives one spot back. False, and nothing changes, when the class is already at capacity or missing. */
   releaseSpot(ctx: TenantContext, id: string): Promise<boolean>;
   count(ctx: TenantContext): Promise<number>;
   /** Rejects a class whose id is taken, or whose `locationId` is not one of the tenant's locations. */
   insertMany(ctx: TenantContext, classes: readonly StudioClass[]): Promise<void>;
+  /**
+   * Replaces the stored class that has the same id, `spotsLeft` included; does nothing when there is none. Read and
+   * save it in one unit of work, so no booking is lost in between.
+   */
+  save(ctx: TenantContext, cls: StudioClass): Promise<void>;
+  deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/** The rooms and zones of the tenant's locations. */
+export interface RoomRepository {
+  list(ctx: TenantContext): Promise<Room[]>;
+  findById(ctx: TenantContext, id: string): Promise<Room | null>;
+  /** Rejects a room whose id is taken, or whose name another room of the same location has (ignoring case). */
+  insertMany(ctx: TenantContext, rooms: readonly Room[]): Promise<void>;
+  /**
+   * Replaces the stored room that has the same id; does nothing when there is none. Rejects a name another room of
+   * the location has, and a new location while a class names the room.
+   */
+  save(ctx: TenantContext, room: Room): Promise<void>;
+  /** Rejects, and removes nothing, while a class names a room. */
+  deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/** The tenant's instructor roster. */
+export interface InstructorRepository {
+  list(ctx: TenantContext): Promise<Instructor[]>;
+  findById(ctx: TenantContext, id: string): Promise<Instructor | null>;
+  insertMany(ctx: TenantContext, instructors: readonly Instructor[]): Promise<void>;
+  /** Replaces the stored instructor that has the same id; does nothing when there is none. */
+  save(ctx: TenantContext, instructor: Instructor): Promise<void>;
+  deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/** Requests for a substitute, one date of one class each, kept as history once cancelled or past. */
+export interface ClassSubstitutionRepository {
+  list(ctx: TenantContext): Promise<ClassSubstitution[]>;
+  findById(ctx: TenantContext, id: string): Promise<ClassSubstitution | null>;
+  /** Rejects a request while another one that is not cancelled exists for the same class and date. */
+  insert(ctx: TenantContext, substitution: ClassSubstitution): Promise<void>;
+  /** Replaces the stored request that has the same id; does nothing when there is none. */
+  save(ctx: TenantContext, substitution: ClassSubstitution): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
@@ -204,10 +276,13 @@ export interface ClassWaitlistRepository {
   /** Entries still waiting for the class, oldest first. */
   listWaiting(ctx: TenantContext, classId: string): Promise<ClassWaitlistEntry[]>;
   listWaitingForMember(ctx: TenantContext, memberId: string): Promise<ClassWaitlistEntry[]>;
-  /** The member's waiting entry for the class; cancelled and promoted entries are history. */
+  /**
+   * The member's entry for the class, whatever its status: the one still waiting, else the newest. A member who
+   * left, or was promoted, may join again, so older entries stay as history.
+   */
   findForMember(ctx: TenantContext, memberId: string, classId: string): Promise<ClassWaitlistEntry | null>;
   count(ctx: TenantContext): Promise<number>;
-  /** Rejects a second waiting entry with the same waitlistKey; cancelled and promoted entries do not count. */
+  /** Rejects a waiting entry while another one with the same waitlistKey is waiting. */
   insert(ctx: TenantContext, entry: ClassWaitlistEntry): Promise<void>;
   markCancelled(ctx: TenantContext, id: string, cancelledAt: string): Promise<void>;
   markPromoted(ctx: TenantContext, id: string, promotedAt: string): Promise<void>;
@@ -327,13 +402,25 @@ export interface OrientationRequestRepository {
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
-export interface Repositories {
+/** The repositories that belong to no tenant. */
+export interface PlatformRepositories {
   tenants: TenantRepository;
+  plans: PlanRepository;
+  platformUsers: PlatformUserRepository;
+  platformSessions: PlatformSessionRepository;
+  platformAudit: PlatformAuditRepository;
+}
+
+export interface Repositories extends PlatformRepositories {
+  usage: TenantUsageRepository;
   members: MemberRepository;
   locations: LocationRepository;
   classes: ClassRepository;
   classBookings: ClassBookingRepository;
   classWaitlist: ClassWaitlistRepository;
+  rooms: RoomRepository;
+  instructors: InstructorRepository;
+  classSubstitutions: ClassSubstitutionRepository;
   enrollments: EnrollmentRepository;
   users: UserRepository;
   sessions: SessionRepository;
@@ -359,6 +446,12 @@ export interface Repositories {
  */
 export interface UnitOfWork {
   run<T>(ctx: TenantContext, work: (repos: Repositories) => Promise<T>): Promise<T>;
+  /**
+   * The same guarantees for a change to the platform's own records: these units of work never interleave with each
+   * other, and they serve no tenant. A change to one tenant's plan or status belongs in that tenant's `run`, which
+   * serves the platform repositories too.
+   */
+  runPlatform<T>(work: (repos: PlatformRepositories) => Promise<T>): Promise<T>;
 }
 
 export interface Persistence {

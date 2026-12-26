@@ -6,12 +6,14 @@
 // Milestone 6.3: tenants are stored (TenantRepository) and background jobs run once per tenant. A signed-in
 // request acts for its session's tenant; a public request for the tenant of the URL slug
 // (/api/public/t/{slug}/...), or for the default tenant on the unprefixed public routes (aliases until 6.5).
-import type { UserRole } from '../contract.js';
+
+import type { TenantStatus, UserRole } from '../types.js';
+
+/** The roles of a tenant's users, as the API contract defines them. */
+export type { UserRole };
 
 /** Pillar 8 Epic 8.3. */
-export type TenantStatus = 'active' | 'suspended' | 'offboarding' | 'deleted';
-
-export type { UserRole } from '../contract.js';
+export type { TenantStatus };
 
 export type Actor =
   | { readonly kind: 'user'; readonly userId: string; readonly role: UserRole }

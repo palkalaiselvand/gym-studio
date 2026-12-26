@@ -1,6 +1,7 @@
 // A minimal HTTP client that behaves like the SPA: it keeps the session cookie and
 // sends the CSRF token on mutations unless a test asks it not to.
 const SESSION_COOKIE = 'gym_session';
+export const PLATFORM_COOKIE = 'gym_platform_session';
 
 export interface ApiResponse<T = any> {
   status: number;
@@ -18,7 +19,8 @@ export class ApiClient {
   sessionCookie: string | null = null;
   csrfToken: string | null = null;
 
-  constructor(readonly baseUrl: string) {}
+  /** `cookieName` is the session cookie the client keeps: the tenants' one, or PLATFORM_COOKIE for the console. */
+  constructor(readonly baseUrl: string, private readonly cookieName = SESSION_COOKIE) {}
 
   get<T = any>(path: string): Promise<ApiResponse<T>> {
     return this.request<T>('GET', path);
@@ -43,7 +45,7 @@ export class ApiClient {
   async request<T = any>(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<ApiResponse<T>> {
     const headers: Record<string, string> = {};
     if (body !== undefined) headers['Content-Type'] = 'application/json';
-    if (this.sessionCookie) headers.Cookie = `${SESSION_COOKIE}=${this.sessionCookie}`;
+    if (this.sessionCookie) headers.Cookie = `${this.cookieName}=${this.sessionCookie}`;
     const csrf = options.csrf ?? true;
     if (method !== 'GET' && csrf !== false) {
       const token = typeof csrf === 'string' ? csrf : this.csrfToken;
@@ -57,8 +59,8 @@ export class ApiClient {
     });
 
     for (const cookie of response.headers.getSetCookie()) {
-      if (!cookie.startsWith(`${SESSION_COOKIE}=`)) continue;
-      const value = cookie.slice(SESSION_COOKIE.length + 1).split(';')[0];
+      if (!cookie.startsWith(`${this.cookieName}=`)) continue;
+      const value = cookie.slice(this.cookieName.length + 1).split(';')[0];
       this.sessionCookie = value || null;
       if (!value) this.csrfToken = null;
     }
@@ -86,6 +88,16 @@ export async function signIn(baseUrl: string, email: string, password: string): 
   const response = await client.login(email, password);
   if (response.status !== 200) {
     throw new Error(`Sign-in failed for ${email}: ${response.status} ${response.text}`);
+  }
+  return client;
+}
+
+/** Signs in to the platform console. */
+export async function signInPlatform(baseUrl: string, { email, password }: { email: string; password: string }): Promise<ApiClient> {
+  const client = new ApiClient(baseUrl, PLATFORM_COOKIE);
+  const response = await client.post('/api/platform/auth/login', { email, password });
+  if (response.status !== 200) {
+    throw new Error(`Platform sign-in failed for ${email}: ${response.status} ${response.text}`);
   }
   return client;
 }

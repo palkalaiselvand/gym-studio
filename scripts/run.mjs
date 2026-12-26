@@ -24,6 +24,8 @@ const isWindows = process.platform === 'win32';
 
 // Local-only sign-in, used when neither the shell nor api/.env sets ADMIN_EMAIL/ADMIN_PASSWORD.
 const LOCAL_ADMIN = { ADMIN_EMAIL: 'admin@studio.test', ADMIN_PASSWORD: 'local-admin-password' };
+// The same for the vendor's platform console account (/api/platform).
+const LOCAL_PLATFORM_ADMIN = { PLATFORM_ADMIN_EMAIL: 'platform@studio.test', PLATFORM_ADMIN_PASSWORD: 'local-platform-password' };
 const API_PORT = 5000;
 const UI_PORT = 5173;
 const DOCKER_UI_PORT = 8080;
@@ -139,6 +141,10 @@ function banner(lines) {
 
 function signInLine(env) {
   return `Sign in:  ${env.ADMIN_EMAIL} / ${env.ADMIN_PASSWORD}`;
+}
+
+function platformSignInLine(env) {
+  return `Platform: ${env.PLATFORM_ADMIN_EMAIL} / ${env.PLATFORM_ADMIN_PASSWORD}`;
 }
 
 // ── Local processes ──────────────────────────────────────────────────────────────────────────
@@ -257,12 +263,14 @@ async function runLocal({ profile, reset }) {
   }
 
   const usingLocalAdmin = !effective('ADMIN_EMAIL') && !effective('ADMIN_PASSWORD');
+  const usingLocalPlatformAdmin = !effective('PLATFORM_ADMIN_EMAIL') && !effective('PLATFORM_ADMIN_PASSWORD');
   const apiEnv = {
     ...baseEnv,
     SEED_PROFILE: profile,
     DATABASE_URL: database.url,
     DATABASE_SCHEMA: schema,
-    ...(usingLocalAdmin ? LOCAL_ADMIN : {})
+    ...(usingLocalAdmin ? LOCAL_ADMIN : {}),
+    ...(usingLocalPlatformAdmin ? LOCAL_PLATFORM_ADMIN : {})
   };
   const color = process.stdout.isTTY ? { FORCE_COLOR: '1' } : {};
   const uiEnv = { ...baseEnv, ...color, VITE_API_URL: `http://localhost:${apiPort}/api` };
@@ -309,10 +317,12 @@ async function runLocal({ profile, reset }) {
   banner([
     `Gym Studio is running locally (${profile} seed)`,
     '',
-    `UI:       http://localhost:${UI_PORT}`,
+    `Studio:   http://localhost:${UI_PORT}/t/studio`,
+    `Console:  http://localhost:${UI_PORT}/platform (the vendor's platform console)`,
     `API:      http://localhost:${apiPort}/api`,
     `Data:     ${where} (PostgreSQL)`,
     usingLocalAdmin ? signInLine(LOCAL_ADMIN) : 'Sign in:  ADMIN_EMAIL / ADMIN_PASSWORD from your env or api/.env',
+    usingLocalPlatformAdmin ? platformSignInLine(LOCAL_PLATFORM_ADMIN) : 'Platform: PLATFORM_ADMIN_EMAIL / PLATFORM_ADMIN_PASSWORD from your env or api/.env',
     '',
     'Press Ctrl+C to stop.'
   ]);
@@ -351,7 +361,9 @@ async function runDocker({ profile, reset }) {
     SEED_PROFILE: profile,
     UI_PORT: String(DOCKER_UI_PORT),
     ADMIN_EMAIL: process.env.ADMIN_EMAIL ?? LOCAL_ADMIN.ADMIN_EMAIL,
-    ADMIN_PASSWORD: process.env.ADMIN_PASSWORD ?? LOCAL_ADMIN.ADMIN_PASSWORD
+    ADMIN_PASSWORD: process.env.ADMIN_PASSWORD ?? LOCAL_ADMIN.ADMIN_PASSWORD,
+    PLATFORM_ADMIN_EMAIL: process.env.PLATFORM_ADMIN_EMAIL ?? LOCAL_PLATFORM_ADMIN.PLATFORM_ADMIN_EMAIL,
+    PLATFORM_ADMIN_PASSWORD: process.env.PLATFORM_ADMIN_PASSWORD ?? LOCAL_PLATFORM_ADMIN.PLATFORM_ADMIN_PASSWORD
   };
 
   if (reset) {
@@ -383,10 +395,12 @@ async function runDocker({ profile, reset }) {
   banner([
     `Gym Studio is running in Docker (${profile} seed)`,
     '',
-    `UI:       http://localhost:${DOCKER_UI_PORT}`,
+    `Studio:   http://localhost:${DOCKER_UI_PORT}/t/studio`,
+    `Console:  http://localhost:${DOCKER_UI_PORT}/platform (the vendor's platform console)`,
     `API:      http://localhost:${DOCKER_UI_PORT}/api (through the UI's nginx)`,
     `Data:     Docker volume ${project}_pgdata (PostgreSQL)`,
     signInLine(env),
+    platformSignInLine(env),
     '',
     `Press Ctrl+C to stop. Remove everything: docker compose -p ${project} down --volumes`
   ]);

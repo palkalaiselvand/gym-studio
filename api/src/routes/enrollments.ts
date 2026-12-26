@@ -2,11 +2,13 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { memberForViewer } from '../application/member-view.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
+import { claimMember } from '../application/plans.js';
 import { createMemberAccount, optionalAuth, startSession, tenantContext } from '../auth.js';
 import { formatMoney, getBranding } from '../branding.js';
-import { getLicense } from '../license.js';
 import type { Member, MembershipTier } from '../types.js';
-import { serverError } from './errors.js';
+import { respondToError } from '../http/errors.js';
+import { readBody } from '../http/request.js';
+import { ageOn, enrollmentSchema } from '../http/schemas.js';
 
 const router = Router();
 
@@ -24,11 +26,10 @@ const PLANS: Array<{
   { id: 'VIP', name: 'VIP', monthlyPrice: 199, description: 'All-inclusive access with private coaching and wellness services.', perks: ['24/7 all-inclusive access', 'Private locker and laundry', 'Weekly personal training', 'Nutrition coaching', 'Unlimited guest passes'] }
 ];
 
+const EMAIL_TAKEN = 'An account already exists for this email address';
 const WAIVER_VERSION = 'demo-v1';
 const WAIVER_TEXT =
   'I understand that exercise involves physical exertion and inherent risks. I will use equipment responsibly, follow studio safety instructions, and stop exercising if I experience concerning symptoms. I understand this sample waiver has not been reviewed by legal counsel and is not a substitute for a jurisdiction-specific agreement.';
-const PARQ_FIELDS = ['heartCondition', 'chestPain', 'medicalAdvice', 'boneOrJointCondition'] as const;
-const VALID_CHANNELS = ['WEB', 'MOBILE_APP', 'KIOSK', 'SALES_REP', 'AGGREGATOR_HANDOFF'];
 
 function addOneMonth(dateText: string): string {
   const date = new Date(`${dateText}T00:00:00.000Z`);
@@ -38,24 +39,6 @@ function addOneMonth(dateText: string): string {
   const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
   date.setUTCDate(Math.min(day, lastDay));
   return date.toISOString().slice(0, 10);
-}
-
-function ageOn(dateOfBirth: string, date: Date): number {
-  const birthDate = new Date(`${dateOfBirth}T00:00:00.000Z`);
-  let age = date.getUTCFullYear() - birthDate.getUTCFullYear();
-  if (
-    date.getUTCMonth() < birthDate.getUTCMonth() ||
-    (date.getUTCMonth() === birthDate.getUTCMonth() && date.getUTCDate() < birthDate.getUTCDate())
-  ) {
-    age -= 1;
-  }
-  return age;
-}
-
-function isValidDate(dateText: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateText)) return false;
-  const date = new Date(`${dateText}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === dateText;
 }
 
 function normalizedName(value: string): string {
@@ -103,99 +86,35 @@ export async function enroll(req: Request, res: Response) {
     if (req.authUser && req.authUser.role !== 'admin' && req.authUser.role !== 'staff') {
       return res.status(403).json({ success: false, error: 'Only staff can create an enrollment for another person' });
     }
-    const {
-      name,
-      email,
-      phone,
-      planId,
-      startDate,
-      dateOfBirth,
-      parqResponses,
-      waiverAccepted,
-      contractAccepted,
-      signerName,
-      password,
-      guardianName,
-      guardianSignature,
-      channel = 'WEB'
-    } = req.body ?? {};
-
-    if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 100) {
-      return res.status(400).json({ success: false, error: 'Enter a name between 2 and 100 characters' });
-    }
-    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) || email.length > 254) {
-      return res.status(400).json({ success: false, error: 'Enter a valid email address' });
-    }
-    if (typeof phone !== 'string' || phone.trim().length < 7 || phone.trim().length > 30) {
-      return res.status(400).json({ success: false, error: 'Enter a valid phone number' });
-    }
-    if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
-      return res.status(400).json({ success: false, error: 'Choose a password between 12 and 128 characters' });
-    }
-
-    const plan = PLANS.find(({ id }) => id === planId);
-    if (!plan) {
-      return res.status(400).json({ success: false, error: 'Select a valid membership plan' });
-    }
-
-    const today = new Date().toISOString().slice(0, 10);
-    if (typeof startDate !== 'string' || !isValidDate(startDate) || startDate < today) {
-      return res.status(400).json({ success: false, error: 'Select today or a future membership start date' });
-    }
-    if (typeof dateOfBirth !== 'string' || !isValidDate(dateOfBirth) || dateOfBirth >= today) {
-      return res.status(400).json({ success: false, error: 'Enter a valid date of birth' });
-    }
-    if (!parqResponses || typeof parqResponses !== 'object' || Array.isArray(parqResponses) ||
-      !PARQ_FIELDS.every((field) => typeof parqResponses[field] === 'boolean')) {
-      return res.status(400).json({ success: false, error: 'Complete every health screening question' });
-    }
-    if (waiverAccepted !== true || contractAccepted !== true) {
-      return res.status(400).json({ success: false, error: 'Accept the waiver and membership contract to continue' });
-    }
-    if (typeof signerName !== 'string' || signerName.trim().toLocaleLowerCase() !== name.trim().toLocaleLowerCase()) {
-      return res.status(400).json({ success: false, error: 'Type the member’s full name to sign the contract' });
-    }
-    if (typeof channel !== 'string' || !VALID_CHANNELS.includes(channel)) {
-      return res.status(400).json({ success: false, error: 'Select a supported enrollment channel' });
-    }
-
-    const age = ageOn(dateOfBirth, new Date(`${today}T00:00:00.000Z`));
-    const isMinor = age < 18;
-    if (age < 0 || age > 120) {
-      return res.status(400).json({ success: false, error: 'Enter a valid date of birth' });
-    }
-    if (isMinor && (
-      typeof guardianName !== 'string' ||
-      guardianName.trim().length < 2 ||
-      typeof guardianSignature !== 'string' ||
-      guardianSignature.trim().toLocaleLowerCase() !== guardianName.trim().toLocaleLowerCase()
-    )) {
-      return res.status(400).json({ success: false, error: 'A parent or guardian must provide their name and typed co-signature' });
-    }
+    const enrollment = readBody(req, enrollmentSchema);
+    const { name, phone, password, startDate, channel, parqResponses } = enrollment;
+    const plan = PLANS.find(({ id }) => id === enrollment.planId)!;
+    const signer = enrollment.signerName;
+    const isMinor = ageOn(enrollment.dateOfBirth, new Date().toISOString().slice(0, 10)) < 18;
+    const guardian = isMinor ? enrollment.guardianName : null;
 
     const ctx = tenantContext(req);
-    const normalizedEmail = email.trim().toLocaleLowerCase();
+    const normalizedEmail = enrollment.email;
     const existingMembers: Member[] = await repositories().members.list(ctx);
     if (existingMembers.some((member) => member.email.trim().toLocaleLowerCase() === normalizedEmail)) {
       return res.status(409).json({ success: false, error: 'This email address is already registered' });
     }
     if (await repositories().users.findByEmail(ctx, normalizedEmail)) {
-      return res.status(409).json({ success: false, error: 'An account already exists for this email address' });
+      return res.status(409).json({ success: false, error: EMAIL_TAKEN });
     }
 
     const matchingPhone = normalizedPhone(phone);
     const possibleDuplicates = existingMembers.filter((member) =>
       matchingPhone.length >= 7 &&
       normalizedPhone(member.phone) === matchingPhone &&
-      namesAreSimilar(member.name, name.trim())
+      namesAreSimilar(member.name, name)
     );
     const duplicateReviewRequired = possibleDuplicates.length > 0;
 
     const id = randomUUID();
     const memberId = `MEM-${randomUUID().slice(0, 8).toUpperCase()}`;
     const signedAt = new Date().toISOString();
-    const signer = signerName.trim();
-    const flagged = PARQ_FIELDS.some((field) => parqResponses[field] === true);
+    const flagged = Object.values(parqResponses).includes(true);
     const waiverHash = createHash('sha256').update(`${WAIVER_VERSION}\n${WAIVER_TEXT}`).digest('hex');
     const endDate = addOneMonth(startDate);
     const branding = await getBranding(ctx);
@@ -210,7 +129,7 @@ export async function enroll(req: Request, res: Response) {
       waiverContentHash: waiverHash,
       terms: contractTerms,
       signer,
-      guardianSigner: isMinor ? guardianName.trim() : null,
+      guardianSigner: guardian,
       signedAt
     };
     const contractHash = createHash('sha256').update(JSON.stringify(contractSnapshot)).digest('hex');
@@ -220,9 +139,9 @@ export async function enroll(req: Request, res: Response) {
 
     const member: Member = {
       id: memberId,
-      name: name.trim(),
+      name,
       email: normalizedEmail,
-      phone: phone.trim(),
+      phone,
       avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=200&q=80',
       joinDate: startDate,
       emergencyContact: { name: '', phone: '', relation: '' },
@@ -251,21 +170,9 @@ export async function enroll(req: Request, res: Response) {
       }
     };
 
-    let memberLimit: number;
-    try {
-      memberLimit = (await getLicense()).maxMembers;
-    } catch (error) {
-      console.error('Unable to verify member capacity before enrollment', error);
-      return res.status(503).json({
-        success: false,
-        error: 'The deployment license could not be verified; retry after the license configuration is checked.'
-      });
-    }
     // The account, member, and enrollment are written in one transaction: a failure stores none of them.
     const userId = await unitOfWork().run(ctx, async (repos) => {
-      // Counted here because a tenant's units of work run one at a time: the count includes every
-      // enrollment before this one, so two of them cannot both take the last place.
-      if (await repos.members.count(ctx) >= memberLimit) return null;
+      await claimMember(ctx, repos);
       const createdUserId = await createMemberAccount(ctx, repos.users, normalizedEmail, password, memberId);
       await repos.members.insert(ctx, member);
       await repos.enrollments.insert(ctx, {
@@ -292,11 +199,11 @@ export async function enroll(req: Request, res: Response) {
           signer,
           snapshot: contractSnapshot,
           contentHash: contractHash,
-          guardian: isMinor
+          guardian: guardian !== null
             ? {
-                signer: guardianName.trim(),
+                signer: guardian,
                 signedAt,
-                signatureHash: createHash('sha256').update(`${guardianName.trim()}\n${signedAt}\n${contractHash}`).digest('hex')
+                signatureHash: createHash('sha256').update(`${guardian}\n${signedAt}\n${contractHash}`).digest('hex')
               }
             : null
         },
@@ -306,12 +213,6 @@ export async function enroll(req: Request, res: Response) {
       });
       return createdUserId;
     });
-    if (userId === null) {
-      return res.status(403).json({
-        success: false,
-        error: 'The deployment has reached its licensed member limit. Contact the deployment administrator.'
-      });
-    }
 
     const csrfToken = req.authUser
       ? req.authSession!.csrfToken
@@ -337,7 +238,7 @@ export async function enroll(req: Request, res: Response) {
       }
     });
   } catch (error) {
-    return serverError(req, res, error, 'Enrollment could not be saved');
+    respondToError(req, res, error, 'Enrollment could not be saved', EMAIL_TAKEN);
   }
 }
 

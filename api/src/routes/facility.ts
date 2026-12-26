@@ -3,34 +3,21 @@ import { randomUUID } from 'node:crypto';
 import { repositories } from '../application/persistence.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import type { FacilityAssetStatus, MaintenanceTicket } from '../types.js';
-import { serverError } from './errors.js';
-import { checkIdParam } from './validation.js';
+import { respondToError } from '../http/errors.js';
+import { pathId, readBody } from '../http/request.js';
+import { assetReportSchema, ticketSchema, ticketStatusSchema } from '../http/schemas.js';
 
 const router = Router();
-router.param('id', checkIdParam);
 
 const severityRank: Record<string, number> = { P1: 0, P2: 1, P3: 2 };
-
-function normalizeStatus(status: string): string {
-  switch (status) {
-    case 'Open':
-    case 'Assigned':
-    case 'In Progress':
-    case 'Resolved':
-    case 'Closed':
-      return status;
-    default:
-      return 'Open';
-  }
-}
 
 export async function listAssets(req: Request, res: Response) {
   try {
     const assets = await repositories().facilityAssets.list(tenantContext(req));
     assets.sort((left, right) => left.locationZone.localeCompare(right.locationZone) || left.tagCode.localeCompare(right.tagCode));
     res.json({ success: true, data: assets });
-  } catch (error: any) {
-    serverError(req, res, error, 'Facility assets could not be loaded');
+  } catch (error) {
+    respondToError(req, res, error, 'Facility assets could not be loaded');
   }
 }
 
@@ -47,8 +34,8 @@ router.get('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-ow
       return new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime();
     });
     res.json({ success: true, data: tickets });
-  } catch (error: any) {
-    serverError(req, res, error, 'Maintenance tickets could not be loaded');
+  } catch (error) {
+    respondToError(req, res, error, 'Maintenance tickets could not be loaded');
   }
 });
 
@@ -73,21 +60,17 @@ router.get('/summary', requireAuth, requireRoles('admin', 'staff', 'franchise-ow
     };
 
     res.json({ success: true, data: summary });
-  } catch (error: any) {
-    serverError(req, res, error, 'Maintenance summary could not be generated');
+  } catch (error) {
+    respondToError(req, res, error, 'Maintenance summary could not be generated');
   }
 });
 
 router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {
-    const { assetId, issueType, description, reporterName, reporterType = 'staff', severity = 'P2', eta } = req.body ?? {};
-    if (!assetId || !issueType || !description) {
-      return res.status(400).json({ success: false, error: 'assetId, issueType, and description are required' });
-    }
-
+    const details = readBody(req, ticketSchema);
     const ctx = tenantContext(req);
     const repos = repositories();
-    const asset = await repos.facilityAssets.findById(ctx, assetId);
+    const asset = await repos.facilityAssets.findById(ctx, details.assetId);
     if (!asset) {
       return res.status(404).json({ success: false, error: 'Facility asset not found' });
     }
@@ -98,16 +81,14 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
       locationId: asset.locationId,
       assetId: asset.id,
       assetTag: asset.tagCode,
-      // requireAuth always sets req.authUser, so the email fallback is never needed.
-      /* c8 ignore next */
-      reporterName: reporterName || req.authUser?.email || 'Operations Team',
-      reporterType: reporterType === 'member' ? 'member' : 'staff',
-      severity: ['P1', 'P2', 'P3'].includes(severity) ? severity : 'P2',
-      issueType,
-      description,
-      photoUrls: Array.isArray(req.body?.photoUrls) ? req.body.photoUrls : [],
+      reporterName: details.reporterName || req.authUser!.email,
+      reporterType: details.reporterType,
+      severity: details.severity,
+      issueType: details.issueType,
+      description: details.description,
+      photoUrls: details.photoUrls,
       status: 'Open',
-      eta: eta || null,
+      eta: details.eta || null,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString()
     };
@@ -117,16 +98,15 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
     await repos.facilityAssets.setStatus(ctx, asset.id, nextStatus, ticket.createdAt);
 
     res.status(201).json({ success: true, data: ticket });
-  } catch (error: any) {
-    serverError(req, res, error, 'Maintenance ticket could not be created');
+  } catch (error) {
+    respondToError(req, res, error, 'Maintenance ticket could not be created');
   }
 });
 
-router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request<{ id: string }>, res: Response) => {
+router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-    const { status, eta } = req.body ?? {};
-    const normalizedStatus = normalizeStatus(status);
+    const id = pathId(req);
+    const { status, eta } = readBody(req, ticketStatusSchema);
     const ctx = tenantContext(req);
     const { maintenanceTickets } = repositories();
     const ticket = await maintenanceTickets.findById(ctx, id);
@@ -134,34 +114,26 @@ router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 
       return res.status(404).json({ success: false, error: 'Maintenance ticket not found' });
     }
 
-    const updates: Record<string, any> = {
-      status: normalizedStatus,
-      updatedAt: new Date().toISOString()
+    const now = new Date().toISOString();
+    const updates: Partial<MaintenanceTicket> = {
+      status,
+      updatedAt: now,
+      ...(eta !== undefined ? { eta } : {}),
+      ...(status === 'Resolved' || status === 'Closed' ? { resolvedAt: now } : {})
     };
-
-    if (typeof eta !== 'undefined') {
-      updates.eta = eta;
-    }
-    if (normalizedStatus === 'Resolved' || normalizedStatus === 'Closed') {
-      updates.resolvedAt = new Date().toISOString();
-    }
 
     await maintenanceTickets.update(ctx, id, updates);
     const refreshed = await maintenanceTickets.findById(ctx, id);
     res.json({ success: true, data: refreshed });
-  } catch (error: any) {
-    serverError(req, res, error, 'Maintenance ticket could not be updated');
+  } catch (error) {
+    respondToError(req, res, error, 'Maintenance ticket could not be updated');
   }
 });
 
-router.post('/assets/:id/report', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
+router.post('/assets/:id/report', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { id } = req.params;
-    const { issueType, description, reporterName, severity = 'P2' } = req.body ?? {};
-    if (!issueType || !description) {
-      return res.status(400).json({ success: false, error: 'issueType and description are required' });
-    }
-
+    const id = pathId(req);
+    const details = readBody(req, assetReportSchema);
     const ctx = tenantContext(req);
     const repos = repositories();
     const asset = await repos.facilityAssets.findById(ctx, id);
@@ -175,14 +147,12 @@ router.post('/assets/:id/report', requireAuth, async (req: Request<{ id: string 
       locationId: asset.locationId,
       assetId: asset.id,
       assetTag: asset.tagCode,
-      // requireAuth always sets req.authUser, so the email fallback is never needed.
-      /* c8 ignore next */
-      reporterName: reporterName || req.authUser?.email || 'Member report',
-      reporterType: req.authUser?.role === 'member' ? 'member' : 'staff',
-      severity: ['P1', 'P2', 'P3'].includes(severity) ? severity : 'P2',
-      issueType,
-      description,
-      photoUrls: Array.isArray(req.body?.photoUrls) ? req.body.photoUrls : [],
+      reporterName: details.reporterName || req.authUser!.email,
+      reporterType: req.authUser!.role === 'member' ? 'member' : 'staff',
+      severity: details.severity,
+      issueType: details.issueType,
+      description: details.description,
+      photoUrls: details.photoUrls,
       status: 'Open',
       eta: null,
       createdAt: new Date().toISOString(),
@@ -194,8 +164,8 @@ router.post('/assets/:id/report', requireAuth, async (req: Request<{ id: string 
     await repos.facilityAssets.setStatus(ctx, asset.id, nextStatus, ticket.createdAt);
 
     res.status(201).json({ success: true, data: ticket, message: 'Issue report submitted to the maintenance team' });
-  } catch (error: any) {
-    serverError(req, res, error, 'Issue report could not be created');
+  } catch (error) {
+    respondToError(req, res, error, 'Issue report could not be created');
   }
 });
 
