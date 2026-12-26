@@ -300,7 +300,7 @@ Implementation may proceed on the defaults below. Each should be confirmed by th
 | 7 | Hosting provider and region | To be chosen. A single region at first; data-residency options later. |
 | 8 | Legal and compliance as data processor | DPA, terms of service, privacy policy, subprocessor list, and retention and deletion SLAs must be in place before the first paying tenant holds real member data. |
 | 9 | Suspension grace before full lock | Members keep access while `suspended`; access ends only at `offboarding`. |
-| 10 | Staff scoping to locations | All tenant staff see all of the tenant's locations in the first release. |
+| 10 | Staff scoping to locations | All tenant staff see all of the tenant's locations in the first release. **Built 2026-12-26 (#76):** an admin can assign staff and franchise-owner accounts to some locations; an account without an assignment keeps all of them. |
 
 ---
 
