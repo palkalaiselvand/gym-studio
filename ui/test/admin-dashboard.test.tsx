@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminDashboard } from '../src/components/admin/AdminDashboard';
 import { apiService } from '../src/services/apiService';
 import type { LicenseConfig, Member } from '../src/types';
-import { daysFromToday, makeMember, TODAY } from './helpers';
+import { daysFromToday, makeMember, makePlanSummary, TODAY } from './helpers';
 
 const members: Member[] = [
   makeMember({ id: 'M-ANNA', name: 'Anna Active', email: 'anna@example.com', phone: '555-1111' }, { tier: 'Gold', endDate: daysFromToday(10), paymentStatus: 'paid', autoRenew: true }),
@@ -47,6 +47,9 @@ beforeEach(() => {
   vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'active' } as LicenseConfig);
   vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
   vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([]);
+  vi.spyOn(apiService, 'getClassPlan').mockResolvedValue({ classes: [], rooms: [], instructors: [], substitutions: [], locations: [] });
+  vi.spyOn(apiService, 'getPlanSummary').mockResolvedValue(makePlanSummary());
+  vi.spyOn(apiService, 'getLocations').mockResolvedValue([]);
 });
 
 describe('member table', () => {
@@ -185,6 +188,17 @@ describe('row actions', () => {
 });
 
 describe('panels and facility data', () => {
+  it('opens and closes the locations', async () => {
+    renderDashboard();
+    await userEvent.click(screen.getByRole('button', { name: 'Locations' }));
+    expect(await screen.findByText('0 of 1 locations used.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide locations' }));
+    expect(screen.queryByText('0 of 1 locations used.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Locations' }));
+    await userEvent.click(screen.getByRole('button', { name: /back to directory/i }));
+    expect(screen.queryByText('0 of 1 locations used.')).not.toBeInTheDocument();
+  });
+
   it('opens and closes team access and branding', async () => {
     renderDashboard();
     await userEvent.click(screen.getByRole('button', { name: /manage team access/i }));
@@ -204,19 +218,27 @@ describe('panels and facility data', () => {
     expect(screen.queryByText(/branding & localization/i)).not.toBeInTheDocument();
   });
 
-  it('shows facility data, tolerating missing lists or a failed load', async () => {
+  it('shows facility data, or that it could not be loaded, and never "no open tickets" without data', async () => {
     vi.spyOn(apiService, 'getFacilitySummary')
       .mockResolvedValueOnce({ assets: [{ id: 'A', tagCode: 'TAG-A', model: 'M', locationZone: 'Z', status: 'Operational', totalRunHours: 5 }] as never, tickets: [] })
-      .mockResolvedValueOnce({ assets: undefined, tickets: undefined } as never)
-      .mockRejectedValueOnce(new Error('down'));
+      .mockRejectedValueOnce(new Error('Tickets are down'))
+      .mockRejectedValueOnce('boom')
+      .mockResolvedValueOnce({ assets: [], tickets: [] });
     const first = renderDashboard();
+    expect(screen.getByText('Loading equipment and maintenance tickets…')).toBeInTheDocument();
+    expect(screen.queryByText('No open maintenance tickets.')).not.toBeInTheDocument();
     expect(await screen.findByText('TAG-A')).toBeInTheDocument();
     first.unmount();
-    const second = renderDashboard();
-    expect(await screen.findByText('No facility assets are configured yet.')).toBeInTheDocument();
-    second.unmount();
+
     renderDashboard();
-    expect(await screen.findByText('No facility assets are configured yet.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be loaded, so open tickets may be missing here. Tickets are down/);
+    expect(screen.queryByText('No open maintenance tickets.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/active tickets/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Please try again.'));
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No open maintenance tickets.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 
@@ -275,5 +297,23 @@ describe('license banner', () => {
       new File([JSON.stringify({ payload, signature: 's' })], 'license.json', { type: 'application/json' })
     );
     await waitFor(() => expect(screen.queryByText(/license renewal required/i)).not.toBeInTheDocument());
+  });
+});
+
+describe('class schedule', () => {
+  it('opens for every staff role, to change only for those who manage members', async () => {
+    const { unmount } = renderDashboard();
+    await userEvent.click(screen.getByRole('button', { name: 'Class schedule' }));
+    expect(await screen.findByRole('button', { name: 'Add a class' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide class schedule' }));
+    expect(screen.queryByRole('heading', { name: 'Class schedule' })).not.toBeInTheDocument();
+    unmount();
+
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Class schedule' }));
+    expect(await screen.findByText('There are no classes yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add a class' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByRole('heading', { name: 'Class schedule' })).not.toBeInTheDocument();
   });
 });

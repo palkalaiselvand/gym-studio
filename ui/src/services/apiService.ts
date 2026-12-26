@@ -5,45 +5,31 @@ import type {
   EnrollmentWaiver,
   AuthenticatedUser,
   Branding,
+  CancelledClassNotice,
+  ClassDetails,
+  ClassPlan,
+  ClassSubstitution,
   FacilityAsset,
+  Instructor,
   MaintenanceTicket,
   Member,
   MembershipCancellationReason,
   MembershipFreezeReason,
   OrientationRequest,
+  Room,
+  ScheduledClass,
   StaffAccount,
+  StudioClass,
   StudioDetails,
+  StudioLocation,
+  LocationCreate,
+  LocationUpdate,
+  TenantPlanSummary,
   LicenseConfig,
   SignedLicenseFile
 } from '../types';
-import { storageService } from './storageService';
+import { API_BASE_URL } from './apiBaseUrl';
 import { tenantSlug } from './tenantAddress';
-import { TIER_CONFIG } from '../data/mockData';
-import { API_CONTRACT_VERSION } from '../types';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.DEV ? 'http://localhost:5000/api' : '/api');
-
-/** Warns when the API speaks another major version of the API contract than this build of the SPA. */
-function warnOnContractMismatch(health: unknown): void {
-  const version = (health as { apiContractVersion?: unknown } | null)?.apiContractVersion;
-  if (typeof version === 'string' && version.split('.')[0] !== API_CONTRACT_VERSION.split('.')[0]) {
-    console.warn(`The API uses contract version ${version}; this app was built for ${API_CONTRACT_VERSION}.`);
-  }
-}
-
-const enrollmentPlanFallback: EnrollmentPlan[] = Object.values(TIER_CONFIG).map((plan) => ({
-  id: plan.name as EnrollmentPlan['id'],
-  name: plan.name,
-  monthlyPrice: plan.monthlyPrice,
-  description: plan.description,
-  perks: plan.perks
-}));
-
-const enrollmentWaiverFallback: EnrollmentWaiver = {
-  version: 'demo-v1',
-  text: 'I understand that exercise involves physical exertion and inherent risks. I will use equipment responsibly, follow studio safety instructions, and stop exercising if I experience concerning symptoms. I understand this sample waiver has not been reviewed by legal counsel and is not a substitute for a jurisdiction-specific agreement.',
-  legalReviewRequired: true
-};
 
 let csrfToken: string | null = null;
 
@@ -52,24 +38,47 @@ function publicPath(path: string): string {
   return `/public/t/${encodeURIComponent(tenantSlug())}${path}`;
 }
 
+/** Sends a request. When no response comes, it throws an error that is fit to show to the user. */
 async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   if (csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes((init.method || 'GET').toUpperCase())) {
     headers.set('X-CSRF-Token', csrfToken);
   }
-  return fetch(`${API_BASE_URL}${path}`, {
-    ...init,
-    headers,
-    credentials: 'include'
-  });
+  try {
+    return await fetch(`${API_BASE_URL}${path}`, {
+      ...init,
+      headers,
+      credentials: 'include'
+    });
+  } catch (error) {
+    apiService.isApiOnline = false;
+    throw new Error(
+      (error as Error).name === 'TimeoutError'
+        ? 'The studio service did not answer in time. Please try again.'
+        : 'The studio service could not be reached. Check your connection and try again.',
+      { cause: error }
+    );
+  }
 }
 
+/** Unwraps the response envelope. Anything else, such as a proxy's error page, is an error with the status. */
 async function readResponse<T>(response: Response): Promise<T> {
-  const json = await response.json();
-  if (!response.ok || json.success === false) {
-    throw new Error(json.error || `Request failed (${response.status})`);
+  const json = await response.json().catch(() => null);
+  if (!response.ok || json?.success !== true) {
+    throw new Error(json?.error || `Request failed (${response.status})`);
   }
   return json.data as T;
+}
+
+/** Changes the class schedule (staff). */
+async function changeSchedule<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown): Promise<T> {
+  const response = await apiFetch(`/schedule${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(8000)
+  });
+  return readResponse<T>(response);
 }
 
 export const apiService = {
@@ -167,7 +176,6 @@ export const apiService = {
       const res = await fetch(`${API_BASE_URL}/health`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) {
         this.isApiOnline = true;
-        warnOnContractMismatch(await res.json().catch(() => null));
         return true;
       }
     } catch {
@@ -342,60 +350,24 @@ export const apiService = {
     return readResponse<{ accessGranted: boolean; memberId: string; memberName: string }>(response);
   },
 
-  async getStudioDetails(): Promise<StudioDetails> {
-    try {
-      const res = await apiFetch(publicPath('/studio'), { signal: AbortSignal.timeout(3000) });
-      if (res.ok) {
-        const json = await res.json();
-        this.isApiOnline = true;
-        if (json.data) {
-          storageService.saveStudioDetails(json.data);
-          return json.data;
-        }
-      }
-    } catch (err) {
-      console.warn('API studio fetch failed; using the last copy read from the API', err);
-      this.isApiOnline = false;
-    }
+  // The reads below never substitute sample or cached data for a missing answer: they throw, and the caller shows it.
 
-    // Only real details read from the API earlier, or the sample studio where it is enabled; otherwise the
-    // failure shows instead of made-up data.
-    const fallback = storageService.getCachedStudioDetails() ?? storageService.getSampleStudioDetails();
-    if (!fallback) throw new Error('Studio details could not be loaded');
-    return fallback;
+  async getStudioDetails(): Promise<StudioDetails> {
+    const response = await apiFetch(publicPath('/studio'), { signal: AbortSignal.timeout(3000) });
+    const studio = await readResponse<StudioDetails | undefined>(response);
+    if (!studio) throw new Error('The studio details could not be loaded.');
+    this.isApiOnline = true;
+    return studio;
   },
 
   async getFacilitySummary(): Promise<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[]; summary?: Record<string, unknown> }> {
-    try {
-      const assetsResponse = await apiFetch(publicPath('/facility/assets'), { signal: AbortSignal.timeout(3000) });
-      const ticketsResponse = await apiFetch('/facility/tickets', { signal: AbortSignal.timeout(3000) });
-      const summaryResponse = await apiFetch('/facility/summary', { signal: AbortSignal.timeout(3000) });
-      const [assetsJson, ticketsJson, summaryJson] = await Promise.all([
-        assetsResponse.json(),
-        ticketsResponse.json(),
-        summaryResponse.json()
-      ]);
-
-      if (!assetsResponse.ok || !ticketsResponse.ok || !summaryResponse.ok) {
-        throw new Error('Facility data request failed');
-      }
-
-      this.isApiOnline = true;
-      return {
-        assets: Array.isArray(assetsJson.data) ? assetsJson.data : [],
-        tickets: Array.isArray(ticketsJson.data) ? ticketsJson.data : [],
-        summary: summaryJson.data ?? {}
-      };
-    } catch (error) {
-      console.warn('Facility summary fallback to studio data', error);
-      const studio = storageService.getCachedStudioDetails();
-      return {
-        assets: Array.isArray(studio?.facilityAssets) ? studio.facilityAssets : [],
-        // The studio record is public, so it never holds tickets.
-        tickets: [],
-        summary: {}
-      };
-    }
+    const [assets, tickets, summary] = await Promise.all(
+      [publicPath('/facility/assets'), '/facility/tickets', '/facility/summary'].map(async (path) =>
+        readResponse<unknown>(await apiFetch(path, { signal: AbortSignal.timeout(3000) })))
+    );
+    if (!Array.isArray(assets) || !Array.isArray(tickets)) throw new Error('The equipment and maintenance data is invalid.');
+    this.isApiOnline = true;
+    return { assets, tickets, summary: summary as Record<string, unknown> | undefined };
   },
 
   async getLicense(): Promise<LicenseConfig> {
@@ -436,32 +408,21 @@ export const apiService = {
   },
 
   async getEnrollmentPlans(): Promise<EnrollmentPlan[]> {
-    try {
-      const res = await apiFetch(publicPath('/enrollments/plans'), { signal: AbortSignal.timeout(3000) });
-      if (!res.ok) throw new Error(`Plan catalog request failed (${res.status})`);
-      const json = await res.json();
-      if (!Array.isArray(json.data)) throw new Error('Plan catalog response is invalid');
-      this.isApiOnline = true;
-      return json.data;
-    } catch (error) {
-      console.warn('Using the local plan catalog because the API is unavailable', error);
-      return enrollmentPlanFallback;
-    }
+    const response = await apiFetch(publicPath('/enrollments/plans'), { signal: AbortSignal.timeout(3000) });
+    const plans = await readResponse<EnrollmentPlan[]>(response);
+    if (!Array.isArray(plans)) throw new Error('The membership plans could not be loaded.');
+    this.isApiOnline = true;
+    return plans;
   },
 
+  /** The waiver the member signs. Only the studio's own text will do, so there is no substitute when it is missing. */
   async getEnrollmentWaiver(): Promise<EnrollmentWaiver> {
-    try {
-      const res = await apiFetch(publicPath('/enrollments/waiver'), { signal: AbortSignal.timeout(3000) });
-      if (!res.ok) throw new Error(`Waiver request failed (${res.status})`);
-      const json = await res.json();
-      if (typeof json.data?.text !== 'string' || typeof json.data?.version !== 'string') {
-        throw new Error('Waiver response is invalid');
-      }
-      return json.data;
-    } catch (error) {
-      console.warn('Using the local sample waiver because the API is unavailable', error);
-      return enrollmentWaiverFallback;
+    const response = await apiFetch(publicPath('/enrollments/waiver'), { signal: AbortSignal.timeout(3000) });
+    const waiver = await readResponse<Partial<EnrollmentWaiver> | undefined>(response);
+    if (typeof waiver?.text !== 'string' || typeof waiver.version !== 'string') {
+      throw new Error('The enrollment waiver could not be loaded.');
     }
+    return waiver as EnrollmentWaiver;
   },
 
   async submitEnrollment(submission: EnrollmentSubmission): Promise<EnrollmentResult> {
@@ -475,6 +436,59 @@ export const apiService = {
     csrfToken = result.csrfToken;
     this.isApiOnline = true;
     return result;
+  },
+
+  /** The active classes of the studio the address names, with their open spots right now. */
+  async getClasses(): Promise<ScheduledClass[]> {
+    const response = await apiFetch(publicPath('/classes'), { signal: AbortSignal.timeout(4000) });
+    return readResponse<ScheduledClass[]>(response);
+  },
+
+  /** The member's bookings and waitlist places in classes the studio has cancelled. */
+  async getCancelledClasses(): Promise<CancelledClassNotice[]> {
+    const response = await apiFetch('/classes/cancelled/me', { signal: AbortSignal.timeout(4000) });
+    return readResponse<CancelledClassNotice[]>(response);
+  },
+
+  async getClassPlan(): Promise<ClassPlan> {
+    const response = await apiFetch('/schedule', { signal: AbortSignal.timeout(8000) });
+    return readResponse<ClassPlan>(response);
+  },
+
+  createClass(details: ClassDetails): Promise<StudioClass> {
+    return changeSchedule('POST', '/classes', details);
+  },
+
+  updateClass(id: string, details: ClassDetails): Promise<StudioClass> {
+    return changeSchedule('PUT', `/classes/${encodeURIComponent(id)}`, details);
+  },
+
+  setClassStatus(id: string, status: 'active' | 'cancelled'): Promise<StudioClass> {
+    return changeSchedule('PATCH', `/classes/${encodeURIComponent(id)}/status`, { status });
+  },
+
+  createRoom(room: { name: string; locationId?: string }): Promise<Room> {
+    return changeSchedule('POST', '/rooms', room);
+  },
+
+  updateRoom(id: string, room: Pick<Room, 'name' | 'active'>): Promise<Room> {
+    return changeSchedule('PUT', `/rooms/${encodeURIComponent(id)}`, room);
+  },
+
+  createInstructor(instructor: Pick<Instructor, 'name' | 'specialties'>): Promise<Instructor> {
+    return changeSchedule('POST', '/instructors', instructor);
+  },
+
+  updateInstructor(id: string, instructor: Pick<Instructor, 'name' | 'specialties' | 'active'>): Promise<Instructor> {
+    return changeSchedule('PUT', `/instructors/${encodeURIComponent(id)}`, instructor);
+  },
+
+  requestSubstitute(request: { classId: string; date: string; substituteId?: string }): Promise<ClassSubstitution> {
+    return changeSchedule('POST', '/substitutions', request);
+  },
+
+  updateSubstitution(id: string, change: { status: ClassSubstitution['status']; substituteId?: string }): Promise<ClassSubstitution> {
+    return changeSchedule('PATCH', `/substitutions/${encodeURIComponent(id)}`, change);
   },
 
   async bookClass(classId: string): Promise<void> {
@@ -570,14 +584,45 @@ export const apiService = {
     return readResponse<Member>(response);
   },
 
-  async resetData(): Promise<{ members: Member[]; studio: StudioDetails }> {
+  /** The studio's plan, its limits, and how much of them is used. Administrators only. */
+  async getPlanSummary(): Promise<TenantPlanSummary> {
+    const response = await apiFetch('/plan', { signal: AbortSignal.timeout(3000) });
+    return readResponse<TenantPlanSummary>(response);
+  },
+
+  /** The studio's sites, the main one first. */
+  async getLocations(): Promise<StudioLocation[]> {
+    const response = await apiFetch('/locations', { signal: AbortSignal.timeout(3000) });
+    return readResponse<StudioLocation[]>(response);
+  },
+
+  async createLocation(input: LocationCreate): Promise<StudioLocation> {
+    const response = await apiFetch('/locations', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(4000)
+    });
+    return readResponse<StudioLocation>(response);
+  },
+
+  async updateLocation(id: string, changes: LocationUpdate): Promise<StudioLocation> {
+    const response = await apiFetch(`/locations/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(changes),
+      signal: AbortSignal.timeout(4000)
+    });
+    return readResponse<StudioLocation>(response);
+  },
+
+  /** Replaces the studio's data with the demo data. The caller reloads what it shows. */
+  async resetData(): Promise<void> {
     const response = await apiFetch('/seed/reset', {
       method: 'POST',
       signal: AbortSignal.timeout(4000)
     });
     await readResponse<unknown>(response);
     this.isApiOnline = true;
-    const [members, studio] = await Promise.all([this.getMembers(), this.getStudioDetails()]);
-    return { members, studio };
   }
 };

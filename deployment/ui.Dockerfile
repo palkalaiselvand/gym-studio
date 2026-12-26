@@ -3,6 +3,8 @@ WORKDIR /app
 COPY ui/package.json ui/package-lock.json ./ui/
 RUN npm ci --prefix ui
 COPY ui/ ./ui/
+# The types the API and the UI share.
+COPY contract/ ./contract/
 ARG VITE_API_URL=/api
 ENV VITE_API_URL=${VITE_API_URL}
 RUN npm run build --prefix ui

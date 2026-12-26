@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DuplicateKeyError,
   reservationKey,
+  RoomConflictError,
   type ClassBooking,
   type EnrollmentRecord,
   type LocationRecord,
@@ -22,15 +23,19 @@ import {
 } from '../../src/application/persistence.js';
 import { systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import type {
+  ClassSubstitution,
   ClassWaitlistEntry,
   FacilityAsset,
+  Instructor,
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  Room,
   StudioClass,
   StudioDetails
 } from '../../src/types.js';
 import { getStudio, saveStudio } from '../../src/application/studio.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 export interface ContractAdapter {
   /** A new, empty store. Every adapter holds any number of tenants and rolls back failed units of work. */
@@ -71,6 +76,22 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 function studioClass(id: string, overrides: Partial<StudioClass> = {}): StudioClass {
   return { ...seedClasses[0], id, ...overrides };
+}
+
+function room(id: string, overrides: Partial<Room> = {}): Room {
+  return { id, locationId: MAIN, name: `Room ${id}`, active: true, createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
+}
+
+function instructor(id: string, overrides: Partial<Instructor> = {}): Instructor {
+  return { id, name: `Instructor ${id}`, specialties: ['Yoga', 'Pilates'], active: true, createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
+}
+
+function substitution(id: string, classId: string, date: string, overrides: Partial<ClassSubstitution> = {}): ClassSubstitution {
+  return {
+    id, classId, date, instructorId: 'INS-1', substituteId: null, status: 'open', createdAt: '2026-12-01T10:00:00.000Z',
+    history: [{ at: '2026-12-01T10:00:00.000Z', action: 'requested', by: 'staff@example.test' }],
+    ...overrides
+  };
 }
 
 function booking(memberId: string, classId: string, id = `BKG-${memberId}-${classId}`): ClassBooking {
@@ -134,6 +155,7 @@ function location(id: string, tenantId: string, overrides: Partial<LocationRecor
   return {
     id,
     name: `Location ${id} of ${tenantId}`,
+    timezone: 'Asia/Kolkata',
     createdAt: '2026-12-01T10:00:00.000Z',
     address: '1 Main Street',
     cityStateZip: 'Anytown, ST 00000',
@@ -144,9 +166,6 @@ function location(id: string, tenantId: string, overrides: Partial<LocationRecor
   };
 }
 
-function tenant(id: string, slug: string, overrides: Partial<TenantRecord> = {}): TenantRecord {
-  return { id, slug, name: `Tenant ${slug}`, status: 'active', createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
-}
 
 const TENANT_C = '00000000-0000-4000-8000-0000000000c3';
 
@@ -174,8 +193,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
     await persistence.init();
     repos = persistence.repositories;
     // A tenant's records can be written only once the tenant exists.
-    await repos.tenants.insert(tenant(ctx.tenantId, 'tenant-a'));
-    await repos.tenants.insert(tenant(tenantB.tenantId, 'tenant-b'));
+    await repos.tenants.insert(tenantRecord(ctx.tenantId, 'tenant-a'));
+    await repos.tenants.insert(tenantRecord(tenantB.tenantId, 'tenant-b'));
     await repos.locations.insert(ctx, location(MAIN, ctx.tenantId));
     await repos.locations.insert(tenantB, location(MAIN, tenantB.tenantId));
   });
@@ -200,20 +219,38 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
   describe('tenants', () => {
     it('stores, finds, and lists tenants, as copies', async () => {
-      const third = tenant(TENANT_C, 'tenant-c', { status: 'suspended' });
+      const third = tenantRecord(TENANT_C, 'tenant-c', { status: 'suspended' });
       await repos.tenants.insert(third);
       third.name = 'changed by the caller';
-      expect(await repos.tenants.findById(TENANT_C)).toEqual(tenant(TENANT_C, 'tenant-c', { status: 'suspended' }));
+      expect(await repos.tenants.findById(TENANT_C)).toEqual(tenantRecord(TENANT_C, 'tenant-c', { status: 'suspended' }));
       expect(await repos.tenants.findById('00000000-0000-4000-8000-0000000000ff')).toBeNull();
-      expect(await repos.tenants.findBySlug('tenant-c')).toEqual(tenant(TENANT_C, 'tenant-c', { status: 'suspended' }));
+      expect(await repos.tenants.findBySlug('tenant-c')).toEqual(tenantRecord(TENANT_C, 'tenant-c', { status: 'suspended' }));
       expect(await repos.tenants.findBySlug('no-such-tenant')).toBeNull();
       expect((await repos.tenants.list()).map((row) => row.slug).sort()).toEqual(['tenant-a', 'tenant-b', 'tenant-c']);
     });
 
-    it('rejects a tenant whose id or slug is taken, with a DuplicateKeyError', async () => {
-      await expect(repos.tenants.insert(tenant(ctx.tenantId, 'other-slug'))).rejects.toBeInstanceOf(DuplicateKeyError);
-      await expect(repos.tenants.insert(tenant(TENANT_C, 'tenant-a'))).rejects.toBeInstanceOf(DuplicateKeyError);
+    it('rejects a tenant whose id or slug is taken', async () => {
+      await expect(repos.tenants.insert(tenantRecord(ctx.tenantId, 'other-slug'))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.tenants.insert(tenantRecord(TENANT_C, 'tenant-a'))).rejects.toThrow(DuplicateKeyError);
       expect(await repos.tenants.list()).toHaveLength(2);
+    });
+
+    it('changes the given fields of a tenant, and ignores a tenant that does not exist', async () => {
+      const overrides = { maxSeats: 12, maxLocations: null, maxActiveMembers: null };
+      await repos.tenants.update(ctx.tenantId, { planCode: 'GROWTH', overrides });
+      await repos.tenants.update(ctx.tenantId, { status: 'suspended', name: 'Renamed' });
+      expect(await repos.tenants.findById(ctx.tenantId)).toEqual(
+        tenantRecord(ctx.tenantId, 'tenant-a', { planCode: 'GROWTH', overrides, status: 'suspended', name: 'Renamed' }));
+      expect(await repos.tenants.findById(tenantB.tenantId)).toEqual(tenantRecord(tenantB.tenantId, 'tenant-b'));
+      await repos.tenants.update(TENANT_C, { name: 'Nobody' });
+      expect(await repos.tenants.list()).toHaveLength(2);
+    });
+
+    it('refuses a tenant on a plan that does not exist', async () => {
+      const planCode = 'MISSING' as never;
+      await expect(repos.tenants.insert(tenantRecord(TENANT_C, 'tenant-c', { planCode }))).rejects.toThrow(/foreign key/);
+      await expect(repos.tenants.update(ctx.tenantId, { planCode })).rejects.toThrow(/foreign key/);
+      expect(await repos.tenants.findById(ctx.tenantId)).toEqual(tenantRecord(ctx.tenantId, 'tenant-a'));
     });
 
     it("refuses writes for a tenant that does not exist, and shows it no records", async () => {
@@ -233,7 +270,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.settings.getBranding(missing)).toBeNull();
 
       // Once the tenant exists, its records can be written.
-      await repos.tenants.insert(tenant(TENANT_C, 'tenant-c'));
+      await repos.tenants.insert(tenantRecord(TENANT_C, 'tenant-c'));
       await repos.members.insert(missing, seedMembers[0]);
       expect(await repos.members.count(missing)).toBe(1);
     });
@@ -241,7 +278,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
     it('undoes a tenant created in a unit of work that fails, with its records', async () => {
       const created = { ...ctx, tenantId: TENANT_C };
       await expect(persistence.unitOfWork.run(created, async (tx) => {
-        await tx.tenants.insert(tenant(TENANT_C, 'tenant-c'));
+        await tx.tenants.insert(tenantRecord(TENANT_C, 'tenant-c'));
         await tx.members.insert(created, seedMembers[0]);
         throw new Error('provisioning failed');
       })).rejects.toThrow('provisioning failed');
@@ -263,13 +300,6 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.members.findByIds(ctx, [])).toEqual([]);
     });
 
-    it('rejects a second member with the same id with a DuplicateKeyError, also inside a unit of work', async () => {
-      await repos.members.insert(ctx, seedMembers[0]);
-      await expect(repos.members.insert(ctx, seedMembers[0])).rejects.toBeInstanceOf(DuplicateKeyError);
-      await expect(persistence.unitOfWork.run(ctx, (tx) => tx.members.insert(ctx, seedMembers[0]))).rejects.toBeInstanceOf(DuplicateKeyError);
-      expect(await repos.members.count(ctx)).toBe(1);
-    });
-
     it('stores copies: changing a record afterwards does not change what is stored', async () => {
       const member = structuredClone(seedMembers[0]);
       await repos.members.insert(ctx, member);
@@ -283,8 +313,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
     it('rejects a member whose id is taken, and stores none of a batch that has one', async () => {
       const [first, second, third] = seedMembers;
       await repos.members.insert(ctx, first);
-      await expect(repos.members.insert(ctx, { ...first, name: 'Twin' })).rejects.toThrow();
-      await expect(repos.members.insertMany(ctx, [second, { ...first, name: 'Twin' }, third])).rejects.toThrow();
+      await expect(repos.members.insert(ctx, { ...first, name: 'Twin' })).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.members.insertMany(ctx, [second, { ...first, name: 'Twin' }, third])).rejects.toThrow(DuplicateKeyError);
       expect(await repos.members.list(ctx)).toEqual([first]);
     });
 
@@ -327,7 +357,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
 
     it('rejects a location whose id is taken, and replaces one on save', async () => {
-      await expect(repos.locations.insert(ctx, location(MAIN, ctx.tenantId, { name: 'Duplicate' }))).rejects.toThrow();
+      await expect(repos.locations.insert(ctx, location(MAIN, ctx.tenantId, { name: 'Duplicate' }))).rejects.toThrow(DuplicateKeyError);
       const { phone: _removed, ...rest } = location(MAIN, ctx.tenantId);
       await repos.locations.save(ctx, { ...rest, name: 'Renamed' } as LocationRecord);
       await repos.locations.save(ctx, location('LOC-MISSING', ctx.tenantId));
@@ -415,7 +445,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
     it('rejects a batch with a class id that is taken, storing none of it', async () => {
       await repos.classes.insertMany(ctx, [studioClass('CLS-A')]);
-      await expect(repos.classes.insertMany(ctx, [studioClass('CLS-B'), studioClass('CLS-A')])).rejects.toThrow();
+      await expect(repos.classes.insertMany(ctx, [studioClass('CLS-B'), studioClass('CLS-A')])).rejects.toThrow(DuplicateKeyError);
       expect(ids(await repos.classes.list(ctx))).toEqual(['CLS-A']);
       await repos.classes.deleteAll(ctx);
       expect(await repos.classes.count(ctx)).toBe(0);
@@ -449,6 +479,207 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
+  describe('classes: changes', () => {
+    it('replaces a class on save, and ignores a save for a class that does not exist', async () => {
+      await repos.classes.insertMany(ctx, [studioClass('CLS-A'), studioClass('CLS-B')]);
+      const { startTime: _removed, ...rest } = studioClass('CLS-A', { name: 'Renamed', capacity: 30, spotsLeft: 12 });
+      await repos.classes.save(ctx, rest);
+      await repos.classes.save(ctx, studioClass('CLS-MISSING'));
+      expect(byId(await repos.classes.list(ctx))).toEqual([rest, studioClass('CLS-B')]);
+    });
+
+    it('gives no spot in a cancelled class, but still takes one back', async () => {
+      await repos.classes.insertMany(ctx, [studioClass('CLS-A', { capacity: 3, spotsLeft: 1, cancelledAt: '2026-12-02T10:00:00.000Z' })]);
+      expect(await repos.classes.reserveSpot(ctx, 'CLS-A')).toBe(false);
+      expect(await repos.classes.releaseSpot(ctx, 'CLS-A')).toBe(true);
+      expect((await repos.classes.findById(ctx, 'CLS-A'))!.spotsLeft).toBe(2);
+    });
+  });
+
+  describe('rooms', () => {
+    /** A class in ROOM-1 on Monday and Wednesday, 07:00 to 07:50 unless overridden. */
+    const inRoom = (id: string, overrides: Partial<StudioClass> = {}) =>
+      studioClass(id, { roomId: 'ROOM-1', days: ['Mon', 'Wed'], startTime: '07:00', durationMinutes: 50, ...overrides });
+
+    beforeEach(async () => {
+      await repos.locations.insert(ctx, location('LOC-SECOND', ctx.tenantId));
+      await repos.rooms.insertMany(ctx, [room('ROOM-1'), room('ROOM-2'), room('ROOM-FAR', { locationId: 'LOC-SECOND' })]);
+    });
+
+    it('stores rooms whole, finds them, and replaces one on save', async () => {
+      await repos.rooms.save(ctx, room('ROOM-2', { name: 'Loft', active: false }));
+      await repos.rooms.save(ctx, room('ROOM-MISSING'));
+      expect(byId(await repos.rooms.list(ctx))).toEqual([room('ROOM-1'), room('ROOM-2', { name: 'Loft', active: false }), room('ROOM-FAR', { locationId: 'LOC-SECOND' })]);
+      expect(await repos.rooms.findById(ctx, 'ROOM-1')).toEqual(room('ROOM-1'));
+      expect(await repos.rooms.findById(ctx, 'ROOM-MISSING')).toBeNull();
+    });
+
+    it('keeps ids unique, and names unique within a location, ignoring case', async () => {
+      await expect(repos.rooms.insertMany(ctx, [room('ROOM-3'), room('ROOM-1', { name: 'Other' })])).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.rooms.insertMany(ctx, [room('ROOM-3', { name: 'room room-1' })])).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.rooms.save(ctx, room('ROOM-2', { name: 'ROOM ROOM-1' }))).rejects.toThrow(DuplicateKeyError);
+      expect(await repos.rooms.list(ctx)).toHaveLength(3);
+      // Another location may use the name.
+      await repos.rooms.insertMany(ctx, [room('ROOM-3', { name: 'Room ROOM-1', locationId: 'LOC-SECOND' })]);
+    });
+
+    it('refuses a room or a class at a location or in a room that is not theirs', async () => {
+      await expect(repos.rooms.insertMany(ctx, [room('ROOM-3', { locationId: 'LOC-UNKNOWN' })])).rejects.toThrow();
+      await expect(repos.rooms.save(ctx, room('ROOM-1', { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      for (const roomId of ['ROOM-UNKNOWN', 'ROOM-FAR']) {
+        await expect(repos.classes.insertMany(ctx, [inRoom('CLS-A', { roomId })])).rejects.toThrow();
+      }
+      // A room of tenant A, named by tenant B's record.
+      await expect(repos.classes.insertMany(tenantB, [inRoom('CLS-A')])).rejects.toThrow();
+      await repos.classes.insertMany(ctx, [inRoom('CLS-A')]);
+      await expect(repos.classes.save(ctx, inRoom('CLS-A', { roomId: 'ROOM-FAR' }))).rejects.toThrow();
+      expect((await repos.classes.findById(ctx, 'CLS-A'))!.roomId).toBe('ROOM-1');
+      expect(await repos.classes.count(tenantB)).toBe(0);
+    });
+
+    it('neither deletes nor moves a room that a class names', async () => {
+      await repos.classes.insertMany(ctx, [inRoom('CLS-A')]);
+      await expect(repos.rooms.deleteAll(ctx)).rejects.toThrow();
+      await expect(repos.rooms.save(ctx, room('ROOM-1', { locationId: 'LOC-SECOND' }))).rejects.toThrow();
+      await expect(repos.locations.deleteAll(ctx)).rejects.toThrow();
+      await repos.rooms.save(ctx, room('ROOM-2', { locationId: 'LOC-SECOND' }));
+      await repos.classes.deleteAll(ctx);
+      // The rooms still hold the locations.
+      await expect(repos.locations.deleteAll(ctx)).rejects.toThrow();
+      await repos.rooms.deleteAll(ctx);
+      await repos.locations.deleteAll(ctx);
+      expect(await repos.rooms.list(ctx)).toEqual([]);
+    });
+
+    it('refuses a class that overlaps another active class in its room', async () => {
+      await repos.classes.insertMany(ctx, [inRoom('CLS-A')]);
+      const overlapping: Array<Partial<StudioClass>> = [
+        {}, { days: ['Wed'] }, { startTime: '06:30', durationMinutes: 31 }, { startTime: '07:49', durationMinutes: 5 }, { startTime: '06:00', durationMinutes: 180 }
+      ];
+      for (const overrides of overlapping) {
+        await expect(repos.classes.insertMany(ctx, [inRoom('CLS-X', overrides)]), JSON.stringify(overrides)).rejects.toThrow(RoomConflictError);
+      }
+      // Neither can be stored when both are new and overlap.
+      await expect(repos.classes.insertMany(ctx, [inRoom('CLS-X', { days: ['Fri'] }), inRoom('CLS-Y', { days: ['Fri'] })])).rejects.toThrow(RoomConflictError);
+      expect(ids(await repos.classes.list(ctx))).toEqual(['CLS-A']);
+    });
+
+    it('accepts classes that share a room at other times, or a time in other rooms', async () => {
+      const free = [
+        inRoom('CLS-A'),
+        inRoom('CLS-BEFORE', { startTime: '06:00', durationMinutes: 60 }),
+        inRoom('CLS-AFTER', { startTime: '07:50' }),
+        inRoom('CLS-OTHER-DAY', { days: ['Tue', 'Sun'], startTime: '23:00', durationMinutes: 60 }),
+        inRoom('CLS-OTHER-ROOM', { roomId: 'ROOM-2' }),
+        inRoom('CLS-CANCELLED', { cancelledAt: '2026-12-02T10:00:00.000Z' }),
+        // No known time: it reserves nothing.
+        inRoom('CLS-NO-TIME', { startTime: undefined, durationMinutes: undefined }),
+        studioClass('CLS-NO-ROOM'),
+        studioClass('CLS-NO-ROOM-EITHER')
+      ];
+      await repos.classes.insertMany(ctx, free);
+      expect(ids(await repos.classes.list(ctx))).toEqual(ids(free));
+      // Another tenant has a room of the same id.
+      await repos.rooms.insertMany(tenantB, [room('ROOM-1')]);
+      await repos.classes.insertMany(tenantB, [inRoom('CLS-A')]);
+    });
+
+    it('checks the room again when a class changes, and frees it when the class is cancelled', async () => {
+      await repos.classes.insertMany(ctx, [inRoom('CLS-A'), inRoom('CLS-B', { startTime: '09:00' })]);
+      await expect(repos.classes.save(ctx, inRoom('CLS-B', { startTime: '07:30' }))).rejects.toThrow(RoomConflictError);
+      expect(await repos.classes.findById(ctx, 'CLS-B')).toEqual(inRoom('CLS-B', { startTime: '09:00' }));
+      // Its own time does not count against it.
+      await repos.classes.save(ctx, inRoom('CLS-B', { startTime: '09:10' }));
+
+      await repos.classes.save(ctx, inRoom('CLS-A', { cancelledAt: '2026-12-02T10:00:00.000Z' }));
+      await repos.classes.save(ctx, inRoom('CLS-B'));
+      await expect(repos.classes.save(ctx, inRoom('CLS-A'))).rejects.toThrow(RoomConflictError);
+    });
+
+    it('lets exactly one of several concurrent classes have the room', async () => {
+      const outside = await settle(['CLS-1', 'CLS-2', 'CLS-3', 'CLS-4'].map((id, index) =>
+        repos.classes.insertMany(ctx, [inRoom(id, { startTime: `07:${index}0` })])));
+      expect(outside.fulfilled).toHaveLength(1);
+      expect(await repos.classes.count(ctx)).toBe(1);
+
+      const results = await Promise.allSettled(['CLS-5', 'CLS-6', 'CLS-7', 'CLS-8'].map((id) =>
+        persistence.unitOfWork.run(ctx, (tx) => tx.classes.insertMany(ctx, [inRoom(id, { roomId: 'ROOM-2' })]))));
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      for (const result of results) {
+        if (result.status === 'rejected') expect(result.reason).toBeInstanceOf(RoomConflictError);
+      }
+      expect(await repos.classes.count(ctx)).toBe(2);
+    });
+
+    it('lets exactly one of two classes move into the same free time at once', async () => {
+      await repos.classes.insertMany(ctx, [inRoom('CLS-1', { days: ['Fri'] }), inRoom('CLS-2', { days: ['Sat'] })]);
+      const moves = await settle(['CLS-1', 'CLS-2'].map((id) => repos.classes.save(ctx, inRoom(id, { days: ['Sun'] }))));
+      expect(moves.fulfilled).toHaveLength(1);
+      expect((await repos.classes.list(ctx)).filter((cls) => cls.days.includes('Sun'))).toHaveLength(1);
+    });
+  });
+
+  describe('instructors', () => {
+    it('stores instructors whole, finds them, replaces one on save, and deletes them all', async () => {
+      await repos.instructors.insertMany(ctx, [instructor('INS-1'), instructor('INS-2')]);
+      await expect(repos.instructors.insertMany(ctx, [instructor('INS-3'), instructor('INS-1')])).rejects.toThrow(DuplicateKeyError);
+      await repos.instructors.save(ctx, instructor('INS-2', { name: 'Renamed', active: false }));
+      await repos.instructors.save(ctx, instructor('INS-MISSING'));
+      expect(byId(await repos.instructors.list(ctx))).toEqual([instructor('INS-1'), instructor('INS-2', { name: 'Renamed', active: false })]);
+      expect(await repos.instructors.findById(ctx, 'INS-1')).toEqual(instructor('INS-1'));
+      expect(await repos.instructors.findById(ctx, 'INS-MISSING')).toBeNull();
+      await repos.instructors.deleteAll(ctx);
+      expect(await repos.instructors.list(ctx)).toEqual([]);
+    });
+  });
+
+  describe('class substitutions', () => {
+    beforeEach(async () => {
+      await parents(ctx);
+      await repos.instructors.insertMany(ctx, [instructor('INS-1'), instructor('INS-2')]);
+    });
+
+    it('stores requests whole, finds them, replaces one on save, and deletes them all', async () => {
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-1', 'CLS-A', '2026-12-07'));
+      const assigned = substitution('SUB-1', 'CLS-A', '2026-12-07', { status: 'assigned', substituteId: 'INS-2' });
+      await repos.classSubstitutions.save(ctx, assigned);
+      await repos.classSubstitutions.save(ctx, substitution('SUB-MISSING', 'CLS-A', '2026-12-14'));
+      expect(await repos.classSubstitutions.list(ctx)).toEqual([assigned]);
+      expect(await repos.classSubstitutions.findById(ctx, 'SUB-1')).toEqual(assigned);
+      expect(await repos.classSubstitutions.findById(ctx, 'SUB-MISSING')).toBeNull();
+      await repos.classSubstitutions.deleteAll(ctx);
+      expect(await repos.classSubstitutions.list(ctx)).toEqual([]);
+    });
+
+    it('accepts one request per class and date that is not cancelled, even when they race', async () => {
+      const race = await settle(['SUB-1', 'SUB-2', 'SUB-3'].map((id) => repos.classSubstitutions.insert(ctx, substitution(id, 'CLS-A', '2026-12-07'))));
+      expect(race.fulfilled).toHaveLength(1);
+      const [first] = await repos.classSubstitutions.list(ctx);
+      await expect(repos.classSubstitutions.insert(ctx, substitution('SUB-9', 'CLS-A', '2026-12-07'))).rejects.toThrow(DuplicateKeyError);
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-OTHER-DAY', 'CLS-A', '2026-12-09'));
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-OTHER-CLASS', 'CLS-B', '2026-12-07'));
+      await repos.classSubstitutions.save(ctx, { ...first, status: 'cancelled' });
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-9', 'CLS-A', '2026-12-07'));
+      expect(await repos.classSubstitutions.list(ctx)).toHaveLength(4);
+    });
+
+    it('names classes and instructors that exist', async () => {
+      const refused = [
+        substitution('SUB-1', 'CLS-MISSING', '2026-12-07'),
+        substitution('SUB-1', 'CLS-A', '2026-12-07', { instructorId: 'INS-MISSING' }),
+        substitution('SUB-1', 'CLS-A', '2026-12-07', { substituteId: 'INS-MISSING', status: 'assigned' })
+      ];
+      for (const request of refused) await expect(repos.classSubstitutions.insert(ctx, request)).rejects.toThrow();
+      await expect(repos.classes.insertMany(ctx, [studioClass('CLS-C', { instructorId: 'INS-MISSING' })])).rejects.toThrow();
+      expect(await repos.classSubstitutions.list(ctx)).toEqual([]);
+
+      await repos.classSubstitutions.insert(ctx, substitution('SUB-1', 'CLS-A', '2026-12-07'));
+      await expect(repos.classes.deleteAll(ctx)).rejects.toThrow();
+      await expect(repos.instructors.deleteAll(ctx)).rejects.toThrow();
+      expect(await repos.instructors.list(ctx)).toHaveLength(2);
+    });
+  });
+
   describe('class bookings', () => {
     beforeEach(() => parents(ctx));
 
@@ -473,7 +704,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await settle(attempts)).toMatchObject({ fulfilled: [undefined], rejected: 5 });
       expect(await repos.classBookings.count(ctx)).toBe(1);
       await expect(repos.classBookings.insert(ctx, booking('MEM-2', 'CLS-A', (await repos.classBookings.list(ctx))[0].id)))
-        .rejects.toThrow();
+        .rejects.toThrow(DuplicateKeyError);
     });
 
     it('lets exactly one concurrent request claim a cancellation', async () => {
@@ -518,36 +749,36 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.classWaitlist.count(ctx)).toBe(0);
     });
 
-    it('records cancellation, promotion, and position, and finds only a waiting entry', async () => {
+    it('records cancellation, promotion, and position, and finds an entry whatever its status', async () => {
       const entry = waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:00:00.000Z', { position: 2 });
       await repos.classWaitlist.insert(ctx, entry);
       await repos.classWaitlist.setPosition(ctx, entry.id, 1);
       expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A')).toEqual({ ...entry, position: 1 });
 
       await repos.classWaitlist.markPromoted(ctx, entry.id, '2026-12-02T00:00:00.000Z');
-      expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A')).toBeNull();
-      expect(await repos.classWaitlist.list(ctx))
-        .toEqual([{ ...entry, status: 'promoted', position: 0, promotedAt: '2026-12-02T00:00:00.000Z' }]);
+      expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A'))
+        .toEqual({ ...entry, status: 'promoted', position: 0, promotedAt: '2026-12-02T00:00:00.000Z' });
 
       await repos.classWaitlist.markCancelled(ctx, entry.id, '2026-12-03T00:00:00.000Z');
-      expect((await repos.classWaitlist.list(ctx))[0]).toMatchObject({ status: 'cancelled', cancelledAt: '2026-12-03T00:00:00.000Z' });
-      expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A')).toBeNull();
+      expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A')).toMatchObject({ status: 'cancelled', cancelledAt: '2026-12-03T00:00:00.000Z' });
       expect(await repos.classWaitlist.listWaiting(ctx, 'CLS-A')).toEqual([]);
       expect(await repos.classWaitlist.findForMember(ctx, 'MEM-2', 'CLS-A')).toBeNull();
     });
 
-    it('lets a member wait again after leaving or being promoted, one waiting entry at a time', async () => {
-      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:00:00.000Z', { id: 'WL-1' }));
-      await repos.classWaitlist.markCancelled(ctx, 'WL-1', '2026-12-01T11:00:00.000Z');
-      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T12:00:00.000Z', { id: 'WL-2' }));
-      await repos.classWaitlist.markPromoted(ctx, 'WL-2', '2026-12-01T13:00:00.000Z');
-      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T14:00:00.000Z', { id: 'WL-3' }));
-      expect((await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A'))!.id).toBe('WL-3');
-      expect(await repos.classWaitlist.count(ctx)).toBe(3);
-
-      await expect(repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T15:00:00.000Z', { id: 'WL-4' })))
-        .rejects.toBeInstanceOf(DuplicateKeyError);
-      expect(await repos.classWaitlist.count(ctx)).toBe(3);
+    it('lets a member who left, or was promoted, wait again, and finds the waiting entry, else the newest', async () => {
+      const { classWaitlist } = repos;
+      const find = async () => (await classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A'))!.id;
+      await classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:00:00.000Z', { id: 'WL-LEFT' }));
+      await classWaitlist.markCancelled(ctx, 'WL-LEFT', '2026-12-01T11:00:00.000Z');
+      await classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-02T10:00:00.000Z', { id: 'WL-PROMOTED' }));
+      await expect(classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-02T10:00:00.000Z', { id: 'WL-TWICE' }))).rejects.toThrow(DuplicateKeyError);
+      await classWaitlist.markPromoted(ctx, 'WL-PROMOTED', '2026-12-02T11:00:00.000Z');
+      expect(await find()).toBe('WL-PROMOTED');
+      // The waiting entry wins over a newer one that is not.
+      await classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-11-30T10:00:00.000Z', { id: 'WL-WAITING' }));
+      expect(await find()).toBe('WL-WAITING');
+      expect(ids(await classWaitlist.listWaiting(ctx, 'CLS-A'))).toEqual(['WL-WAITING']);
+      expect(await classWaitlist.count(ctx)).toBe(3);
     });
 
     it('accepts exactly one of several concurrent waitlist entries for the same member and class', async () => {
@@ -579,8 +810,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
     it('accepts one enrollment per member and per id', async () => {
       await repos.enrollments.insert(ctx, enrollment('ENR-1', 'MEM-1'));
-      await expect(repos.enrollments.insert(ctx, enrollment('ENR-2', 'MEM-1'))).rejects.toThrow();
-      await expect(repos.enrollments.insert(ctx, enrollment('ENR-1', 'MEM-2'))).rejects.toThrow();
+      await expect(repos.enrollments.insert(ctx, enrollment('ENR-2', 'MEM-1'))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.enrollments.insert(ctx, enrollment('ENR-1', 'MEM-2'))).rejects.toThrow(DuplicateKeyError);
       expect(await repos.enrollments.list(ctx)).toEqual([enrollment('ENR-1', 'MEM-1')]);
     });
   });
@@ -625,12 +856,12 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
 
     it('keeps emails unique: on insert, under concurrency, and on save', async () => {
-      await expect(repos.users.insert(ctx, user('USR-TWIN', 'staff@example.test'))).rejects.toThrow();
-      await expect(repos.users.insert(ctx, user('USR-STAFF', 'other@example.test'))).rejects.toThrow();
+      await expect(repos.users.insert(ctx, user('USR-TWIN', 'staff@example.test'))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.users.insert(ctx, user('USR-STAFF', 'other@example.test'))).rejects.toThrow(DuplicateKeyError);
       const attempts = Array.from({ length: 6 }, (_, index) => repos.users.insert(ctx, user(`USR-NEW-${index}`, 'new@example.test')));
       expect(await settle(attempts)).toMatchObject({ fulfilled: [undefined], rejected: 5 });
 
-      await expect(repos.users.save(ctx, user('USR-STAFF', 'admin@example.test'))).rejects.toThrow();
+      await expect(repos.users.save(ctx, user('USR-STAFF', 'admin@example.test'))).rejects.toThrow(DuplicateKeyError);
       expect(await repos.users.findById(ctx, 'USR-STAFF')).toEqual(user('USR-STAFF', 'staff@example.test'));
       expect(await repos.users.count(ctx)).toBe(5);
     });
@@ -644,7 +875,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.sessions.insert(ctx, session('hash-4', 'USR-2', '2026-12-31T00:00:00.000Z'));
       expect(await repos.sessions.findByTokenHash(ctx, 'hash-1')).toEqual(session('hash-1', 'USR-1', '2026-12-01T00:00:00.000Z'));
       expect(await repos.sessions.findByTokenHash(ctx, 'hash-missing')).toBeNull();
-      await expect(repos.sessions.insert(ctx, session('hash-1', 'USR-3', '2026-12-31T00:00:00.000Z'))).rejects.toThrow();
+      await expect(repos.sessions.insert(ctx, session('hash-1', 'USR-3', '2026-12-31T00:00:00.000Z'))).rejects.toThrow(DuplicateKeyError);
 
       await repos.sessions.deleteExpiredForUser(ctx, 'USR-1', '2026-12-15T00:00:00.000Z');
       expect(await repos.sessions.findByTokenHash(ctx, 'hash-1')).toBeNull();
@@ -747,8 +978,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
     it('rejects a batch with a taken asset id or tag code, storing none of it', async () => {
       const [asset, other] = seedAssets;
       await repos.facilityAssets.insertMany(ctx, [asset]);
-      await expect(repos.facilityAssets.insertMany(ctx, [other, { ...asset, tagCode: 'NEW-TAG' }])).rejects.toThrow();
-      await expect(repos.facilityAssets.insertMany(ctx, [other, { ...other, id: 'AST-NEW', tagCode: asset.tagCode }])).rejects.toThrow();
+      await expect(repos.facilityAssets.insertMany(ctx, [other, { ...asset, tagCode: 'NEW-TAG' }])).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.facilityAssets.insertMany(ctx, [other, { ...other, id: 'AST-NEW', tagCode: asset.tagCode }])).rejects.toThrow(DuplicateKeyError);
       expect(await repos.facilityAssets.list(ctx)).toEqual([asset]);
     });
   });
@@ -769,8 +1000,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.maintenanceTickets.update(ctx, 'TKT-MISSING', { status: 'Closed' });
       expect(await repos.maintenanceTickets.findById(ctx, 'TKT-MISSING')).toBeNull();
 
-      await expect(repos.maintenanceTickets.insert(ctx, ticket)).rejects.toThrow();
-      await expect(repos.maintenanceTickets.insertMany(ctx, [{ ...ticket, id: 'TKT-OTHER' }, ticket])).rejects.toThrow();
+      await expect(repos.maintenanceTickets.insert(ctx, ticket)).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.maintenanceTickets.insertMany(ctx, [{ ...ticket, id: 'TKT-OTHER' }, ticket])).rejects.toThrow(DuplicateKeyError);
       expect(await repos.maintenanceTickets.findById(ctx, 'TKT-OTHER')).toBeNull();
       await repos.maintenanceTickets.deleteAll(ctx);
       expect(await repos.maintenanceTickets.count(ctx)).toBe(0);
@@ -803,7 +1034,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.orientationRequests.save(ctx, confirmed);
       expect(await repos.orientationRequests.findPendingForMember(ctx, 'MEM-1')).toBeNull();
       expect((await repos.orientationRequests.listForMember(ctx, 'MEM-1')).find((request) => request.id === 'ORI-2')).toEqual(confirmed);
-      await expect(repos.orientationRequests.insert(ctx, orientation('ORI-3', 'MEM-4'))).rejects.toThrow();
+      await expect(repos.orientationRequests.insert(ctx, orientation('ORI-3', 'MEM-4'))).rejects.toThrow(DuplicateKeyError);
 
       await repos.orientationRequests.deleteForMember(ctx, 'MEM-1');
       expect(ids(await repos.orientationRequests.list(ctx))).toEqual(['ORI-3']);
@@ -982,7 +1213,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
         await tx.license.saveLegacyLicense({ sku: 'AFTER' });
         await tx.users.insert(ctx, user('USR-1', 'one@example.test'));
         await tx.users.insert(ctx, user('USR-2', 'one@example.test'));
-      })).rejects.toThrow();
+      })).rejects.toThrow(DuplicateKeyError);
 
       expect(byId(await repos.members.list(ctx))).toEqual(byId([kept, changed, removed]));
       expect((await repos.classes.findById(ctx, 'CLS-A'))!.spotsLeft).toBe(2);
@@ -1001,7 +1232,10 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.members.insertMany(tenant, [...seedMembers, { ...seedMembers[0], id: 'MEM-1' }]);
       await repos.locations.insert(tenant, location('LOC-SECOND', tenant.tenantId));
       await repos.settings.saveStudioProfile(tenant, { name: `Studio ${tenant.tenantId}` } as never);
+      await repos.rooms.insertMany(tenant, [room('ROOM-1')]);
+      await repos.instructors.insertMany(tenant, [instructor('INS-1')]);
       await repos.classes.insertMany(tenant, seedClasses);
+      await repos.classSubstitutions.insert(tenant, substitution('SUB-1', seedClasses[0].id, '2026-12-07'));
       await repos.classBookings.insert(tenant, booking('MEM-1', seedClasses[0].id));
       await repos.classWaitlist.insert(tenant, waitlistEntry('MEM-1', seedClasses[1].id, '2026-12-01T10:00:00.000Z'));
       await repos.enrollments.insert(tenant, enrollment('ENR-1', 'MEM-1'));
@@ -1022,6 +1256,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.locations.list(tenant)).toEqual([location(MAIN, tenant.tenantId)]);
       expect(await repos.settings.getStudioProfile(tenant)).toBeNull();
       expect(await repos.classes.list(tenant)).toEqual([]);
+      expect(await repos.rooms.list(tenant)).toEqual([]);
+      expect(await repos.instructors.list(tenant)).toEqual([]);
+      expect(await repos.classSubstitutions.list(tenant)).toEqual([]);
       expect(await repos.classBookings.list(tenant)).toEqual([]);
       expect(await repos.classWaitlist.list(tenant)).toEqual([]);
       expect(await repos.enrollments.findByMember(tenant, 'MEM-1')).toBeNull();
@@ -1063,7 +1300,11 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.orientationRequests.deleteAll(tenantB);
       await repos.maintenanceTickets.deleteAll(tenantB);
       await repos.members.deleteAll(tenantB);
+      await repos.classes.save(tenantB, { ...seedClasses[0], name: 'Tenant B' });
+      await repos.classSubstitutions.deleteAll(tenantB);
       await repos.classes.deleteAll(tenantB);
+      await repos.rooms.deleteAll(tenantB);
+      await repos.instructors.deleteAll(tenantB);
       await repos.enrollments.deleteAll(tenantB);
       await repos.users.delete(tenantB, 'USR-1');
       await repos.sessions.deleteForUser(tenantB, 'USR-1');
@@ -1075,7 +1316,10 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.classBookings.findForMember(ctx, 'MEM-1', seedClasses[0].id)).toMatchObject({ cancellationStarted: false });
       expect(await repos.locations.count(ctx)).toBe(2);
       expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: `Studio ${ctx.tenantId}` });
-      expect(await repos.classes.count(ctx)).toBe(seedClasses.length);
+      expect(byId(await repos.classes.list(ctx))).toEqual(byId(seedClasses));
+      expect(await repos.rooms.list(ctx)).toHaveLength(1);
+      expect(await repos.instructors.list(ctx)).toHaveLength(1);
+      expect(await repos.classSubstitutions.list(ctx)).toHaveLength(1);
       expect(await repos.classWaitlist.count(ctx)).toBe(1);
       expect(await repos.enrollments.count(ctx)).toBe(1);
       expect(await repos.users.count(ctx)).toBe(1);

@@ -1,6 +1,6 @@
-// The shapes shared with the API come from the API contract (contract/api-contract.ts, copied here as
-// ./contract.ts). Change them there, then run `npm run contract:sync`. Only UI-only types belong in this file.
-export * from './contract';
+// The types the UI shares with the API. They are defined once, in contract/api-contract.d.ts (see the note there on
+// changing them). Below are the types only the UI uses.
+export type * from '../../../contract/api-contract';
 
 export interface ToastMessage {
   id: string;

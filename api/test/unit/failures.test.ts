@@ -5,7 +5,6 @@
 // which turns that method of the adapter into a failing one.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { DuplicateKeyError, type Repositories } from '../../src/application/persistence.js';
-import { DUPLICATE_RECORD_MESSAGE } from '../../src/routes/errors.js';
 import { ApiClient } from '../helpers/client.js';
 import { activeMember, createStaff, enrollmentBody, MEMBER_PASSWORD, signInAdmin, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { failNthCall, failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
@@ -51,7 +50,7 @@ describe('access-pass signing key creation', () => {
     failWhen(repos.settings, 'insertAccessPassKey');
     const response = await member.client.get('/api/access/pass');
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ success: false, error: 'Access pass could not be issued', requestId: response.headers.get('x-request-id') });
+    expect(response.body).toEqual({ success: false, error: 'Access pass could not be issued' });
   });
 
   it('uses the key stored by a concurrent request when its own insert loses the race', async () => {
@@ -91,6 +90,9 @@ const cases: FailureCase[] = [
   { route: 'GET /api/classes', as: () => new ApiClient(server.baseUrl), repo: 'classes', method: 'list' },
   { route: 'GET /api/classes/bookings/me', as: () => member.client, repo: 'classBookings', method: 'listForMember' },
   { route: 'GET /api/classes/waitlist/me', as: () => member.client, repo: 'classWaitlist', method: 'listWaitingForMember' },
+  { route: 'GET /api/classes/cancelled/me', as: () => member.client, repo: 'classes', method: 'list' },
+  { route: 'GET /api/schedule', as: () => staff, repo: 'rooms', method: 'list' },
+  { route: 'POST /api/schedule/rooms', as: () => staff, body: () => ({ name: 'Annex' }), repo: 'rooms', method: 'insertMany' },
   { route: 'GET /api/classes/CLS-3/waitlist', as: () => staff, repo: 'classWaitlist', method: 'listWaiting' },
   { route: 'POST /api/classes/CLS-3/waitlist', as: () => member.client, repo: 'classes', method: 'findById' },
   { route: 'DELETE /api/classes/CLS-3/waitlist', as: () => member.client, repo: 'classWaitlist', method: 'findForMember' },
@@ -128,10 +130,17 @@ const cases: FailureCase[] = [
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'settings', method: 'saveStudioProfile' },
   { route: 'GET /api/support/diagnostics', as: () => admin, repo: 'members', method: 'count' },
   { route: 'GET /api/support/export', as: () => admin, repo: 'members', method: 'list' },
-  // License verification failures answer 503.
+  // The admin-write check in requireAuth answers 503 when the (retired) license cannot be verified.
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'license', method: 'getLegacyLicense', status: 503 },
-  { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'license', method: 'getLegacyLicense', status: 503 },
-  { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'license', method: 'getLegacyLicense', status: 503 }
+  // Checks of the plan's features and limits.
+  { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'plans', method: 'findByCode' },
+  { route: 'PUT /api/studio', as: () => admin, body: () => ({ partnerGyms: [] }), repo: 'plans', method: 'findByCode' },
+  { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'usage', method: 'get' },
+  { route: 'POST /api/auth/users', as: () => admin, body: () => ({ email: uniqueEmail('staff'), password: 'suite-staff-password-1', role: 'staff' }), repo: 'usage', method: 'get' },
+  { route: 'GET /api/locations', as: () => admin, repo: 'locations', method: 'list' },
+  { route: 'POST /api/locations', as: () => admin, body: () => ({ name: 'Second site' }), repo: 'usage', method: 'get' },
+  { route: 'PATCH /api/locations/LOC-1', as: () => admin, body: () => ({ name: 'Second site' }), repo: 'locations', method: 'list' },
+  { route: 'GET /api/plan', as: () => admin, repo: 'usage', method: 'get' }
 ];
 
 describe.each(cases)('$route when $repo.$method fails', ({ route, as, body, repo, method, when, status = 500 }) => {
@@ -144,61 +153,86 @@ describe.each(cases)('$route when $repo.$method fails', ({ route, as, body, repo
     expect(response.status, response.text).toBe(status);
     expect(response.body.success).toBe(false);
     expect(typeof response.body.error).toBe('string');
-    // The injected error's own text never reaches the client.
-    expect(response.text).not.toMatch(/Injected failure/);
-    if (status === 500) expect(response.body.requestId).toBe(response.headers.get('x-request-id'));
   });
 });
 
-describe('safe error messages', () => {
-  // A 500 answers with the route's fixed message, never the thrown error's text.
+describe('error details', () => {
+  it.each(cases.filter(({ status }) => status === undefined))('$route keeps them out of the answer when $repo.$method fails, and logs them under the request id', async (failure: FailureCase) => {
+    const [verb, rawPath] = failure.route.split(' ');
+    const path = rawPath.replace(':member', member.memberId).replace(':staff', staffId);
+    const payload = failure.body ? await failure.body() : verb === 'GET' || verb === 'DELETE' ? undefined : {};
+    const error = new Error('connect ECONNREFUSED db.internal:5432 secret detail');
+    failWhen(repos[failure.repo] as object, failure.method as never, failure.when, error);
+    const response = await failure.as().request(verb, path, payload);
+    expect(response.status, response.text).toBe(500);
+    expect(response.text).not.toContain('secret detail');
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`[${response.headers.get('x-request-id')}] ${verb} /api/`), error);
+  });
+});
+
+describe('losing a race for a unique key', () => {
+  const emailTaken = 'An account already exists for this email address';
+  const races: Array<FailureCase & { message: string }> = [
+    { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'users', method: 'insert', message: emailTaken },
+    { route: 'POST /api/auth/users', as: () => admin, body: () => ({ email: uniqueEmail('race'), password: MEMBER_PASSWORD, role: 'staff' }), repo: 'users', method: 'insert', message: emailTaken },
+    { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'classBookings', method: 'insert', message: 'You already have a reservation for this class' }
+  ];
+
+  it.each(races)('answers $route with 409', async (race) => {
+    failWhen(repos[race.repo] as object, race.method as never, undefined, new DuplicateKeyError('unique constraint some_internal_key'));
+    const [verb, path] = race.route.split(' ');
+    const response = await race.as().request(verb, path, race.body ? await race.body() : undefined);
+    expect(response.status, response.text).toBe(409);
+    expect(response.body).toEqual({ success: false, error: race.message });
+  });
+
+  it('stores one of several staff accounts created at once with one email, and answers the others with 409', async () => {
+    const account = { email: uniqueEmail('twin'), password: MEMBER_PASSWORD, role: 'staff' };
+    const answers = await Promise.all(Array.from({ length: 4 }, () => admin.post('/api/auth/users', account)));
+    expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409, 409, 409]);
+  });
+
+  it('stores one of several enrollments made at once with one email, and answers the others with 409', async () => {
+    const enrollment = enrollmentBody();
+    const answers = await Promise.all(Array.from({ length: 4 }, () => new ApiClient(server.baseUrl).post('/api/enrollments', enrollment)));
+    expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409, 409, 409]);
+  });
+});
+
+describe('error messages that cannot be read', () => {
+  // The answer is the same fixed text whatever was thrown.
   it.each([
     ['GET', '/api/facility/assets', 'facilityAssets', 'list', 'Facility assets could not be loaded'],
     ['GET', '/api/facility/tickets', 'maintenanceTickets', 'list', 'Maintenance tickets could not be loaded'],
     ['GET', '/api/facility/summary', 'facilityAssets', 'list', 'Maintenance summary could not be generated'],
     ['POST', '/api/facility/tickets', 'facilityAssets', 'findById', 'Maintenance ticket could not be created'],
     ['PATCH', '/api/facility/tickets/T/status', 'maintenanceTickets', 'findById', 'Maintenance ticket could not be updated'],
-    ['POST', '/api/facility/assets/AST-1001/report', 'facilityAssets', 'findById', 'Issue report could not be created'],
-    ['GET', '/api/members', 'members', 'list', 'Members could not be loaded'],
-    ['GET', '/api/classes', 'classes', 'list', 'Classes could not be loaded']
-  ] as const)('%s %s answers its fixed message, not the database error', async (verb, path, repo, method, message) => {
-    failWhen(repos[repo] as object, method as never, undefined, new Error('relation "members" does not exist'));
+    ['POST', '/api/facility/assets/AST-1001/report', 'facilityAssets', 'findById', 'Issue report could not be created']
+  ] as const)('%s %s falls back to a fixed message when the error has none', async (verb, path, repo, method, message) => {
+    failWhen(repos[repo] as object, method as never, undefined, new Error(''));
     const body = verb === 'GET' ? undefined : { assetId: 'AST-1001', issueType: 'x', description: 'y', status: 'Closed' };
     const response = await staff.request(verb, path, body);
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ success: false, error: message, requestId: response.headers.get('x-request-id') });
+    expect(response.body.error).toBe(message);
   });
 
   it.each([
     ['/api/support/diagnostics', 'members', 'count', 'Support diagnostics could not be generated'],
     ['/api/support/export', 'members', 'list', 'Customer data export could not be generated']
-  ] as const)('GET %s answers its fixed message when something other than an Error is thrown', async (path, repo, method, message) => {
+  ] as const)('GET %s falls back to a fixed message when something other than an Error is thrown', async (path, repo, method, message) => {
     failWhen(repos[repo] as object, method as never, undefined, 'not an Error object');
     const response = await admin.get(path);
     expect(response.status).toBe(500);
     expect(response.body.error).toBe(message);
-  });
-
-  it('answers 409 when a write loses a race for a unique key', async () => {
-    failWhen(repos.users, 'insert', undefined, new DuplicateKeyError('duplicate key value violates unique constraint "tenant_users_email"', 'tenant_users_email'));
-    const response = await admin.post('/api/auth/users', { email: uniqueEmail('race'), password: 'suite-staff-password-1', role: 'staff' });
-    expect(response.status, response.text).toBe(409);
-    expect(response.body).toEqual({ success: false, error: DUPLICATE_RECORD_MESSAGE });
-  });
-
-  it('gives every response its own request id', async () => {
-    const [first, second] = await Promise.all([admin.get('/api/health'), admin.get('/api/health')]);
-    expect(first.headers.get('x-request-id')).toMatch(/^[0-9a-f-]{36}$/);
-    expect(first.headers.get('x-request-id')).not.toBe(second.headers.get('x-request-id'));
-    const ignored = await fetch(`${server.baseUrl}/api/health`, { headers: { 'X-Request-Id': 'chosen-by-client' } });
-    expect(ignored.headers.get('x-request-id')).not.toBe('chosen-by-client');
   });
 });
 
 describe('middleware failures', () => {
   it('passes a session lookup failure to the error handler (500)', async () => {
     failWhen(repos.sessions, 'findByTokenHash');
-    expect((await admin.get('/api/auth/me')).status).toBe(500);
+    const response = await admin.get('/api/auth/me');
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ success: false, error: 'The request could not be completed' });
   });
 
   it('fails sign-out with 500 when the session cannot be removed', async () => {
@@ -206,19 +240,7 @@ describe('middleware failures', () => {
     failWhen(repos.sessions, 'deleteByTokenHash');
     const response = await client.post('/api/auth/logout');
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ success: false, error: 'Sign-out failed', requestId: response.headers.get('x-request-id') });
-  });
-
-  it('answers 503 when the license cannot be verified for a partner-network edit', async () => {
-    // The first license read is the admin-write check in requireAuth; the second is the route's own.
-    failNthCall(repos.license, 'getLegacyLicense', 2);
-    expect((await admin.put('/api/studio', { partnerGyms: [] })).status).toBe(503);
-  });
-
-  it('answers 503 when studio capacity cannot be verified before creating the studio', async () => {
-    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
-    failNthCall(repos.license, 'getLegacyLicense', 2);
-    expect((await admin.put('/api/studio', { name: 'New studio' })).status).toBe(503);
+    expect(response.body).toEqual({ success: false, error: 'Sign-out failed' });
   });
 
   it('keeps both parts of the studio record when saving one of them fails', async () => {

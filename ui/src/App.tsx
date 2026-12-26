@@ -20,52 +20,85 @@ export const App: React.FC = () => {
   // /t/{slug}/join opens enrollment; the address follows the wizard (see openEnrollment).
   const [isEnrollmentOpen, setIsEnrollmentOpen] = useState(isJoinAddress);
   const [isStudioMissing, setIsStudioMissing] = useState(false);
+  // Why the signed-in user's data could not be loaded. The app shows this instead of an empty or old list.
+  const [loadError, setLoadError] = useState('');
   const toastIdSequence = useRef(0);
 
   const loadUserData = useCallback(async (authenticatedUser: AuthenticatedUser) => {
-    const [loadedMembers, loadedStudio] = await Promise.all([
-      authenticatedUser.role === 'member' && authenticatedUser.memberId
-        ? apiService.getMember(authenticatedUser.memberId).then((member) => member ? [member] : [])
-        : apiService.getMembers(),
+    if (authenticatedUser.role !== 'member') {
+      setMembers(await apiService.getMembers());
+      return;
+    }
+    const [member, loadedStudio] = await Promise.all([
+      authenticatedUser.memberId ? apiService.getMember(authenticatedUser.memberId) : undefined,
       apiService.getStudioDetails()
     ]);
-    setMembers(loadedMembers);
+    setMembers(member ? [member] : []);
     setStudio(loadedStudio);
   }, []);
 
-  useEffect(() => {
-    async function restoreSession() {
-      setIsLoading(true);
-      const online = await apiService.checkHealth();
-      setIsApiOnline(online);
-      if (!await apiService.tenantExists()) {
-        setIsStudioMissing(true);
-        setIsLoading(false);
-        return;
-      }
-      try {
-        const session = await apiService.getCurrentUser();
-        const loadedStudio = await apiService.getStudioDetails();
-        setStudio(loadedStudio);
-        // A session of another studio is not used at this studio's address: its visitor signs in here.
-        if (session && session.tenantSlug === tenantSlug()) {
-          setUser(session.user);
-          await loadUserData(session.user);
-        }
-      } catch (error) {
-        console.error('Failed to restore the authenticated session', error);
-      }
+  const showLoadError = useCallback((error: unknown) => {
+    console.error('The studio data could not be loaded', error);
+    setMembers([]);
+    setStudio(null);
+    setLoadError(error instanceof Error ? error.message : 'Please try again.');
+    setIsApiOnline(apiService.isApiOnline);
+  }, []);
+
+  /** Loads the user's data, then shows their view, or the error when it cannot be loaded. */
+  const openUserView = useCallback(async (authenticatedUser: AuthenticatedUser) => {
+    setIsLoading(true);
+    setLoadError('');
+    try {
+      await loadUserData(authenticatedUser);
+    } catch (error) {
+      showLoadError(error);
+    }
+    setUser(authenticatedUser);
+    setIsLoading(false);
+  }, [loadUserData, showLoadError]);
+
+  const restoreSession = useCallback(async () => {
+    const online = await apiService.checkHealth();
+    setIsApiOnline(online);
+    if (!await apiService.tenantExists()) {
+      setIsStudioMissing(true);
       setIsLoading(false);
+      return;
+    }
+    try {
+      const session = await apiService.getCurrentUser();
+      // A session of another studio is not used at this studio's address: its visitor signs in here.
+      if (session && session.tenantSlug === tenantSlug()) {
+        await openUserView(session.user);
+      } else {
+        setUser(null);
+      }
+    } catch (error) {
+      showLoadError(error);
+    }
+    setIsLoading(false);
+  }, [openUserView, showLoadError]);
+
+  useEffect(() => {
+    async function start() {
+      await restoreSession();
     }
 
-    void restoreSession();
-  }, [loadUserData]);
+    void start();
+  }, [restoreSession]);
+
+  /** Starts over from the server's state, after a failed load or a demo reset. */
+  const reload = async () => {
+    setIsLoading(true);
+    setLoadError('');
+    await restoreSession();
+  };
 
   const handleLogin = async (email: string, password: string) => {
     const session = await apiService.login(email, password);
-    setUser(session.user);
-    await loadUserData(session.user);
     setIsApiOnline(true);
+    await openUserView(session.user);
   };
 
   const handleLogout = async () => {
@@ -74,6 +107,7 @@ export const App: React.FC = () => {
       setUser(null);
       setMembers([]);
       setStudio(null);
+      setLoadError('');
       setIsApiOnline(true);
     } catch (error) {
       addToast('Sign-out failed', error instanceof Error ? error.message : 'Unable to end the session.', 'error');
@@ -104,12 +138,21 @@ export const App: React.FC = () => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
+  /** Reloads the directory after a saved change. If that fails, the change stands, and the old list must not stay. */
+  const refreshMembers = async () => {
+    try {
+      setMembers(await apiService.getMembers());
+      setIsApiOnline(apiService.isApiOnline);
+    } catch (error) {
+      showLoadError(error);
+    }
+  };
+
   // Admin / Member Handler: Update Member
   const handleUpdateMember = async (id: string, updates: Partial<Member>) => {
     const updated = await apiService.updateMember(id, updates);
     if (user?.role === 'member') setMembers([updated]);
-    else setMembers(await apiService.getMembers());
-    setIsApiOnline(apiService.isApiOnline);
+    else await refreshMembers();
   };
 
   const handleMemberChanged = (member: Member) => {
@@ -135,10 +178,7 @@ export const App: React.FC = () => {
     try {
       const target = members.find((m) => m.id === id);
       await apiService.deleteMember(id);
-      const remaining = await apiService.getMembers();
-      setMembers(remaining);
-      setIsApiOnline(apiService.isApiOnline);
-
+      await refreshMembers();
       addToast(
         'Membership Cancelled',
         `Removed record for ${target?.name || id}.`,
@@ -153,9 +193,7 @@ export const App: React.FC = () => {
   const handleQuickRenew = async (member: Member) => {
     try {
       const updated = await apiService.quickRenew(member.id, 1);
-      const refreshed = await apiService.getMembers();
-      setMembers(refreshed);
-      setIsApiOnline(apiService.isApiOnline);
+      await refreshMembers();
       addToast(
         'Offline payment recorded',
         `Extended ${member.name}'s membership through ${updated.membership.endDate}.`,
@@ -179,30 +217,28 @@ export const App: React.FC = () => {
   // Reset Demo Data
   const handleResetData = async () => {
     const confirmed = window.confirm(
-      'Reset this studio to the demo data? This permanently deletes every member, member sign-in, enrollment, booking, waitlist entry, orientation request, equipment record, and maintenance ticket, and replaces the studio details. Staff accounts and branding are kept. It cannot be undone.'
+      'Reset this studio to the demo data? This permanently deletes every member, member sign-in, enrollment, booking, waitlist entry, orientation request, class, room, instructor, substitute request, equipment record, and maintenance ticket, and replaces them and the studio details with sample data. Staff accounts and branding are kept. It cannot be undone.'
     );
     if (!confirmed) return;
     try {
-      const { members: defaultMembers, studio: defaultStudio } = await apiService.resetData();
-      setMembers(defaultMembers);
-      setStudio(defaultStudio);
-      setIsApiOnline(apiService.isApiOnline);
-      addToast('Database Reset', 'Restored initial stub gym members and studio details.', 'info');
+      await apiService.resetData();
     } catch {
       addToast('Error', 'Failed to reset database.', 'error');
+      return;
     }
+    addToast('Database Reset', 'Restored initial stub gym members and studio details.', 'info');
+    await reload();
   };
 
   const handleEnrollmentCompleted = (result: EnrollmentResult) => {
+    setIsApiOnline(true);
     if (user?.role === 'admin' || user?.role === 'staff') {
       void loadUserData(user).catch((error: unknown) => {
         addToast('Enrollment saved', error instanceof Error ? error.message : 'Member directory refresh failed.', 'warning');
       });
     } else {
-      setMembers([result.member]);
-      setUser(result.user);
+      void openUserView(result.user);
     }
-    setIsApiOnline(true);
   };
 
   return (
@@ -233,6 +269,12 @@ export const App: React.FC = () => {
             <p style={{ color: 'var(--text-secondary)', marginTop: '0.5rem' }}>
               Loading member profiles and studio configurations.
             </p>
+          </div>
+        ) : loadError ? (
+          <div className="empty-state" role="alert">
+            <h3>The studio's data could not be loaded</h3>
+            <p style={{ color: 'var(--text-secondary)', margin: '0.5rem 0 1.25rem' }}>{loadError}</p>
+            <button className="btn-primary" onClick={() => { void reload(); }}>Try again</button>
           </div>
         ) : !user ? (
           <LoginScreen onLogin={handleLogin} onJoin={() => openEnrollment(true)} />

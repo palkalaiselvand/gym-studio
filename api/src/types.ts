@@ -1,3 +1,3 @@
-// The shapes shared with the SPA come from the API contract (contract/api-contract.ts, copied here as
-// ./contract.ts). Change them there, then run `npm run contract:sync`.
-export * from './contract.js';
+// The types the API shares with the UI. They are defined once, in contract/api-contract.d.ts (see the note there on
+// changing them). Types that never leave the API do not belong in the contract: keep them in the module that owns them.
+export type * from '../../contract/api-contract.js';

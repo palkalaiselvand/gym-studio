@@ -156,16 +156,29 @@ describe('capacity, waitlist, and promotion', () => {
     expect((await admin.get(`/api/classes/${SMALL_CLASS}/waitlist`)).body.data).toEqual([]);
   });
 
-  it('answers 404 when a member leaves a waitlist they already left', async () => {
+  it('answers 404 when leaving a waitlist you already left, or were promoted from', async () => {
+    expect((await third.client.delete(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(404);
     expect((await fourth.client.delete(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(404);
   });
 
-  it('lets a member who left a waitlist rejoin it at the back', async () => {
+  it('lets a member who left a waitlist rejoin it, once', async () => {
     const rejoin = await fourth.client.post(`/api/classes/${SMALL_CLASS}/waitlist`);
     expect(rejoin.status, rejoin.text).toBe(200);
     expect(rejoin.body.data.position).toBe(1);
     expect((await fourth.client.post(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(409);
-    expect((await fourth.client.delete(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(200);
+    expect((await fourth.client.get('/api/classes/waitlist/me')).body.data).toEqual([SMALL_CLASS]);
+  });
+
+  it('lets a promoted member who cancelled their booking join again', async () => {
+    // `third` was promoted from the waitlist above. Their cancellation promotes `fourth` into the spot.
+    const cancelled = await third.client.post(`/api/classes/${SMALL_CLASS}/cancel`);
+    expect(cancelled.body.data.promotedMemberId).toBe(fourth.memberId);
+    const rejoin = await third.client.post(`/api/classes/${SMALL_CLASS}/waitlist`);
+    expect(rejoin.status, rejoin.text).toBe(200);
+    // Promoted a second time.
+    expect((await fourth.client.post(`/api/classes/${SMALL_CLASS}/cancel`)).body.data.promotedMemberId).toBe(third.memberId);
+    expect((await third.client.get('/api/classes/bookings/me')).body.data).toEqual([SMALL_CLASS]);
+    expect((await third.client.get('/api/classes/waitlist/me')).body.data).toEqual([]);
   });
 
   it('frees the spot without promotion when the waitlist is empty', async () => {

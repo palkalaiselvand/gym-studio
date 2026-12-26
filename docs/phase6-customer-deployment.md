@@ -73,9 +73,7 @@ The customer admin signs into the app, opens **Branding & localization**, and im
 
 The service derives active, grace-period, and expired state from the signed dates. An expired or missing license blocks admin write operations except license renewal, sign-out, access verification, member check-in, and facility incident/maintenance operations. Member self-service, read access, and safety-critical access are not license-gated. On tampered/malformed persisted license data, admin writes fail closed with an explicit service error; access/check-in/facility handling remains available.
 
-The API enforces SKU feature entitlements on class booking/waitlist creation, branding changes, and edits to partner-network, merchant-perk, and loyalty data. Member enrollment is rejected when the licensed member cap is reached; concurrent enrollment attempts reserve capacity before writing, the demo seed reset checks its target data against the cap, and existing members are grandfathered when a lower-cap license is imported. A new studio record is checked against the studio cap, although the current data model and API expose only one studio record and do not yet support managing multiple studios.
-
-Feature enforcement is limited to those existing API surfaces: facility safety/maintenance workflows remain available, and there are no distinct API surfaces yet for `advanced-admin` or `support-portal`. Treat the SKU matrix as enforced only for the explicitly listed operations, not as a complete product-wide feature gate.
+The license's SKU features and caps are no longer enforced (issue #22): a tenant's plan decides its features and its limits on seats, locations, and members. Only the license's status still matters, as described above.
 
 ## Backup, restore, update, and rollback
 

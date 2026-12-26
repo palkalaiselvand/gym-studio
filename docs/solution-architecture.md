@@ -42,7 +42,7 @@ The current repository is a prototype. It has React/TypeScript and Express/TypeS
 2. **Primary database:** PostgreSQL (open-source; a compatible managed PostgreSQL service is acceptable because the vendor operates the platform) is the single shared system of record for all tenants' operational, booking, membership, and financial state. A document-file database (the prototype's NeDB) is not suitable for the required concurrency, transactional, and isolation guarantees.
 3. **Background work:** Durable PostgreSQL-backed queue (pg-boss or equivalent) for scheduled jobs and outbox dispatch. Avoid requiring Redis or Kafka for baseline operation. Jobs carry and set tenant context explicitly.
 4. **Identity:** Database-backed authentication (scrypt password hashes, opaque HttpOnly session cookies, CSRF tokens) continues. Tenant users and platform users are separate account types with separate sessions. OIDC/SSO and MFA can be added later behind an identity port. Enforce application authorization in the API regardless of the identity source.
-5. **Service/API:** Node.js LTS, TypeScript strict mode, Express (upgrade to 5 by a controlled change), REST/JSON API.
+5. **Service/API:** Node.js LTS, TypeScript strict mode, Express 5, REST/JSON API.
 6. **Tenant boundary:** The tenant (studio business) is the data-isolation boundary within one shared database, as specified in §7.4. `location_id` scopes records within a tenant; it is not a security boundary in the first release.
 7. **Payments:** Hosted payment fields/redirect flow and provider tokens only; no raw card or bank-account data on platform servers.
 8. **No silent data fallback:** Local browser storage may support explicitly labeled demo/read-only behavior, but it must not impersonate successful server-side mutations or become a production system of record.
@@ -251,7 +251,7 @@ The following is the recommended stack; versions must be pinned in lockfiles and
 | Area | Recommendation | Notes |
 |---|---|---|
 | Runtime | Node.js 24 LTS, TypeScript strict mode | Align API, worker, and shared packages on one runtime/compiler policy. |
-| API | Express 5, REST/JSON, OpenAPI 3.1 | The API runs on Express 5 (since 2026-12-24). |
+| API | Express 5, REST/JSON, OpenAPI 3.1 | The API runs on Express 5 since 2026-12 (#62); OpenAPI is still to do. |
 | Validation | Zod (or equivalent schema library) | Validate all external input and environment configuration at boundaries. |
 | Database | PostgreSQL 17+ (shared, multi-tenant) | Open-source. A compatible managed PostgreSQL service is acceptable for the vendor-operated platform; the local development profile uses the open-source container image. Pin a tested major version. |
 | Database access | `pg` + SQL-first repositories **inside the PostgreSQL adapter only**; versioned SQL migrations with `node-pg-migrate` or equivalent | Keep locking, exclusion constraints, RLS policies, indexes, and transaction semantics explicit. No driver or SQL usage outside `infrastructure/persistence/postgres`. |
@@ -344,6 +344,7 @@ The PRD's HIPAA/GDPR/CCPA references are design constraints, not proof of legal 
 | `sessions` | `tenant_sessions`, `platform_sessions` | tenant / platform |
 | `members`, `enrollments`, `access_passes`, `orientation_requests` | same names, tenant-owned | tenant |
 | `classes`, `class_bookings`, `class_waitlist` | tenant-owned, `classes.location_id` | tenant + location |
+| `rooms`, `instructors`, `class_substitutions` (added after NeDB) | tenant-owned, `rooms.location_id`; `classes` has an exclusion constraint against overlapping use of a room | tenant + location |
 | `facility_assets`, `maintenance_tickets` | tenant-owned, `location_id` | tenant + location |
 | license state (`license.ts`, stored in `config`) | `plans` + tenant plan/overrides/status; license code removed | platform |
 
@@ -627,11 +628,11 @@ Other prototype gaps to close along the way:
 
 - Request validation, safe API errors, per-tenant rate limits, and secret/config validation.
 - Replace class `spotsLeft` read-modify-write with transactional booking records and database-enforced capacity constraints.
-- Remove silent browser-local mutation fallback from production mode; only enable explicit demo behavior behind a build/runtime flag with non-production sample data.
+- **Done (#68):** The browser-local fallback is removed in every build, so no flag is needed: an API failure shows an error, never sample or cached data.
 - Add transactional audit/outbox, idempotency, financial ledgers, and webhook verification before billing and cross-system workflows.
 - Replace `console` logging with Pino and add redaction/correlation; do not log request bodies or health data.
 - Add integration tests using PostgreSQL and security/tenant-isolation tests before adopting prototype endpoints as contracts.
-- Normalize the frontend/API domain vocabulary and create a generated or shared, versioned API contract rather than duplicating independently evolving types.
+- **Done (#67):** The API and the UI share one versioned contract, `contract/api-contract.d.ts` (types only), instead of duplicating independently evolving types.
 
 ## 22. Reference product requirements
 

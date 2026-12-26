@@ -1,11 +1,6 @@
-import {
-  createHash,
-  randomBytes,
-  scrypt as scryptCallback,
-  timingSafeEqual
-} from 'node:crypto';
+import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { repositories, type SessionRecord, type UserRepository } from './application/persistence.js';
+import { DuplicateKeyError, repositories, type SessionRecord, type UserRepository } from './application/persistence.js';
 import {
   anonymousContext,
   DEFAULT_TENANT_ID,
@@ -14,8 +9,9 @@ import {
   type TenantContext,
   type UserRole
 } from './application/tenancy.js';
-import { getLicense, type LicenseConfig, type LicenseFeature } from './license.js';
-import type { AuthenticatedUser } from './contract.js';
+import { clearCookie, hasCsrfToken, isExpired, isWrite, newSession, readCookie, setCookie, tokenHash, type SessionCookie } from './http/session-cookie.js';
+import { getLicense, type LicenseConfig } from './license.js';
+import type { AuthenticatedUser } from './types.js';
 
 export type { UserRole } from './application/tenancy.js';
 
@@ -27,18 +23,14 @@ function deriveKey(password: string, salt: Buffer, keyLength: number): Promise<B
     });
   });
 }
-const SESSION_COOKIE = 'gym_session';
-const SESSION_DURATION_MS = 12 * 60 * 60 * 1000;
+const SESSION_COOKIE: SessionCookie = { name: 'gym_session', path: '/' };
 
-// The signed-in user as the API returns it: a contract type, so the SPA reads the same shape.
-export type { AuthenticatedUser } from './contract.js';
+export type { AuthenticatedUser };
 
 declare global {
   namespace Express {
     interface Request {
       authUser?: AuthenticatedUser;
-      /** A fresh id for every request (set in server.ts), sent back as X-Request-Id and logged with failures. */
-      requestId?: string;
       authSession?: SessionRecord;
       /**
        * The tenant the request acts for: its session's (set by requireAuth) or its public URL's (set for
@@ -57,9 +49,8 @@ export function tenantContext(req: Request): TenantContext {
   return req.authUser ? userContext(req.authUser, req.tenantId!) : anonymousContext(req.tenantId);
 }
 
-function tokenHash(token: string): string {
-  return createHash('sha256').update(token).digest('hex');
-}
+/** Checked when no account matches, so that the answer takes as long as for a wrong password. */
+export const DUMMY_PASSWORD_HASH = `00000000000000000000000000000000:${'0'.repeat(128)}`;
 
 export async function hashPassword(password: string): Promise<string> {
   if (password.length < 12 || password.length > 128) {
@@ -89,7 +80,7 @@ export async function createMemberAccount(
 ): Promise<string> {
   const normalizedEmail = email.trim().toLowerCase();
   const existing = await users.findByEmail(ctx, normalizedEmail);
-  if (existing) throw new Error('An account already exists for this email address');
+  if (existing) throw new DuplicateKeyError('An account already exists for this email address');
   const id = `USR-${randomBytes(16).toString('hex')}`;
   await users.insert(ctx, {
     id,
@@ -104,34 +95,15 @@ export async function createMemberAccount(
   return id;
 }
 
-function setSessionCookie(res: Response, token: string): void {
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader(
-    'Set-Cookie',
-    `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${Math.floor(SESSION_DURATION_MS / 1000)}${secure}`
-  );
-}
-
 export async function startSession(ctx: TenantContext, userId: string, res: Response): Promise<string> {
-  const token = randomBytes(32).toString('base64url');
-  const csrfToken = randomBytes(32).toString('base64url');
-  const expiresAt = new Date(Date.now() + SESSION_DURATION_MS).toISOString();
-  await repositories().sessions.insert(ctx, { tokenHash: tokenHash(token), csrfToken, userId, expiresAt });
+  const { token, session } = newSession(userId);
+  await repositories().sessions.insert(ctx, session);
   // The cookie names the session's tenant, so the session is looked up there: "<tenant id>.<token>".
-  setSessionCookie(res, `${ctx.tenantId}.${token}`);
-  return csrfToken;
+  setCookie(res, SESSION_COOKIE, `${ctx.tenantId}.${token}`);
+  return session.csrfToken;
 }
 
-export function clearSessionCookie(res: Response): void {
-  const secure = process.env.NODE_ENV === 'production' ? '; Secure' : '';
-  res.setHeader('Set-Cookie', `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0${secure}`);
-}
-
-function getSessionToken(req: Request): string | undefined {
-  const cookie = req.headers.cookie?.split(';').map((part) => part.trim())
-    .find((part) => part.startsWith(`${SESSION_COOKIE}=`));
-  return cookie?.slice(SESSION_COOKIE.length + 1);
-}
+export const clearSessionCookie = (res: Response): void => clearCookie(res, SESSION_COOKIE);
 
 function canRunWithoutActiveLicense(path: string): boolean {
   return path === '/api/license' ||
@@ -144,7 +116,7 @@ function canRunWithoutActiveLicense(path: string): boolean {
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
-    const cookie = getSessionToken(req);
+    const cookie = readCookie(req, SESSION_COOKIE);
     if (!cookie) {
       res.status(401).json({ success: false, error: 'Authentication required' });
       return;
@@ -161,7 +133,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     const ctx = anonymousContext(tenantId);
     const { sessions, users } = repositories();
     const session = await sessions.findByTokenHash(ctx, tokenHash(token));
-    if (!session || Date.parse(session.expiresAt) <= Date.now()) {
+    if (!session || isExpired(session)) {
       if (session) await sessions.deleteByTokenHash(ctx, session.tokenHash);
       clearSessionCookie(res);
       res.status(401).json({ success: false, error: 'Session expired; sign in again' });
@@ -185,19 +157,15 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     req.authSession = session;
     req.tenantId = tenantId;
 
-    if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
-      const csrfToken = req.header('x-csrf-token');
-      if (!csrfToken || csrfToken.length !== session.csrfToken.length ||
-        !timingSafeEqual(Buffer.from(csrfToken), Buffer.from(session.csrfToken))) {
-        res.status(403).json({ success: false, error: 'CSRF validation failed' });
-        return;
-      }
+    if (isWrite(req) && !hasCsrfToken(req, session)) {
+      res.status(403).json({ success: false, error: 'CSRF validation failed' });
+      return;
     }
 
     const path = req.originalUrl.split('?')[0];
     if (
       req.authUser.role === 'admin' &&
-      !['GET', 'HEAD', 'OPTIONS'].includes(req.method) &&
+      isWrite(req) &&
       !canRunWithoutActiveLicense(path)
     ) {
       let license: LicenseConfig;
@@ -225,30 +193,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
   }
 }
 
-export function requireLicenseFeature(feature: LicenseFeature) {
-  return async (_req: Request, res: Response, next: NextFunction): Promise<void> => {
-    try {
-      const license = await getLicense();
-      if (!license.features.includes(feature)) {
-        res.status(403).json({
-          success: false,
-          error: `This feature is not included in the deployment's ${license.sku} license.`
-        });
-        return;
-      }
-      next();
-    } catch (error) {
-      console.error(`Unable to verify deployment license for feature ${feature}`, error);
-      res.status(503).json({
-        success: false,
-        error: 'The deployment license could not be verified; retry after the license configuration is checked.'
-      });
-    }
-  };
-}
-
 export function optionalAuth(req: Request, res: Response, next: NextFunction): void {
-  if (!getSessionToken(req)) {
+  if (!readCookie(req, SESSION_COOKIE)) {
     next();
     return;
   }

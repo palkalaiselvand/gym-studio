@@ -37,10 +37,11 @@ Pending work is tracked on the GitHub Project [Gym Studio SaaS Roadmap](https://
 - Payment processing remains explicitly deferred to Phase 7. Do not implement payment collection, card tokenization, recurring billing, settlement, or revenue reconciliation unless the task explicitly targets the final Phase 7 work.
 - Keep the current no-payment architecture intact. Any feature work should preserve the existing membership lifecycle semantics and offline/manual payment confirmation patterns.
 - Phase ordering matters more than feature richness. If there is a next phase, implement only that phase’s slice instead of broadening scope prematurely.
-- Validation is build + UI lint + test type-check + `npm run test:coverage` (Vitest; integration tests in `api/test/integration/`, unit tests in `api/test/unit/`, the repository contract suite in `api/test/contract/`). CI runs them as a pipeline: Build (every push) → Main unit tests (after a merge to main) → Smoke and regression (placeholders), plus PR unit tests on pull requests into main. See "CI pipeline" in `CLAUDE.md`. The integration tests are black-box (they start the real API against a temp data dir and use HTTP only) and are the parity baseline for milestones 6.1–6.3: they must keep passing unchanged. See `CLAUDE.md` for how the tests work.
+- Validation is build + UI lint + test type-check + `npm run test:coverage` (Vitest; integration tests in `api/test/integration/`, unit tests in `api/test/unit/`, the repository contract suite in `api/test/contract/`). CI runs them as a pipeline: Build (every push) → Main unit tests (after a merge to main) → Smoke and regression (`scripts/stack-checks.mjs` against the built stack), plus PR unit tests on pull requests into main. See "CI pipeline" in `CLAUDE.md`. The integration tests are black-box (they start the real API against a temp data dir and use HTTP only) and are the parity baseline for milestones 6.1–6.3: they must keep passing unchanged. See `CLAUDE.md` for how the tests work.
 - **100% test coverage is mandatory for API and UI code** (lines, statements, functions, and branches; enforced by `api/.c8rc.json`, `ui/vitest.config.ts`, and CI). Write the tests in the same change as the code, covering every outcome: success, validation errors, authorization failures, 404s, failure paths, and (in the UI) loading, empty, and error states. Never lower the thresholds or add exclusions. Use ignore comments (`c8 ignore` in the API, `v8 ignore … -- @preserve` in the UI) only for genuinely unreachable code, with a comment saying why. Tests must never touch a real database: they use `TEST_DATABASE_URL` with throwaway schemas. See `CLAUDE.md`.
 - **Git workflow:** always start from the latest `main` (`git switch main && git fetch --prune origin && git pull --ff-only`), create a feature branch (`feat/…`, `fix/…`, `test/…`, `ci/…`, `docs/…`, `chore/…`), push it, open a pull request into `main` (`gh pr create --base main`), and turn on auto-merge (`gh pr merge --auto --merge`). `main` is protected and merges only when **Build and lint** and **tests / Unit tests** pass. Never commit to `main` directly.
 - **Tenant isolation is non-negotiable** (from milestone 6.3): the tenant comes from the server session or URL slug, never the request body. Tenant-owned repository methods take a `TenantContext`. Every tenant-scoped endpoint has a cross-tenant isolation test. Platform users never read tenant member data. Demo reset and seed operations only touch demo tenants.
+- **Platform console and plans** (milestone 6.4): platform routes (`/api/platform/*`) go through `platformAction` (`api/src/platform-action.ts`), which checks the platform session and role and writes the append-only audit log; they return tenant metadata and counts only. Plan features are checked with `requirePlanFeature`, and seats, locations, and members are claimed (`api/src/application/plans.ts`) in the unit of work that adds them. See `CLAUDE.md`.
 - **Persistence decoupling** (from milestone 6.1): business logic, routes, and jobs use repository ports only. Database driver or SQL code lives only in `infrastructure/persistence/<adapter>/`.
 
 ## Project structure
@@ -50,11 +51,10 @@ Pending work is tracked on the GitHub Project [Gym Studio SaaS Roadmap](https://
 - `api/src/application/persistence.ts` defines the repository ports, the unit of work, and the registry; `api/src/application/tenancy.ts` defines `TenantContext`.
 - `api/src/infrastructure/persistence/postgres/` owns the PostgreSQL repositories (`index.ts`) and the schema migrations (`migrations.ts`).
 - `api/src/application/data-setup.ts` owns startup preparation, the admin bootstrap, seeding, and the demo reset, through the ports.
-- `api/src/types.ts` defines backend domain model types.
+- `contract/api-contract.d.ts` is the shared, versioned API contract: every type the API and the UI exchange. `api/src/types.ts` and `ui/src/types/index.ts` re-export it.
 - `ui/src/App.tsx` owns global state and orchestration.
 - `ui/src/components/admin/` and `ui/src/components/member/` contain view logic and feature UI.
-- `ui/src/services/apiService.ts` and `ui/src/services/storageService.ts` are the integration points for all API and offline-cache access.
-- `ui/src/types/index.ts` mirrors API-facing types used by the client.
+- `ui/src/services/apiService.ts` is the integration point for all API access. `ui/src/services/storageService.ts` is the only module that touches localStorage; the app stores no studio or member data in the browser.
 
 ## Coding standards for this repo
 
@@ -62,8 +62,9 @@ Pending work is tracked on the GitHub Project [Gym Studio SaaS Roadmap](https://
 - Route paths are relative to the mounted prefix. Example: `/` in the member router maps to `/api/members`.
 - Use NodeNext module resolution in API TypeScript files. Keep `.js` extensions on relative imports.
 - Preserve the API response envelope in all endpoints: usually `{ success, data }` or `{ success, error }`.
-- Update both backend and frontend type definitions when a contract changes.
-- Keep persistence and offline-fallback behavior centralized in the service layer instead of embedding localStorage or custom fetch logic inside components.
+- When a contract changes, edit `contract/api-contract.d.ts`, raise its `ApiContractVersion`, and fix the API and the UI in the same change.
+- Keep API access centralized in the service layer instead of embedding localStorage or custom fetch logic inside components. When the API fails, show the error; never fall back to sample or cached records.
+- Read request bodies, queries, and ids only through the zod schemas in `api/src/http/schemas.ts` (`readBody`, `readQuery`, `pathId`), and answer failures through `respondToError` (`api/src/http/errors.ts`); never send an unexpected error's message to the client. New environment variables are checked in `api/src/config.ts`.
 - Keep seed changes in `database/seeds/`.
 - When a feature is full-stack, update both the API and UI in the same change; do not leave backend/API work or front-end state mismatched.
 - Prefer implementing the minimum meaningful slice needed for the chosen phase instead of creating a broad, speculative framework.
@@ -114,7 +115,7 @@ Run from the repository root unless a command explicitly changes directory:
 | All tests without coverage | `npm test` (or `npm run test:api` / `npm run test:ui`) |
 | Type-check the tests | `npm run typecheck:test --prefix api` and `--prefix ui` |
 
-CI (`.github/workflows/`): **Build** compiles and lints on every push; **PR unit tests** runs the API and UI suites, each with its 100% coverage gate, on pull requests into main; **Main unit tests** runs it after Build passes on main; **Smoke and regression** (placeholders for now) runs after that passes.
+CI (`.github/workflows/`): **Build** compiles and lints on every push; **PR unit tests** runs the API and UI suites, each with its 100% coverage gate, on pull requests into main; **Main unit tests** runs it after Build passes on main; **Smoke and regression** runs `scripts/stack-checks.mjs` against the stack built from `compose.local.yaml` after that passes.
 
 ## Final rule for contributions
 

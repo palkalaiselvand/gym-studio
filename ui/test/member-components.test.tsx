@@ -223,6 +223,16 @@ describe('ClassScheduleView', () => {
     expect(screen.getByText('Class 1')).toBeInTheDocument();
   });
 
+  it('shows what the instructor teaches, and who stands in on coming dates', () => {
+    render(<ClassScheduleView bookedClassIds={[]} classes={[
+      { ...cls('1'), instructorSpecialties: ['HIIT', 'Pilates'], substitutes: [{ date: '2026-12-28', trainer: 'Asha Rao' }] },
+      { ...cls('2'), instructorSpecialties: [] }
+    ]} />);
+    expect(card('Class 1')).toHaveTextContent('Instructor: Coach (teaches HIIT, Pilates)');
+    expect(card('Class 1')).toHaveTextContent('On 2026-12-28: Asha Rao stands in');
+    expect(card('Class 2')).not.toHaveTextContent(/teaches|stands in/);
+  });
+
   it('books, cancels, joins, and leaves waitlists through the matching handler', async () => {
     const handlers = {
       onBookClass: vi.fn().mockResolvedValue(true),
@@ -231,7 +241,7 @@ describe('ClassScheduleView', () => {
       onLeaveWaitlist: vi.fn().mockResolvedValue(true)
     };
     render(<ClassScheduleView classes={[cls('open'), cls('booked', { spotsLeft: 3 }), cls('full', { spotsLeft: 0 }), cls('waiting', { spotsLeft: 0 })]} bookedClassIds={['booked']} waitlistedClassIds={['waiting']} {...handlers} />);
-    expect(within(card('Class booked')).getByText('2 spots available')).toBeInTheDocument();
+    expect(within(card('Class booked')).getByText('3 spots available')).toBeInTheDocument();
     expect(within(card('Class waiting')).getByText('Waitlist active')).toBeInTheDocument();
     await userEvent.click(within(card('Class open')).getByRole('button', { name: 'Book Spot' }));
     await userEvent.click(within(card('Class booked')).getByRole('button', { name: 'Booked' }));

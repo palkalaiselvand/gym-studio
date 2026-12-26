@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { FacilityOperationsPanel } from '../src/components/admin/FacilityOperationsPanel';
 import { MemberDeleteModal } from '../src/components/admin/MemberDeleteModal';
 import { OrientationRequestsPanel } from '../src/components/admin/OrientationRequestsPanel';
@@ -8,7 +8,7 @@ import { StatsOverview } from '../src/components/admin/StatsOverview';
 import { TeamAccessPanel } from '../src/components/admin/TeamAccessPanel';
 import { apiService } from '../src/services/apiService';
 import type { FacilityAsset, MaintenanceTicket, OrientationRequest, StaffAccount } from '../src/types';
-import { daysFromToday, makeMember } from './helpers';
+import { daysFromToday, makeMember, makePlanSummary } from './helpers';
 
 /** A promise the test resolves or rejects later. */
 function deferred<T>() {
@@ -193,6 +193,10 @@ describe('OrientationRequestsPanel', () => {
 });
 
 describe('TeamAccessPanel', () => {
+  beforeEach(() => {
+    vi.spyOn(apiService, 'getPlanSummary').mockResolvedValue(makePlanSummary());
+  });
+
   const account = (id: string, active = true, role: StaffAccount['role'] = 'staff'): StaffAccount => ({ id, email: `${id}@x.co`, role, studioId: 's', active, createdAt: 'c' });
 
   it('lists accounts and goes back to the directory', async () => {
@@ -214,6 +218,8 @@ describe('TeamAccessPanel', () => {
     first.unmount();
     const second = render(<TeamAccessPanel onBack={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Forbidden');
+    expect(await screen.findByText('The account list is not available. Refresh the page to try again.')).toBeInTheDocument();
+    expect(screen.queryByText('No staff accounts have been created.')).not.toBeInTheDocument();
     second.unmount();
     render(<TeamAccessPanel onBack={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Staff accounts could not be loaded.');

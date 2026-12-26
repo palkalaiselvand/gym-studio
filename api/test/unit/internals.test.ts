@@ -1,6 +1,6 @@
 // States and inputs no public API call can produce: accounts without a membership, profiles deleted
 // behind live logins, forged-but-signed access passes, waitlist entries for deleted members, requests
-// with no body at all (what Express 5 sends), races, and clock-dependent behavior. The in-process
+// with no parsed body at all, races, and clock-dependent behavior. The in-process
 // server shares its repositories with the test, so the test can create these states directly.
 import { createHash, createHmac, randomBytes } from 'node:crypto';
 import crypto from 'node:crypto';
@@ -17,7 +17,7 @@ import facilityRouter from '../../src/routes/facility.js';
 import membersRouter from '../../src/routes/members.js';
 import orientationsRouter from '../../src/routes/orientations.js';
 import { ApiClient, signIn } from '../helpers/client.js';
-import { activeMember, createStaff, setLicense, signInAdmin, todayUtc, addDays, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
+import { activeMember, createStaff, signInAdmin, todayUtc, addDays, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import type { Member } from '../../src/types.js';
 
@@ -264,9 +264,7 @@ describe('waitlist promotion edge cases', () => {
 
     const cancelled = await booker.client.post('/api/classes/CLS-1/cancel');
     expect(cancelled.body.data.promotedMemberId).toBeNull();
-    expect(await repos.classWaitlist.findForMember(ctx, holder.memberId, 'CLS-1')).toBeNull();
-    const entries = (await repos.classWaitlist.list(ctx)).filter((entry) => entry.memberId === holder.memberId && entry.classId === 'CLS-1');
-    expect(entries.map((entry) => entry.status)).toEqual(['cancelled']);
+    expect((await repos.classWaitlist.findForMember(ctx, holder.memberId, 'CLS-1'))!.status).toBe('cancelled');
   });
 
   it('promotes nobody when the freed spot is already gone again', async () => {
@@ -316,25 +314,17 @@ describe('studio record', () => {
     expect((await new ApiClient(server.baseUrl).get('/api/studio')).status).toBe(404);
   });
 
-  it('creates the studio record when none exists, within the licensed studio limit', async () => {
+  it('creates the studio record when none exists, around the location the tenant already has', async () => {
     const profile = await repos.settings.getStudioProfile(ctx);
     const [mainBefore] = await repos.locations.list(ctx);
-    // The main location already counts against the cap (one studio on STARTER).
-    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
-    const blocked = await admin.put('/api/studio', { name: 'Second Studio' });
-    expect(blocked.status).toBe(403);
-    expect(blocked.body.error).toBe('The deployment has reached its licensed studio limit.');
-
-    await setLicense(admin, { sku: 'GROWTH', maxStudios: 3, features: ['member-directory', 'class-booking', 'facility-ops', 'brand-customization', 'network-roaming'] });
     vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
     const created = await admin.put('/api/studio', { name: 'Second Studio', phone: '555-0199' });
     expect(created.status, created.text).toBe(200);
     expect(created.body.data).toMatchObject({ name: 'Second Studio', phone: '555-0199' });
-    // The tenant's main location is reused, not duplicated.
+    // Reused, not duplicated: STARTER, which the tenant is on, allows one location.
     expect(await repos.locations.list(ctx)).toEqual([{ ...mainBefore, phone: '555-0199' }]);
     await repos.settings.saveStudioProfile(ctx, profile!);
     await repos.locations.save(ctx, mainBefore);
-    await setLicense(admin);
   });
 
   it('exports no studio record when there is none', async () => {
@@ -419,8 +409,8 @@ describe('lifecycle reconciliation on read and in the background', () => {
 });
 
 describe('requests without a body', () => {
-  // Express 4's JSON parser always sets req.body to {}; Express 5 (the architecture's target) leaves it
-  // undefined when there is no body. This app mounts the real routers without a body parser.
+  // Express leaves req.body undefined when a request has no body. This app mounts the real routers without a
+  // body parser, so the body is undefined whatever the client sends.
   let noBodyServer: Server;
   let base: string;
   let member: EnrolledMember;
@@ -458,6 +448,14 @@ describe('requests without a body', () => {
     expect((await as(admin).post(`${path}/activate`)).status).toBe(400);
     expect((await as(admin).post(`${path}/renew`)).status).toBe(400);
     expect((await as(admin).patch(`${path}/duplicate-review`)).status).toBe(400);
+  });
+
+  it('records a check-in, and leaves the member as they are on an edit', async () => {
+    const path = `/api/members/${member.memberId}`;
+    expect((await as(staff).post(`${path}/check-in`)).status).toBe(200);
+    const before = (await admin.get(path)).body.data;
+    for (const client of [staff, member.client]) expect((await as(client).put(path)).status).toBe(200);
+    expect((await admin.get(path)).body.data).toEqual(before);
   });
 
   it('answers facility, orientation, account, enrollment, and access routes sensibly', async () => {

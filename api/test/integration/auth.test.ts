@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient, signIn } from '../helpers/client.js';
-import { activeMember, createStaff, signInAdmin, STAFF_PASSWORD } from '../helpers/fixtures.js';
+import { activeMember, createStaff, setPlan, signInAdmin, STAFF_PASSWORD } from '../helpers/fixtures.js';
 import { ADMIN, startServer, type TestServer } from '../helpers/server.js';
 
 let server: TestServer;
 
 beforeAll(async () => {
   server = await startServer();
+  await setPlan(server, { maxSeats: 20 }); // More staff accounts than STARTER includes
 });
 
 afterAll(async () => {
@@ -18,7 +19,6 @@ describe('health and envelope', () => {
     const response = await new ApiClient(server.baseUrl).get('/api/health');
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('online');
-    expect(response.body.apiContractVersion).toMatch(/^\d+\.\d+$/);
   });
 
   it('returns the error envelope for unknown endpoints', async () => {

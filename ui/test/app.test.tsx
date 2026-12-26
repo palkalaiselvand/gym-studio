@@ -75,13 +75,66 @@ describe('restoring the session', () => {
     expect(await screen.findByText('Membership not found')).toBeInTheDocument();
   });
 
-  it('falls back to sign-in when restoring fails, including a member login without a membership', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it('explains when a member login has no membership, without asking for the member directory', async () => {
     session(makeUser('member', { memberId: null }));
-    vi.spyOn(apiService, 'getMembers').mockRejectedValue(new Error('You are not authorized to perform this action'));
     render(<App />);
-    await waitFor(() => expect(error).toHaveBeenCalledWith('Failed to restore the authenticated session', expect.any(Error)));
-    expect(apiService.getMembers).toHaveBeenCalled();
+    expect(await screen.findByText('Membership not found')).toBeInTheDocument();
+    expect(apiService.getMembers).not.toHaveBeenCalled();
+    expect(apiService.getMember).not.toHaveBeenCalled();
+  });
+});
+
+describe('when data cannot be loaded', () => {
+  const failure = async () => within(await screen.findByRole('alert')).getByRole('heading', { name: "The studio's data could not be loaded" });
+
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it('shows the error instead of an empty directory, and loads it on "Try again"', async () => {
+    session(makeUser('admin'));
+    vi.spyOn(apiService, 'getMembers').mockRejectedValueOnce(new Error('The directory is down')).mockRejectedValueOnce('boom').mockResolvedValue([anna]);
+    render(<App />);
+    expect(await failure()).toBeInTheDocument();
+    expect(screen.getByText('The directory is down')).toBeInTheDocument();
+    expect(screen.queryByText('Membership Management')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Please try again.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Anna Admin-View')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('shows the error to a member whose studio cannot be loaded, never sample studio data', async () => {
+    session(makeUser('member', { memberId: 'M-ANNA' }));
+    vi.spyOn(apiService, 'getStudioDetails').mockRejectedValue(new Error('Studio information not found'));
+    render(<App />);
+    expect(await failure()).toBeInTheDocument();
+    expect(screen.getByText('Studio information not found')).toBeInTheDocument();
+    expect(screen.queryByText('Workout Streak')).not.toBeInTheDocument();
+  });
+
+  it('shows the error when the session cannot be checked, then sign-in once it can', async () => {
+    vi.spyOn(apiService, 'getCurrentUser').mockRejectedValueOnce(new Error('The studio service could not be reached.')).mockResolvedValue(null);
+    render(<App />);
+    expect(await failure()).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+  });
+
+  it('shows the error after signing in, and signing out leaves it', async () => {
+    session(null);
+    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio' });
+    vi.spyOn(apiService, 'logout').mockResolvedValue(undefined);
+    vi.spyOn(apiService, 'getMembers').mockRejectedValue(new Error('The directory is down'));
+    render(<App />);
+    await userEvent.type(await screen.findByLabelText('Email address'), 'staff@example.com');
+    await userEvent.type(screen.getByLabelText('Password'), 'long-enough-password');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+    expect(await failure()).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /sign out/i }));
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
 
@@ -211,9 +264,24 @@ describe('admin actions', () => {
     expect(await screen.findByText('Failed to delete member.')).toBeInTheDocument();
   });
 
+  it('reports a saved renewal as saved, and shows the error instead of the old list, when the directory cannot be reloaded', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    vi.spyOn(apiService, 'getMembers').mockResolvedValueOnce([anna]).mockRejectedValueOnce(new Error('The directory is down'));
+    vi.spyOn(apiService, 'quickRenew').mockResolvedValue({ ...anna, membership: { ...anna.membership, endDate: '2099-01-01' } });
+    render(<App />);
+    await screen.findByText('Anna Admin-View');
+    await userEvent.click(within(row('Anna Admin-View')).getByTitle(/renew/i));
+    expect(await screen.findByText("Extended Anna Admin-View's membership through 2099-01-01.")).toBeInTheDocument();
+    expect(screen.queryByText('Renewal failed')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('The directory is down');
+    expect(screen.queryByTitle(/renew/i)).not.toBeInTheDocument();
+  });
+
   it('resets the demo data only after confirmation, and reports failures', async () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
-    const reset = vi.spyOn(apiService, 'resetData').mockResolvedValueOnce({ members: [ben], studio }).mockRejectedValueOnce(new Error('x'));
+    const reset = vi.spyOn(apiService, 'resetData').mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('x'));
+    vi.spyOn(apiService, 'getMembers').mockResolvedValueOnce([anna, ben]).mockResolvedValue([ben]);
     render(<App />);
     await screen.findByText('Anna Admin-View');
     await userEvent.click(screen.getByRole('button', { name: /reset demo data/i }));
@@ -222,6 +290,7 @@ describe('admin actions', () => {
     expect(screen.getByText('Anna Admin-View')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /reset demo data/i }));
     expect(await screen.findByText('Restored initial stub gym members and studio details.')).toBeInTheDocument();
+    expect(await screen.findByText('Ben Pending')).toBeInTheDocument();
     expect(screen.queryByText('Anna Admin-View')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /reset demo data/i }));
     expect(await screen.findByText('Failed to reset database.')).toBeInTheDocument();
@@ -310,7 +379,7 @@ describe('enrollment', () => {
     expect(screen.getByText('member@example.com · member')).toBeInTheDocument();
   });
 
-  it('shows "membership not found" if studio details could not be loaded before enrolling', async () => {
+  it('shows the error, not "membership not found", if the studio cannot be loaded after enrolling', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     session(null);
     vi.spyOn(apiService, 'getStudioDetails').mockRejectedValue(new Error('studio down'));
@@ -319,7 +388,8 @@ describe('enrollment', () => {
     await screen.findByRole('heading', { name: 'Sign in' });
     await userEvent.click(screen.getAllByRole('button', { name: /join the studio/i })[0]);
     await completeWizard();
-    expect(await screen.findByText('Membership not found')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('studio down');
+    expect(screen.queryByText('Membership not found')).not.toBeInTheDocument();
   });
 
   it('refreshes the directory after staff enroll someone, and warns if the refresh fails', { timeout: 60_000 }, async () => {

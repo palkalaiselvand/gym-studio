@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   Search,
   UserPlus,
@@ -8,6 +8,8 @@ import {
   AlertTriangle,
   RefreshCw,
   Users,
+  CalendarDays,
+  MapPin,
   Palette
 } from 'lucide-react';
 import type { FacilityAsset, LicenseConfig, MaintenanceTicket, Member, MembershipStatus } from '../../types';
@@ -17,8 +19,10 @@ import { MemberModal } from './MemberModal';
 import { MemberDeleteModal } from './MemberDeleteModal';
 import { TeamAccessPanel } from './TeamAccessPanel';
 import { BrandingPanel } from './BrandingPanel';
+import { LocationsPanel } from './LocationsPanel';
 import { FacilityOperationsPanel } from './FacilityOperationsPanel';
 import { OrientationRequestsPanel } from './OrientationRequestsPanel';
+import { ClassSchedulePanel } from './ClassSchedulePanel';
 import { useBranding } from '../../branding/branding';
 
 interface AdminDashboardProps {
@@ -67,22 +71,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [memberToDelete, setMemberToDelete] = useState<Member | null>(null);
   const [isTeamAccessOpen, setIsTeamAccessOpen] = useState(false);
   const [isBrandingOpen, setIsBrandingOpen] = useState(false);
-  const [facilityAssets, setFacilityAssets] = useState<FacilityAsset[]>([]);
-  const [maintenanceTickets, setMaintenanceTickets] = useState<MaintenanceTicket[]>([]);
+  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
+  const [isLocationsOpen, setIsLocationsOpen] = useState(false);
+  // Null until loaded, and after a failed load.
+  const [facility, setFacility] = useState<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[] } | null>(null);
+  const [facilityError, setFacilityError] = useState('');
   const [license, setLicense] = useState<LicenseConfig | null>(null);
 
-  useEffect(() => {
-    void (async () => {
-      try {
-        const summary = await apiService.getFacilitySummary();
-        setFacilityAssets(summary.assets ?? []);
-        setMaintenanceTickets(summary.tickets ?? []);
-      } catch {
-        setFacilityAssets([]);
-        setMaintenanceTickets([]);
-      }
-    })();
+  const loadFacility = useCallback(() => {
+    apiService.getFacilitySummary()
+      .then(setFacility)
+      .catch((error: unknown) => setFacilityError(error instanceof Error ? error.message : 'Please try again.'));
   }, []);
+
+  useEffect(loadFacility, [loadFacility]);
 
   useEffect(() => {
     if (!canManageTeam) return;
@@ -247,9 +249,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <span>Enroll New Member</span>
           </button>
         )}
+        <button className="btn-secondary" aria-expanded={isScheduleOpen} onClick={() => setIsScheduleOpen((open) => !open)}>
+          <CalendarDays size={16} /><span>{isScheduleOpen ? 'Hide class schedule' : 'Class schedule'}</span>
+        </button>
         {canManageTeam && (
           <button className="btn-secondary" onClick={() => setIsTeamAccessOpen((open) => !open)}>
             <Users size={16} /><span>{isTeamAccessOpen ? 'Hide team access' : 'Manage team access'}</span>
+          </button>
+        )}
+        {canManageTeam && (
+          <button className="btn-secondary" onClick={() => setIsLocationsOpen((open) => !open)}>
+            <MapPin size={16} /><span>{isLocationsOpen ? 'Hide locations' : 'Locations'}</span>
           </button>
         )}
         {canManageTeam && (
@@ -259,13 +269,20 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
       </div>
 
+      {isScheduleOpen && <ClassSchedulePanel canEdit={canManageMembers} onBack={() => setIsScheduleOpen(false)} onToast={onToast} />}
       {isTeamAccessOpen && canManageTeam && <TeamAccessPanel onBack={() => setIsTeamAccessOpen(false)} />}
+      {isLocationsOpen && canManageTeam && <LocationsPanel onBack={() => setIsLocationsOpen(false)} />}
       {isBrandingOpen && canManageTeam && <BrandingPanel onBack={() => setIsBrandingOpen(false)} onLicenseUpdated={setLicense} />}
 
       {/* Metrics Row */}
       <StatsOverview members={members} />
 
-      <FacilityOperationsPanel assets={facilityAssets} tickets={maintenanceTickets} />
+      <FacilityOperationsPanel
+        assets={facility?.assets}
+        tickets={facility?.tickets}
+        loadError={facilityError}
+        onRetry={() => { setFacilityError(''); loadFacility(); }}
+      />
       {canManageMembers && <OrientationRequestsPanel onToast={onToast} />}
 
       {/* Filter and Search Bar */}

@@ -1,10 +1,13 @@
 import express from 'express';
 import cors from 'cors';
-import { randomUUID } from 'node:crypto';
 import 'dotenv/config';
 import { initializeData } from './application/data-setup.js';
-import { getPersistence, setPersistence, type Persistence } from './application/persistence.js';
+import { getPersistence, setPersistence } from './application/persistence.js';
+import { loadConfig, type Config } from './config.js';
+import { handleError } from './http/errors.js';
+import { assignRequestId, refuseUnstorableText } from './http/request.js';
 import { createPostgresPersistence } from './infrastructure/persistence/postgres/index.js';
+import locationsRouter from './routes/locations.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
@@ -16,65 +19,40 @@ import authRouter from './routes/auth.js';
 import accessRouter from './routes/access.js';
 import facilityRouter from './routes/facility.js';
 import supportRouter from './routes/support.js';
+import scheduleRouter from './routes/schedule.js';
 import orientationsRouter from './routes/orientations.js';
+import planRouter from './routes/plan.js';
 import publicRouter from './routes/public.js';
-import { errorHandler } from './routes/errors.js';
-import { assertValidConfiguration } from './config.js';
-import { API_CONTRACT_VERSION } from './contract.js';
-import { requireObjectBody, requireSingleQueryValues } from './routes/validation.js';
+import platformAuthRouter from './routes/platformAuth.js';
+import platformAuditRouter from './routes/platformAudit.js';
+import platformUsersRouter from './routes/platformUsers.js';
+import platformPlansRouter from './routes/platformPlans.js';
+import platformTenantsRouter from './routes/platformTenants.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
-// Composition root: this module chooses the persistence adapter and registers it before startup.
-// Routes, services, and jobs reach storage only through the ports in application/persistence.ts.
-/** Runs after assertValidConfiguration, so DATABASE_URL is set and valid. */
-function createPersistence(): Persistence {
-  const connectionString = process.env.DATABASE_URL!.trim();
-  // `public` is the deployment default. Tests always set DATABASE_SCHEMA to a throwaway schema
-  // (test/helpers/), so they never share or touch a real one.
-  /* c8 ignore next */
-  const schema = process.env.DATABASE_SCHEMA?.trim() || 'public';
-  return createPostgresPersistence({ connectionString, schema });
+/** The checked settings. The API does not start with wrong ones. */
+function configOrExit(): Config {
+  try {
+    return loadConfig(process.env);
+  } catch (error) {
+    console.error('❌ Failed to start server:', (error as Error).message);
+    process.exit(1);
+  }
 }
 
-/**
- * How many reverse proxies stand between visitors and the API: 1 for nginx alone, 2 for nginx behind a
- * TLS proxy. Express then takes a visitor's address, which sign-in throttling counts by, from
- * X-Forwarded-For. With the default of 0 it ignores that header, because a visitor who reaches the API
- * directly could write any address into it.
- */
-function trustedProxyHops(): number {
-  // assertValidConfiguration has checked it: a single digit, or unset.
-  return Number(process.env.TRUST_PROXY_HOPS?.trim() || '0');
-}
-
+const config = configOrExit();
 const app = express();
-// Tests always set PORT to a free port; 5000 is the local-development default.
-/* c8 ignore next */
-const PORT = process.env.PORT || 5000;
+app.set('trust proxy', config.trustProxyHops);
 
 // Middleware
-// Every request gets its own id, never one the client sends, so log lines cannot be forged or mixed up.
-app.use((req, res, next) => {
-  req.requestId = randomUUID();
-  res.setHeader('X-Request-Id', req.requestId);
-  next();
-});
-const allowedOrigins = new Set(
-  (process.env.UI_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean)
-);
+app.use(assignRequestId);
 app.use(cors({
-  // A disallowed origin gets a normal response without CORS headers, so the browser blocks it;
-  // passing an error here would answer 500.
-  origin(origin, callback) {
-    callback(null, origin !== undefined && allowedOrigins.has(origin) ? origin : false);
-  },
+  // An origin that is not allowed gets the normal response without CORS headers, so its browser refuses to
+  // show it to the page. Protection against cross-site writes is the CSRF token, not this list.
+  origin: (origin, callback) => callback(null, origin !== undefined && config.uiOrigins.has(origin)),
   credentials: true
 }));
-app.use(express.json({ limit: '256kb' }));
-app.use(requireObjectBody, requireSingleQueryValues);
+app.use(express.json({ limit: '256kb', reviver: refuseUnstorableText }));
 
 // Health Check Endpoint
 app.get('/api/health', (_req, res) => {
@@ -82,8 +60,7 @@ app.get('/api/health', (_req, res) => {
     status: 'online',
     timestamp: new Date().toISOString(),
     service: 'Gym Studio Management API',
-    database: getPersistence().description,
-    apiContractVersion: API_CONTRACT_VERSION
+    database: getPersistence().description
   });
 });
 
@@ -99,22 +76,34 @@ app.use('/api/auth', authRouter);
 app.use('/api/access', accessRouter);
 app.use('/api/facility', facilityRouter);
 app.use('/api/support', supportRouter);
+app.use('/api/schedule', scheduleRouter);
 app.use('/api/orientations', orientationsRouter);
+app.use('/api/plan', planRouter);
+app.use('/api/locations', locationsRouter);
 app.use('/api/public/t/:slug', publicRouter);
+// The vendor's console: platform sessions only (platform-auth.ts).
+app.use('/api/platform/auth', platformAuthRouter);
+app.use('/api/platform/audit', platformAuditRouter);
+app.use('/api/platform/users', platformUsersRouter);
+app.use('/api/platform/plans', platformPlansRouter);
+app.use('/api/platform/tenants', platformTenantsRouter);
 
 // 404 Handler
 app.use((_req, res) => {
   res.status(404).json({ success: false, error: 'Endpoint not found' });
 });
-app.use(errorHandler);
+
+// Everything no route handled: unreadable requests, failed session lookups, and bugs.
+app.use(handleError);
 
 // Initialize Database & Start Server
 async function startServer() {
+  const { port } = config;
   try {
-    assertValidConfiguration(process.env);
-    app.set('trust proxy', trustedProxyHops());
     console.log('🚀 Connecting to PostgreSQL...');
-    setPersistence(createPersistence());
+    // Composition root: this module chooses the persistence adapter and registers it before startup.
+    // Routes, services, and jobs reach storage only through the ports in application/persistence.ts.
+    setPersistence(createPostgresPersistence({ connectionString: config.databaseUrl, schema: config.databaseSchema }));
     await initializeData();
     await processMembershipLifecycle();
     const lifecycleTimer = setInterval(() => {
@@ -124,13 +113,18 @@ async function startServer() {
     }, 60_000);
     lifecycleTimer.unref();
 
-    app.listen(PORT, () => {
+    app.listen(port, (error) => {
+      // Express reports a failure to listen (for example, a port in use) here.
+      if (error) {
+        console.error(`❌ Failed to listen on port ${port}:`, error);
+        process.exit(1);
+      }
       console.log(`\n======================================================`);
-      console.log(`🏋️  Gym Studio API Server Running on port ${PORT}`);
-      console.log(`📍  URL: http://localhost:${PORT}`);
-      console.log(`🩺  Health: http://localhost:${PORT}/api/health`);
-      console.log(`📋  Members: http://localhost:${PORT}/api/members`);
-      console.log(`🏢  Studio: http://localhost:${PORT}/api/studio`);
+      console.log(`🏋️  Gym Studio API Server Running on port ${port}`);
+      console.log(`📍  URL: http://localhost:${port}`);
+      console.log(`🩺  Health: http://localhost:${port}/api/health`);
+      console.log(`📋  Members: http://localhost:${port}/api/members`);
+      console.log(`🏢  Studio: http://localhost:${port}/api/studio`);
       console.log(`======================================================\n`);
     });
   } catch (error) {

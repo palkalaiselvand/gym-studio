@@ -13,7 +13,7 @@ import { dropSchemas, newTestSchema, testDatabaseUrl } from './database.js';
 //    Tests that need different settings set them before importing src/.
 const schema = newTestSchema();
 for (const key of [
-  'PORT', 'ADMIN_EMAIL', 'ADMIN_PASSWORD', 'UI_ORIGINS', 'TRUST_PROXY_HOPS', 'STUDIO_ID', 'LICENSE_PUBLIC_KEY', 'APP_VERSION',
+  'PORT', 'ADMIN_EMAIL', 'ADMIN_PASSWORD', 'PLATFORM_ADMIN_EMAIL', 'PLATFORM_ADMIN_PASSWORD', 'UI_ORIGINS', 'TRUST_PROXY_HOPS', 'STUDIO_ID', 'LICENSE_PUBLIC_KEY', 'APP_VERSION',
   'MONGODB_URI', 'SEED_PROFILE', 'DATABASE_URL', 'DATABASE_SCHEMA', 'DATA_DIR'
 ]) {
   delete process.env[key];

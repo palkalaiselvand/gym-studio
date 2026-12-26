@@ -21,16 +21,19 @@ import type {
   ClassBooking,
   ClassBookingRepository,
   ClassRepository,
+  ClassSubstitutionRepository,
   ClassWaitlistRepository,
   EnrollmentRecord,
   EnrollmentRepository,
   FacilityAssetRepository,
+  InstructorRepository,
   LicenseRepository,
   MaintenanceTicketRepository,
   MemberRepository,
   OrientationRequestRepository,
   Persistence,
   Repositories,
+  RoomRepository,
   SessionRecord,
   SessionRepository,
   LocationRecord,
@@ -43,7 +46,7 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { DuplicateKeyError, reservationKey } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey, RoomConflictError } from '../../../application/persistence.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -52,6 +55,9 @@ import type {
   OrientationRequest
 } from '../../../types.js';
 import { APP_ROLE, MIGRATIONS } from './migrations.js';
+import { planRepository, tenantUsageRepository } from './plans.js';
+import { platformAuditRepository, platformSessionRepository, platformUserRepository } from './platform.js';
+import { json, record, records, type Queryable } from './queries.js';
 
 export interface PostgresOptions {
   /** A postgres:// URL. */
@@ -62,32 +68,16 @@ export interface PostgresOptions {
   maxConnections?: number;
 }
 
-/** Runs a query: inside the current unit of work, or in a transaction of its own. */
-interface Queryable {
-  query<R extends pg.QueryResultRow = any>(sql: string, params?: unknown[]): Promise<pg.QueryResult<R>>;
-}
-
 /** The unit of work in progress in the current async context. */
 interface Transaction {
   client: pg.PoolClient;
-  tenantId: string;
+  /** Null for the platform's own units of work. */
+  tenantId: string | null;
 }
 
 // Keys of the transaction-level advisory locks (first half of the two-key form; the second is a hash).
 const MIGRATION_LOCK = 61_001;
 const UNIT_OF_WORK_LOCK = 61_002;
-
-const json = (value: unknown): string => JSON.stringify(value);
-
-async function records<T>(db: Queryable, sql: string, params: unknown[]): Promise<T[]> {
-  const result = await db.query<{ data: T }>(sql, params);
-  return result.rows.map((row) => row.data);
-}
-
-async function record<T>(db: Queryable, sql: string, params: unknown[]): Promise<T | null> {
-  const [first] = await records<T>(db, sql, params);
-  return first ?? null;
-}
 
 async function count(db: Queryable, table: string): Promise<number> {
   const result = await db.query<{ count: number }>(`SELECT count(*)::int AS count FROM ${table} WHERE tenant_id = $1`, []);
@@ -119,14 +109,15 @@ function statements(table: string) {
  * Runs statements for one tenant. `$1` is always the tenant id, put before the caller's parameters, so every
  * statement filters by the tenant itself (the first isolation layer); row-level security is the second.
  */
-type TenantScope = (ctx: TenantContext) => Queryable;
+export type TenantScope = (ctx: TenantContext) => Queryable;
 
 function tenantRepository(db: Queryable): TenantRepository {
   return {
     list: () => records<TenantRecord>(db, 'SELECT data FROM tenants', []),
     findById: (id) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE id = $1', [id]),
     findBySlug: (slug) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE slug = $1', [slug]),
-    async insert(tenant) { await db.query('INSERT INTO tenants (data) VALUES ($1::jsonb)', [json(tenant)]); }
+    async insert(tenant) { await db.query('INSERT INTO tenants (data) VALUES ($1::jsonb)', [json(tenant)]); },
+    async update(id, changes) { await db.query('UPDATE tenants SET data = data || $2::jsonb WHERE id = $1', [id, json(changes)]); }
   };
 }
 
@@ -169,7 +160,7 @@ function classRepository(on: TenantScope): ClassRepository {
     findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
     reserveSpot: (ctx, id) => changed(on(ctx),
       `UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb((data->>'spotsLeft')::numeric - 1))
-       WHERE tenant_id = $1 AND id = $2 AND (data->>'spotsLeft')::numeric > 0`,
+       WHERE tenant_id = $1 AND id = $2 AND (data->>'spotsLeft')::numeric > 0 AND NOT data ? 'cancelledAt'`,
       [id]),
     releaseSpot: (ctx, id) => changed(on(ctx),
       `UPDATE classes SET data = jsonb_set(data, '{spotsLeft}', to_jsonb((data->>'spotsLeft')::numeric + 1))
@@ -177,6 +168,40 @@ function classRepository(on: TenantScope): ClassRepository {
       [id]),
     count: (ctx) => count(on(ctx), 'classes'),
     async insertMany(ctx, classes) { await on(ctx).query(sql.insertMany, [json(classes)]); },
+    async save(ctx, cls) { await on(ctx).query(sql.replace, [cls.id, json(cls)]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+function roomRepository(on: TenantScope): RoomRepository {
+  const sql = statements('rooms');
+  return {
+    list: (ctx) => records(on(ctx), sql.list, []),
+    findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
+    async insertMany(ctx, rooms) { await on(ctx).query(sql.insertMany, [json(rooms)]); },
+    async save(ctx, room) { await on(ctx).query(sql.replace, [room.id, json(room)]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+function instructorRepository(on: TenantScope): InstructorRepository {
+  const sql = statements('instructors');
+  return {
+    list: (ctx) => records(on(ctx), sql.list, []),
+    findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
+    async insertMany(ctx, instructors) { await on(ctx).query(sql.insertMany, [json(instructors)]); },
+    async save(ctx, instructor) { await on(ctx).query(sql.replace, [instructor.id, json(instructor)]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+function classSubstitutionRepository(on: TenantScope): ClassSubstitutionRepository {
+  const sql = statements('class_substitutions');
+  return {
+    list: (ctx) => records(on(ctx), sql.list, []),
+    findById: (ctx, id) => record(on(ctx), sql.byId, [id]),
+    async insert(ctx, substitution) { await on(ctx).query(sql.insert, [json(substitution)]); },
+    async save(ctx, substitution) { await on(ctx).query(sql.replace, [substitution.id, json(substitution)]); },
     async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
@@ -208,7 +233,10 @@ function classWaitlistRepository(on: TenantScope): ClassWaitlistRepository {
       records(on(ctx), `${waiting} AND class_id = $2 ORDER BY (data->>'createdAt')::timestamptz`, [classId]),
     listWaitingForMember: (ctx, memberId) => records(on(ctx), `${waiting} AND member_id = $2`, [memberId]),
     findForMember: (ctx, memberId, classId) =>
-      record<ClassWaitlistEntry>(on(ctx), `${waiting} AND waitlist_key = $2`, [reservationKey(memberId, classId)]),
+      record<ClassWaitlistEntry>(on(ctx),
+        `${sql.list} AND member_id = $2 AND class_id = $3
+         ORDER BY data->>'status' = 'waiting' DESC, (data->>'createdAt')::timestamptz DESC LIMIT 1`,
+        [memberId, classId]),
     count: (ctx) => count(on(ctx), 'class_waitlist'),
     async insert(ctx, entry) { await on(ctx).query(sql.insert, [json(entry)]); },
     async markCancelled(ctx, id, cancelledAt) {
@@ -398,37 +426,53 @@ function scopeTo(tenantId: string | null): string {
   return `BEGIN; SET LOCAL ROLE ${APP_ROLE}; SET LOCAL app.tenant_id = '${tenantId}'`;
 }
 
-/** The repositories. Inside a unit of work they use its transaction and serve only its tenant. */
-/** PostgreSQL's unique_violation becomes the ports' DuplicateKeyError; other errors pass through. */
-function translated(error: unknown): unknown {
-  if (error instanceof pg.DatabaseError && error.code === '23505') {
-    return new DuplicateKeyError(error.message, String(error.constraint), { cause: error });
+const UNIQUE_VIOLATION = '23505';
+const EXCLUSION_VIOLATION = '23P01';
+
+/** Turns the driver's unique and exclusion violations into the ports' errors; every other error stays as it is. */
+function portError(error: unknown): unknown {
+  if (!(error instanceof pg.DatabaseError)) return error;
+  if (error.code === UNIQUE_VIOLATION) {
+    return new DuplicateKeyError(`Another record has the same key (unique constraint ${error.constraint})`, { cause: error });
+  }
+  if (error.code === EXCLUSION_VIOLATION) {
+    return new RoomConflictError(`Another class uses the room at the same time (constraint ${error.constraint})`, { cause: error });
   }
   return error;
 }
 
+/** The repositories. Inside a unit of work they use its transaction and serve only its tenant. */
 function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Transaction>): Repositories {
   async function run(tenantId: string | null, sql: string, params: unknown[]): Promise<pg.QueryResult> {
     const transaction = transactions.getStore();
     if (transaction) {
       if (tenantId !== null && tenantId !== transaction.tenantId) {
-        throw new Error(`This unit of work belongs to tenant ${transaction.tenantId}; tenant ${tenantId} cannot use it`);
+        throw new Error(`This unit of work belongs to ${transaction.tenantId === null ? 'the platform' : `tenant ${transaction.tenantId}`}; tenant ${tenantId} cannot use it`);
       }
-      return transaction.client.query(sql, params).catch((error: unknown) => { throw translated(error); });
+      return transaction.client.query(sql, params);
     }
     // Outside a unit of work each statement runs in a short transaction of its own, scoped to its tenant.
-    return inTransaction(pool, scopeTo(tenantId), (client) => client.query(sql, params))
-      .catch((error: unknown) => { throw translated(error); });
+    return inTransaction(pool, scopeTo(tenantId), (client) => client.query(sql, params));
   }
-  const platform: Queryable = { query: (sql, params = []) => run(null, sql, params) };
-  const on: TenantScope = (ctx) => ({ query: (sql, params = []) => run(ctx.tenantId, sql, [ctx.tenantId, ...params]) });
+  const query = (tenantId: string | null, sql: string, params: unknown[]) =>
+    run(tenantId, sql, params).catch((error: unknown) => { throw portError(error); });
+  const platform: Queryable = { query: (sql, params = []) => query(null, sql, params) };
+  const on: TenantScope = (ctx) => ({ query: (sql, params = []) => query(ctx.tenantId, sql, [ctx.tenantId, ...params]) });
   return {
     tenants: tenantRepository(platform),
+    plans: planRepository(platform),
+    usage: tenantUsageRepository(on),
+    platformUsers: platformUserRepository(platform),
+    platformSessions: platformSessionRepository(platform),
+    platformAudit: platformAuditRepository(platform),
     members: memberRepository(on),
     locations: locationRepository(on),
     classes: classRepository(on),
     classBookings: classBookingRepository(on),
     classWaitlist: classWaitlistRepository(on),
+    rooms: roomRepository(on),
+    instructors: instructorRepository(on),
+    classSubstitutions: classSubstitutionRepository(on),
     enrollments: enrollmentRepository(on),
     users: userRepository(on),
     sessions: sessionRepository(on),
@@ -461,17 +505,20 @@ async function inTransaction<T>(pool: pg.Pool, begin: string, work: (client: pg.
 }
 
 function transactionalUnitOfWork(pool: pg.Pool, transactions: AsyncLocalStorage<Transaction>, repositories: Repositories): UnitOfWork {
+  /** `tenantId` is null for the platform's own units of work, which are serialized among themselves. */
+  async function run<T>(tenantId: string | null, work: () => Promise<T>): Promise<T> {
+    // It would wait for its own lock forever.
+    if (transactions.getStore()) throw new Error('A unit of work cannot start inside another one');
+    return inTransaction(pool, scopeTo(tenantId), async (client) => {
+      // Held until the transaction ends: the tenant's next unit of work waits here. The schema is part
+      // of the key, so deployments (or tests) sharing a database with different schemas do not wait.
+      await client.query("SELECT pg_advisory_xact_lock($1, hashtext(current_schema() || ':' || $2))", [UNIT_OF_WORK_LOCK, tenantId ?? 'platform']);
+      return transactions.run({ client, tenantId }, work);
+    });
+  }
   return {
-    async run(ctx, work) {
-      // It would wait for its own lock forever.
-      if (transactions.getStore()) throw new Error('A unit of work cannot start inside another one');
-      return inTransaction(pool, scopeTo(ctx.tenantId), async (client) => {
-        // Held until the transaction ends: the tenant's next unit of work waits here. The schema is part
-        // of the key, so deployments (or tests) sharing a database with different schemas do not wait.
-        await client.query("SELECT pg_advisory_xact_lock($1, hashtext(current_schema() || ':' || $2))", [UNIT_OF_WORK_LOCK, ctx.tenantId]);
-        return transactions.run({ client, tenantId: ctx.tenantId }, () => work(repositories));
-      });
-    }
+    run: (ctx, work) => run(ctx.tenantId, () => work(repositories)),
+    runPlatform: (work) => run(null, () => work(repositories))
   };
 }
 
@@ -495,7 +542,7 @@ async function migrate(pool: pg.Pool, schema: string): Promise<void> {
   });
 }
 
-export const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
 export function createPostgresPersistence({ connectionString, schema, maxConnections = 10 }: PostgresOptions): Persistence {
   // The schema goes into SQL and the connection options, so only plain lower-case names are accepted.
