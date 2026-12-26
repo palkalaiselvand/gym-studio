@@ -228,7 +228,8 @@ describe('the audit log', () => {
   it('filters by tenant and action, and starts with the tenant its address names', async () => {
     const getAuditLog = vi.spyOn(platformService, 'getAuditLog').mockResolvedValue(page([entry('1')]));
     await openConsole('/platform/audit?tenantId=t-gone', ADMIN, 'Audit log');
-    expect(getAuditLog).toHaveBeenLastCalledWith({ tenantId: 't-gone' });
+    // The heading can be in the page a moment before the log's first request starts.
+    await waitFor(() => expect(getAuditLog).toHaveBeenLastCalledWith({ tenantId: 't-gone' }));
     const tenant = screen.getByRole('combobox', { name: 'Tenant' });
     expect(tenant).toHaveValue('t-gone');
     await screen.findByRole('option', { name: 'Iron Works' });
