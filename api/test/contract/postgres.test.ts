@@ -20,6 +20,7 @@ import { platformContract } from './platform-contract.js';
 import { repositoryContract, type ContractAdapter } from './repository-contract.js';
 import type { PlanCode } from '../../src/types.js';
 import { tenantRecord } from '../helpers/tenants.js';
+import { log } from '../../src/logger.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const ctx = systemContext('contract');
@@ -282,13 +283,13 @@ if (!url) {
       const schema = newSchema();
       const persistence = createPostgresPersistence({ connectionString: url, schema });
       await persistence.init();
-      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const errors = vi.spyOn(log, 'error').mockImplementation(() => {});
       const terminated = await admin(
         'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1',
         [`gym-studio-api:${schema}`]
       );
       expect(terminated).toHaveLength(1);
-      await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('PostgreSQL connection lost:', expect.any(String)));
+      await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('PostgreSQL connection lost', expect.any(Error)));
       errors.mockRestore();
       // The pool replaces the lost connection.
       expect(await persistence.repositories.members.count(ctx)).toBe(0);

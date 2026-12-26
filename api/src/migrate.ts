@@ -3,6 +3,7 @@
 // RUN_MIGRATIONS=false and refuse a schema that is behind. Migrations follow docs/deployment.md, "Migrations".
 import 'dotenv/config';
 import { configOrExit, connect } from './runtime.js';
+import { log } from './logger.js';
 
 export async function migrate(): Promise<void> {
   const config = configOrExit('the migrations');
@@ -10,9 +11,9 @@ export async function migrate(): Promise<void> {
   try {
     await persistence.init();
     const version = await persistence.schemaVersion();
-    console.log(`✅ The database schema is at version ${version!.applied}`);
+    log.info('The database schema is current', { schema_version: version!.applied });
   } catch (error) {
-    console.error('❌ The migrations failed:', error);
+    log.error('The migrations failed', error);
     process.exitCode = 1;
   } finally {
     await persistence.close();

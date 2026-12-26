@@ -12,6 +12,7 @@ import {
 import { clearCookie, hasCsrfToken, isExpired, isWrite, newSession, readCookie, setCookie, tokenHash, type SessionCookie } from './http/session-cookie.js';
 import { SUSPENDED, UNAVAILABLE, unavailableBecause } from './application/lifecycle.js';
 import type { AuthenticatedUser, TenantStatus } from './types.js';
+import { setLogField } from './logger.js';
 
 export type { UserRole } from './application/tenancy.js';
 
@@ -173,6 +174,7 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     };
     req.authSession = session;
     req.tenantId = tenantId;
+    setLogField('tenant_id', tenantId);
 
     if (isWrite(req) && !hasCsrfToken(req, session)) {
       res.status(403).json({ success: false, error: 'CSRF validation failed' });

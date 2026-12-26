@@ -12,6 +12,7 @@ import { rosterFromClasses } from './schedule.js';
 import { saveStudio } from './studio.js';
 import { getPersistence, unitOfWork, type Persistence, type Repositories } from './persistence.js';
 import { DEFAULT_TENANT_ID, DEFAULT_TENANT_NAME, DEFAULT_TENANT_SLUG, systemContext, type TenantContext } from './tenancy.js';
+import { log } from '../logger.js';
 
 const SEEDS_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds');
 
@@ -66,7 +67,8 @@ async function bootstrapPlatformAdmin(): Promise<void> {
     }));
     return true;
   });
-  if (created) console.log(`🔐 Bootstrapped platform administrator ${configured.email}`);
+  // Never the address: it is personal data.
+  if (created) log.info('Bootstrapped the platform administrator');
 }
 
 /**
@@ -107,16 +109,16 @@ export async function initializeData({ runMigrations = true } = {}): Promise<voi
         createdAt: new Date().toISOString(),
         active: true
       });
-      console.log(`🔐 Bootstrapped administrator ${bootstrapAdmin.email}`);
+      log.info('Bootstrapped the default studio\'s administrator');
     }
   }
 
   const memberCount = await members.count(ctx);
   if (memberCount === 0) {
-    console.log(`📦 Database is empty. Seeding it from database/seeds/${getSeedProfile()}/...`);
+    log.info('The database is empty; seeding it', { seed_profile: getSeedProfile() });
     await unitOfWork().run(ctx, (repos) => seedDefaultData(ctx, repos));
   } else {
-    console.log(`✅ Loaded existing database: ${memberCount} members found in ${persistence.location}`);
+    log.info('Loaded the existing database', { members: memberCount, location: persistence.location });
   }
 }
 
@@ -128,7 +130,7 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
     const membersList: Member[] = JSON.parse(fs.readFileSync(membersSeedPath, 'utf-8'));
     await repos.members.deleteAll(ctx);
     await repos.members.insertMany(ctx, membersList);
-    console.log(`🌱 Seeded ${membersList.length} members.`);
+    log.info('Seeded the members', { count: membersList.length });
   }
 
   if (fs.existsSync(studioSeedPath)) {
@@ -147,12 +149,12 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
 
     if (studioData.facilityAssets && studioData.facilityAssets.length > 0) {
       await repos.facilityAssets.insertMany(ctx, atMainLocation(studioData.facilityAssets));
-      console.log(`🌱 Seeded ${studioData.facilityAssets.length} facility assets.`);
+      log.info('Seeded the facility assets', { count: studioData.facilityAssets.length });
     }
 
     if (studioData.maintenanceTickets && studioData.maintenanceTickets.length > 0) {
       await repos.maintenanceTickets.insertMany(ctx, atMainLocation(studioData.maintenanceTickets));
-      console.log(`🌱 Seeded ${studioData.maintenanceTickets.length} maintenance tickets.`);
+      log.info('Seeded the maintenance tickets', { count: studioData.maintenanceTickets.length });
     }
 
     if (classes && classes.length > 0) {
@@ -160,9 +162,9 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
       await repos.rooms.insertMany(ctx, roster.rooms);
       await repos.instructors.insertMany(ctx, roster.instructors);
       await repos.classes.insertMany(ctx, roster.classes);
-      console.log(`🌱 Seeded ${classes.length} classes, with their rooms and instructors.`);
+      log.info('Seeded the classes, with their rooms and instructors', { count: classes.length });
     }
 
-    console.log(`🌱 Seeded studio details.`);
+    log.info('Seeded the studio details');
   }
 }

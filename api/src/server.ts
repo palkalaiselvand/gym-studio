@@ -27,6 +27,7 @@ import platformPlansRouter from './routes/platformPlans.js';
 import platformTenantsRouter from './routes/platformTenants.js';
 import platformDemosRouter from './routes/platformDemos.js';
 import platformDiagnosticsRouter from './routes/platformDiagnostics.js';
+import { log } from './logger.js';
 import { configOrExit, connect } from './runtime.js';
 import { runScheduledJobs } from './scheduled-jobs.js';
 
@@ -91,7 +92,6 @@ app.use(handleError);
 async function startServer() {
   const { port } = config;
   try {
-    console.log('🚀 Connecting to PostgreSQL...');
     connect(config);
     await initializeData({ runMigrations: config.runMigrations });
     if (config.runScheduledJobs) {
@@ -103,19 +103,13 @@ async function startServer() {
     app.listen(port, (error) => {
       // Express reports a failure to listen (for example, a port in use) here.
       if (error) {
-        console.error(`❌ Failed to listen on port ${port}:`, error);
+        log.error(`Failed to listen on port ${port}`, error);
         process.exit(1);
       }
-      console.log(`\n======================================================`);
-      console.log(`🏋️  Gym Studio API Server Running on port ${port}`);
-      console.log(`📍  URL: http://localhost:${port}`);
-      console.log(`🩺  Health: http://localhost:${port}/api/health`);
-      console.log(`📋  Members: http://localhost:${port}/api/members`);
-      console.log(`🏢  Studio: http://localhost:${port}/api/studio`);
-      console.log(`======================================================\n`);
+      log.info('Gym Studio API listening', { port, health: `http://localhost:${port}/api/health` });
     });
   } catch (error) {
-    console.error('❌ Failed to start server:', error);
+    log.error('Failed to start server', error);
     process.exit(1);
   }
 }

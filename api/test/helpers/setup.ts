@@ -20,6 +20,8 @@ for (const key of [
 }
 Object.assign(process.env, {
   NODE_ENV: 'test',
+  // In-process tests read what is logged through spies (silenceConsole) or their own stream (logging.test.ts).
+  LOG_LEVEL: 'silent',
   // A file that does not exist, so api/.env is never loaded.
   DOTENV_CONFIG_PATH: path.join(tmpdir(), `gym-api-tests-no-such-${randomUUID()}.env`)
 });

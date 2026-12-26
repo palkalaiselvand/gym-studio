@@ -10,6 +10,7 @@ import type { Repositories } from '../../src/application/persistence.js';
 import type { TenantContext } from '../../src/application/tenancy.js';
 import { runSql } from './database.js';
 import { ADMIN, freePort, PLATFORM_ADMIN } from './server.js';
+import { log } from '../../src/logger.js';
 
 export interface InProcessServer {
   baseUrl: string;
@@ -104,7 +105,11 @@ export function failNthCall<T extends object>(repository: T, method: keyof T & s
 }
 
 /** Silences console output from the API (expected error logs) for the rest of the file. */
+/** Spies on the log (and on console, for anything else that writes) so tests can check what was logged. */
 export function silenceConsole(): void {
   vi.spyOn(console, 'log').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(log, 'info').mockImplementation(() => {});
+  vi.spyOn(log, 'warn').mockImplementation(() => {});
+  vi.spyOn(log, 'error').mockImplementation(() => {});
 }

@@ -3,13 +3,14 @@
 import { setPersistence, type Persistence } from './application/persistence.js';
 import { loadConfig, type Config } from './config.js';
 import { createPostgresPersistence } from './infrastructure/persistence/postgres/index.js';
+import { log } from './logger.js';
 
 /** The checked settings. Nothing starts with wrong ones. */
 export function configOrExit(what: string): Config {
   try {
     return loadConfig(process.env);
   } catch (error) {
-    console.error(`❌ Failed to start ${what}:`, (error as Error).message);
+    log.error(`Failed to start ${what}: the configuration is not valid`, undefined, { problems: (error as Error).message });
     process.exit(1);
   }
 }

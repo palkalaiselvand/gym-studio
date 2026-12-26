@@ -5,6 +5,7 @@ import 'dotenv/config';
 import { prepareSchema } from './application/data-setup.js';
 import { configOrExit, connect } from './runtime.js';
 import { runScheduledJobs } from './scheduled-jobs.js';
+import { log } from './logger.js';
 
 export async function startWorker(): Promise<void> {
   const config = configOrExit('the worker');
@@ -13,9 +14,9 @@ export async function startWorker(): Promise<void> {
     await prepareSchema(persistence, false);
     await runScheduledJobs();
     setInterval(() => { void runScheduledJobs(); }, 60_000);
-    console.log('⏱️  Worker running: the scheduled jobs run every minute');
+    log.info('Worker running: the scheduled jobs run every minute');
   } catch (error) {
-    console.error('❌ The worker could not start:', error);
+    log.error('The worker could not start', error);
     process.exit(1);
   }
 }

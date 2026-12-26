@@ -10,6 +10,7 @@ import type { Member } from '../../src/types.js';
 import { addDays, todayUtc } from '../helpers/fixtures.js';
 import { failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { tenantRecord } from '../helpers/tenants.js';
+import { log } from '../../src/logger.js';
 
 const SEED = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../database/seeds/demo/members.json');
 const seedMember = (JSON.parse(fs.readFileSync(SEED, 'utf-8')) as Member[])[0];
@@ -69,8 +70,7 @@ describe('the membership lifecycle job', () => {
     // Tenants are visited in no particular order.
     await vi.waitFor(async () => {
       expect(await tier(tenantB, 'MEM-JOB-B2')).toBe('Platinum');
-      expect(console.error).toHaveBeenCalledWith(
-        `Failed to process scheduled membership lifecycle changes for tenant ${DEFAULT_TENANT_ID}`, expect.any(Error));
+      expect(log.error).toHaveBeenCalledWith('Failed to process scheduled membership lifecycle changes for a tenant', expect.any(Error));
     });
   });
 });

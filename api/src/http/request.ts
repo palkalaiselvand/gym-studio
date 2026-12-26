@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { z } from 'zod';
+import { log, withLogContext } from '../logger.js';
 import { HttpError } from './errors.js';
 
 declare global {
@@ -14,11 +15,49 @@ declare global {
   }
 }
 
-/** Gives the request its id. A visitor's own X-Request-Id is ignored, so nobody can write into the log. */
+const ROUTE_BASE = Symbol('the mount path of the matched route');
+type Routed = Request & { [ROUTE_BASE]?: string };
+
+/** The route as the code names it (/api/members/:id), never the address, whose path and query hold records' data. */
+export function routeOf(req: Request): string {
+  if (!req.route) return 'no route';
+  // A mount path holds the values it matched, such as a studio's address: put the parameter's name back.
+  const base = (req as Routed)[ROUTE_BASE]!.replace(/^\/api\/public\/t\/[^/]+/, '/api/public/t/:slug');
+  return `${base}${req.route.path}`;
+}
+
+/** Keeps the router's mount path when Express matches a route: Express resets req.baseUrl as the request leaves it. */
+function rememberRouteBase(req: Routed): void {
+  let route: unknown;
+  Object.defineProperty(req, 'route', {
+    configurable: true,
+    enumerable: true,
+    get: () => route,
+    set(value: unknown) {
+      route = value;
+      req[ROUTE_BASE] = req.baseUrl;
+    }
+  });
+}
+
+/**
+ * Gives the request its id, and its log context (#37): every line logged while it is handled carries the id, and
+ * its tenant once that is known. A visitor's own X-Request-Id is ignored, so nobody can write into the log. A line
+ * says how each request ended, except health checks, which come every few seconds.
+ */
 export function assignRequestId(req: Request, res: Response, next: NextFunction): void {
   req.id = randomUUID();
   res.setHeader('X-Request-Id', req.id);
-  next();
+  rememberRouteBase(req);
+  const started = process.hrtime.bigint();
+  res.on('finish', () => {
+    if (req.path === '/api/health') return;
+    log.info('Request handled', {
+      request_id: req.id, ...(req.tenantId ? { tenant_id: req.tenantId } : {}), route: routeOf(req), method: req.method,
+      status: res.statusCode, duration_ms: Number((process.hrtime.bigint() - started) / 1_000_000n)
+    });
+  });
+  withLogContext({ request_id: req.id }, next);
 }
 
 /** Text PostgreSQL cannot store: a null character, or half of a surrogate pair. */

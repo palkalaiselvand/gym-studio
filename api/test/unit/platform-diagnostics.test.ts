@@ -9,6 +9,7 @@ import { signInAdmin } from '../helpers/fixtures.js';
 import { failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { PLATFORM_ADMIN } from '../helpers/server.js';
 import { tenantRecord } from '../helpers/tenants.js';
+import { log } from '../../src/logger.js';
 
 const PATH = '/api/platform/diagnostics';
 let server: InProcessServer;
@@ -64,8 +65,8 @@ describe('platform diagnostics', () => {
   it('keep running a job whose run cannot be recorded', async () => {
     failWhen(server.repos.jobRuns, 'record');
     await runScheduledJobs();
-    expect(console.error).toHaveBeenCalledWith('The run of the job membership-lifecycle could not be recorded', expect.any(Error));
-    expect(console.error).toHaveBeenCalledWith('The run of the job demo-purge could not be recorded', expect.any(Error));
+    expect(log.error).toHaveBeenCalledWith('The run of the job membership-lifecycle could not be recorded', expect.any(Error));
+    expect(log.error).toHaveBeenCalledWith('The run of the job demo-purge could not be recorded', expect.any(Error));
   });
 
   it('are refused to platform sales, audited as denied, and to tenant sessions', async () => {
@@ -80,8 +81,10 @@ describe('platform diagnostics', () => {
     expect((await new ApiClient(server.baseUrl).get(PATH)).status).toBe(401);
   });
 
-  it('say so when they cannot be generated, and give the default version when none is set', async () => {
-    expect((await platform.get(PATH)).body.data.applicationVersion).toBe('1.0.0');
+  it('say so when they cannot be generated, and give the defaults when no version or runtime is set', async () => {
+    vi.stubEnv('NODE_ENV', '');
+    expect((await platform.get(PATH)).body.data).toMatchObject({ applicationVersion: '1.0.0', runtime: 'development' });
+    vi.unstubAllEnvs();
     failWhen(server.repos.jobRuns, 'list');
     const response = await platform.get(PATH);
     expect(response.status).toBe(500);

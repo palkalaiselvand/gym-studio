@@ -3,6 +3,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { runSql } from '../helpers/database.js';
 import { silenceConsole } from '../helpers/in-process.js';
+import { log } from '../../src/logger.js';
 
 const schema = process.env.DATABASE_SCHEMA!;
 const settings = { ...process.env };
@@ -31,25 +32,24 @@ async function run(entry: 'migrate' | 'worker', until: () => boolean): Promise<v
   await vi.waitFor(() => expect(until()).toBe(true), { timeout: 20_000 });
 }
 
-const logged = (spy: unknown, text: string | RegExp) =>
-  vi.mocked(spy as typeof console.log).mock.calls.some(([first]) => (typeof text === 'string' ? first === text : text.test(String(first))));
+const logged = (spy: unknown, text: string) => vi.mocked(spy as typeof log.info).mock.calls.some(([first]) => first === text);
 
 describe('the migration step', () => {
   it('migrates the schema and reports its version, with MIGRATION_DATABASE_URL when it is set', async () => {
     process.env.MIGRATION_DATABASE_URL = process.env.DATABASE_URL;
-    await run('migrate', () => logged(console.log, /^✅ The database schema is at version \d+$/));
+    await run('migrate', () => logged(log.info, 'The database schema is current'));
     expect(process.exitCode).toBeUndefined();
     expect((await runSql(schema, 'SELECT count(*)::int AS count FROM schema_migrations'))[0].count).toBeGreaterThan(0);
     // Without it, DATABASE_URL; a second run finds nothing to do.
     delete process.env.MIGRATION_DATABASE_URL;
-    vi.mocked(console.log).mockClear();
-    await run('migrate', () => logged(console.log, /^✅ The database schema is at version \d+$/));
+    vi.mocked(log.info).mockClear();
+    await run('migrate', () => logged(log.info, 'The database schema is current'));
     expect(process.exitCode).toBeUndefined();
   });
 
   it('fails with an exit code when the database cannot be reached', async () => {
     process.env.MIGRATION_DATABASE_URL = 'postgresql://nobody@127.0.0.1:1/none';
-    await run('migrate', () => logged(console.error, '❌ The migrations failed:'));
+    await run('migrate', () => logged(log.error, 'The migrations failed'));
     expect(process.exitCode).toBe(1);
   });
 
@@ -58,14 +58,14 @@ describe('the migration step', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => { throw new Error('exited'); }) as never);
     await expect((await import('../../src/migrate.js')).migrate()).rejects.toThrow('exited');
     expect(exit).toHaveBeenCalledWith(1);
-    expect(logged(console.error, '❌ Failed to start the migrations:')).toBe(true);
+    expect(logged(log.error, 'Failed to start the migrations: the configuration is not valid')).toBe(true);
   });
 });
 
 describe('the worker', () => {
   it('runs the scheduled jobs at once and every minute, and records each run', async () => {
     const timers = vi.spyOn(globalThis, 'setInterval').mockImplementation((() => 0) as never);
-    await run('worker', () => logged(console.log, '⏱️  Worker running: the scheduled jobs run every minute'));
+    await run('worker', () => logged(log.info, 'Worker running: the scheduled jobs run every minute'));
     expect(timers).toHaveBeenCalledWith(expect.any(Function), 60_000);
     const runs = await runSql(schema, "SELECT data->>'name' AS name FROM job_runs ORDER BY 1");
     expect(runs).toEqual([{ name: 'demo-purge' }, { name: 'membership-lifecycle' }]);
@@ -78,7 +78,7 @@ describe('the worker', () => {
     const exit = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
     await run('worker', () => exit.mock.calls.length > 0);
     expect(exit).toHaveBeenCalledWith(1);
-    expect(vi.mocked(console.error)).toHaveBeenCalledWith('❌ The worker could not start:', expect.objectContaining({
+    expect(log.error).toHaveBeenCalledWith('The worker could not start', expect.objectContaining({
       message: expect.stringMatching(/^The database schema is at version 0, and this build needs version \d+\. Run the migrations first \(npm run migrate\)\.$/)
     }));
   });

@@ -9,6 +9,7 @@ import { ApiClient } from '../helpers/client.js';
 import { activeMember, createStaff, enrollmentBody, MEMBER_PASSWORD, signInAdmin, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { failNthCall, failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { ADMIN } from '../helpers/server.js';
+import { log } from '../../src/logger.js';
 
 type RepoName = keyof Repositories;
 
@@ -163,7 +164,7 @@ describe('error details', () => {
     const response = await failure.as().request(verb, path, payload);
     expect(response.status, response.text).toBe(500);
     expect(response.text).not.toContain('secret detail');
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`[${response.headers.get('x-request-id')}] ${verb} /api/`), error);
+    expect(log.error).toHaveBeenCalledWith(response.body.error, error, { method: verb, route: expect.stringMatching(/^\/api\//) });
   });
 });
 
@@ -258,7 +259,7 @@ describe('middleware failures', () => {
   it('logs a failed background lifecycle run without crashing', async () => {
     failWhen(repos.tenants, 'list');
     server.runLifecycleTick();
-    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith('Failed to process scheduled membership lifecycle changes', expect.any(Error)));
+    await vi.waitFor(() => expect(log.error).toHaveBeenCalledWith('Failed to process scheduled membership lifecycle changes', expect.any(Error)));
   });
 });
 

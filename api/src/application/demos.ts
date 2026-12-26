@@ -9,6 +9,7 @@ import type { DemoRecord, Repositories, TenantRecord, UnitOfWork, UserAccount } 
 import { auditEvent } from './platform.js';
 import { NO_OVERRIDES } from './plans.js';
 import { systemContext, type TenantContext } from './tenancy.js';
+import { log } from '../logger.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEMO_LIFETIME_DAYS = 14;
@@ -128,7 +129,7 @@ export async function purgeExpiredDemos(repos: Repositories, unitOfWork: UnitOfW
       });
       purged += 1;
     } catch (error) {
-      console.error(`The expired demo ${tenant.id} could not be removed`, error);
+      log.error('An expired demo could not be removed', error, { tenant_id: tenant.id });
     }
   }
   return purged;

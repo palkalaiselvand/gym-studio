@@ -14,6 +14,7 @@ import { enroll, getWaiver, listPlans } from './enrollments.js';
 import { listAssets } from './facility.js';
 import { getStudioDetails } from './studio.js';
 import { respondToError } from '../http/errors.js';
+import { setLogField } from '../logger.js';
 
 const router = Router({ mergeParams: true });
 const SLUG = /^[a-z0-9-]{1,100}$/;
@@ -34,6 +35,7 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
       return;
     }
     req.tenantId = tenant.id;
+    setLogField('tenant_id', tenant.id);
     next();
   } catch (error) {
     respondToError(req, res, error, 'Studio could not be loaded');

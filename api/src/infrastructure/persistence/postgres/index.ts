@@ -62,6 +62,7 @@ import { APP_ROLE, MIGRATIONS } from './migrations.js';
 import { planRepository, tenantUsageRepository } from './plans.js';
 import { platformAuditRepository, platformSessionRepository, platformUserRepository } from './platform.js';
 import { json, record, records, type Queryable } from './queries.js';
+import { log } from '../../../logger.js';
 
 export interface PostgresOptions {
   /** A postgres:// URL. */
@@ -608,7 +609,7 @@ export function createPostgresPersistence({ connectionString, schema, maxConnect
   // A pooled connection that fails while idle (for example, the server restarted) is dropped by the pool;
   // without a listener the error event would end the process.
   pool.on('error', (error) => {
-    console.error('PostgreSQL connection lost:', error.message);
+    log.error('PostgreSQL connection lost', error);
   });
 
   const transactions = new AsyncLocalStorage<Transaction>();

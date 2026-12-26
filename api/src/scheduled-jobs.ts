@@ -6,25 +6,30 @@ import { purgeExpiredDemos } from './application/demos.js';
 import type { JobName } from './application/operations.js';
 import { repositories, unitOfWork } from './application/persistence.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
+import { log, withLogContext } from './logger.js';
 
 const FAILURES: Record<JobName, string> = {
   'membership-lifecycle': 'Failed to process scheduled membership lifecycle changes',
   'demo-purge': 'Failed to purge expired demos'
 };
 
-async function runJob(name: JobName, job: () => Promise<unknown>): Promise<void> {
+function runJob(name: JobName, job: () => Promise<unknown>): Promise<void> {
+  return withLogContext({ job: name }, () => recordRun(name, job));
+}
+
+async function recordRun(name: JobName, job: () => Promise<unknown>): Promise<void> {
   const startedAt = new Date().toISOString();
   let outcome: 'succeeded' | 'failed' = 'succeeded';
   try {
     await job();
   } catch (error) {
     outcome = 'failed';
-    console.error(FAILURES[name], error);
+    log.error(FAILURES[name], error);
   }
   try {
     await repositories().jobRuns.record({ name, startedAt, finishedAt: new Date().toISOString(), outcome });
   } catch (error) {
-    console.error(`The run of the job ${name} could not be recorded`, error);
+    log.error(`The run of the job ${name} could not be recorded`, error);
   }
 }
 
