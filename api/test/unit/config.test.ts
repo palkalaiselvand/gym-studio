@@ -54,6 +54,8 @@ describe('loadConfig', () => {
     ['DATABASE_URL', 'mysql://root:secret@localhost/gym', 'DATABASE_URL must be a PostgreSQL address'],
     ['DATABASE_SCHEMA', 'Public; DROP', 'DATABASE_SCHEMA must be a lower-case name'],
     ['STUDIO_ID', 'two words', 'STUDIO_ID must be up to 64 letters'],
+    ['TENANT_RETENTION_DAYS', '0', 'TENANT_RETENTION_DAYS must be a number of days (1 to 3650)'],
+    ['TENANT_RETENTION_DAYS', 'a month', 'TENANT_RETENTION_DAYS must be a number of days (1 to 3650)'],
     ['SEED_PROFILE', 'prod', 'SEED_PROFILE must be one of: dev, demo'],
     ['ADMIN_EMAIL', 'admin@example.test', 'Set both ADMIN_EMAIL and ADMIN_PASSWORD'],
     ['ADMIN_PASSWORD', 'a-long-secret-password', 'Set both ADMIN_EMAIL and ADMIN_PASSWORD'],

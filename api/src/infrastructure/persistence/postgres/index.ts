@@ -298,6 +298,9 @@ function sessionRepository(on: TenantScope): SessionRepository {
     async deleteForUser(ctx, userId) {
       await on(ctx).query('DELETE FROM tenant_sessions WHERE tenant_id = $1 AND user_id = $2', [userId]);
     },
+    async deleteAll(ctx) {
+      await on(ctx).query('DELETE FROM tenant_sessions WHERE tenant_id = $1', []);
+    },
     async deleteExpiredForUser(ctx, userId, now) {
       await on(ctx).query(
         `DELETE FROM tenant_sessions

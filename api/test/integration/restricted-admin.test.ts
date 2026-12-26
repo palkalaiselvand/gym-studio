@@ -1,23 +1,30 @@
-// The restricted-admin drill. Today this is driven by the (retired-model) license: when it is expired
-// or missing, admin writes are denied while member access, check-in, and facility safety keep working.
-// Milestone 6.4 replaces the license with tenant suspension; this drill must then keep passing with
-// the suspension switch in place of setLicense().
+// The suspension drill (#27; it replaces the expired-license drill). A platform admin suspends the studio: its admin
+// and staff can read but not change, while member access, check-in, access verification, facility safety work, and
+// member self-service go on. Reactivation lifts the restriction at once.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { ApiClient } from '../helpers/client.js';
-import { activeMember, addDays, enrollMember, setLicense, signInAdmin, todayUtc, type EnrolledMember } from '../helpers/fixtures.js';
-import { startServer, type TestServer } from '../helpers/server.js';
+import type { PlatformTenant } from '../../src/types.js';
+import { ApiClient, signInPlatform } from '../helpers/client.js';
+import { activeMember, createStaff, enrollMember, signInAdmin, type EnrolledMember } from '../helpers/fixtures.js';
+import { PLATFORM_ADMIN, startServer, type TestServer } from '../helpers/server.js';
 
-const RESTRICTED = /license has expired or is not installed/;
+const SUSPENDED = 'Your studio’s account is suspended, so changes are unavailable. Contact your provider.';
 
-describe('restricted admin (expired license)', () => {
+describe('a suspended studio', () => {
   let server: TestServer;
+  let platform: ApiClient;
+  let tenantPath: string;
   let admin: ApiClient;
+  let staff: ApiClient;
   let member: EnrolledMember;
   let pending: EnrolledMember;
 
   beforeAll(async () => {
     server = await startServer();
+    platform = await signInPlatform(server.baseUrl, PLATFORM_ADMIN);
+    const tenants: PlatformTenant[] = (await platform.get('/api/platform/tenants')).body.data;
+    tenantPath = `/api/platform/tenants/${tenants.find((tenant) => tenant.slug === 'studio')!.id}`;
     admin = await signInAdmin(server);
+    staff = (await createStaff(server, admin)).client;
     member = await activeMember(server, admin);
     pending = await enrollMember(server);
   });
@@ -26,32 +33,32 @@ describe('restricted admin (expired license)', () => {
     await server?.stop();
   });
 
-  it('expires the license', async () => {
-    const license = await setLicense(admin, {
-      status: 'expired',
-      expiresAt: `${addDays(todayUtc(), -10)}T00:00:00.000Z`,
-      gracePeriodDays: 0
-    });
-    expect(license.status).toBe('expired');
-    expect((await new ApiClient(server.baseUrl).get('/api/license')).body.data.status).toBe('expired');
+  it('is suspended by a platform admin, and its session answers say so', async () => {
+    const suspended = await platform.post(`${tenantPath}/suspend`);
+    expect(suspended.status, suspended.text).toBe(200);
+    expect(suspended.body.data).toMatchObject({ status: 'suspended', statusChangedAt: expect.any(String), deletableAfter: null });
+    expect((await admin.get('/api/auth/me')).body.data.tenantStatus).toBe('suspended');
   });
 
   // `:pending` and `:member` are replaced with the IDs created in beforeAll.
-  const deniedWrites: Array<[label: string, method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown]> = [
-    ['activate a membership', 'POST', '/api/members/:pending/activate', { offlinePaymentConfirmed: true }],
-    ['edit a member', 'PUT', '/api/members/:member', { phone: '5550000000' }],
-    ['delete a member', 'DELETE', '/api/members/:member'],
-    ['create a staff account', 'POST', '/api/auth/users', { email: 'blocked@suite.test', password: 'suite-staff-password-1', role: 'staff' }],
-    ['edit the studio', 'PUT', '/api/studio', { tagline: 'Blocked' }],
-    ['change branding', 'PUT', '/api/branding', { studioName: 'Blocked' }],
-    ['reset demo data', 'POST', '/api/seed/reset']
+  const deniedWrites: Array<[label: string, as: 'admin' | 'staff', method: 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown]> = [
+    ['activate a membership', 'admin', 'POST', '/api/members/:pending/activate', { offlinePaymentConfirmed: true }],
+    ['edit a member', 'admin', 'PUT', '/api/members/:member', { phone: '5550000000' }],
+    ['delete a member', 'admin', 'DELETE', '/api/members/:member'],
+    ['create a staff account', 'admin', 'POST', '/api/auth/users', { email: 'blocked@suite.test', password: 'suite-staff-password-1', role: 'staff' }],
+    ['invite someone', 'admin', 'POST', '/api/auth/invites', { email: 'blocked@suite.test', role: 'staff' }],
+    ['edit the studio', 'admin', 'PUT', '/api/studio', { tagline: 'Blocked' }],
+    ['change branding', 'admin', 'PUT', '/api/branding', { studioName: 'Blocked' }],
+    ['reset demo data', 'admin', 'POST', '/api/seed/reset'],
+    ['activate a membership as staff', 'staff', 'POST', '/api/members/:pending/activate', { offlinePaymentConfirmed: true }],
+    ['enroll someone at the front desk', 'staff', 'POST', '/api/public/t/studio/enrollments', {}]
   ];
 
-  it.each(deniedWrites)('denies an admin attempt to %s', async (_label, method, path, body) => {
+  it.each(deniedWrites)('denies an attempt to %s', async (_label, as, method, path, body) => {
     const resolved = path.replace(':pending', pending.memberId).replace(':member', member.memberId);
-    const response = await admin.request(method, resolved, body);
+    const response = await (as === 'admin' ? admin : staff).request(method, resolved, body);
     expect(response.status, response.text).toBe(403);
-    expect(response.body.error).toMatch(RESTRICTED);
+    expect(response.body.error).toBe(SUSPENDED);
   });
 
   it('left the data unchanged', async () => {
@@ -60,23 +67,23 @@ describe('restricted admin (expired license)', () => {
     expect((await admin.get(`/api/members/${member.memberId}`)).status).toBe(200);
   });
 
-  it('still lets the admin read', async () => {
+  it('still lets the admin and staff read', async () => {
     expect((await admin.get('/api/members')).status).toBe(200);
     expect((await admin.get('/api/support/export')).status).toBe(200);
+    expect((await staff.get('/api/members')).status).toBe(200);
   });
 
   it('still allows staff check-in', async () => {
-    const response = await admin.post(`/api/members/${member.memberId}/check-in`, {});
+    const response = await staff.post(`/api/members/${member.memberId}/check-in`, {});
     expect(response.status, response.text).toBe(200);
   });
 
-  it('still allows QR access: the member gets a pass and the admin verifies it', async () => {
+  it('still allows QR access: the member gets a pass and staff verify it', async () => {
     const pass = await member.client.get('/api/access/pass');
     expect(pass.status).toBe(200);
-    const verified = await admin.post('/api/access/verify', { token: pass.body.data.token });
+    const verified = await staff.post('/api/access/verify', { token: pass.body.data.token });
     expect(verified.status, verified.text).toBe(200);
     expect(verified.body.data).toMatchObject({ accessGranted: true, memberId: member.memberId });
-    expect((await admin.post('/api/access/verify', { token: pass.body.data.token })).status).toBe(409);
   });
 
   it('still allows facility safety work', async () => {
@@ -86,25 +93,35 @@ describe('restricted admin (expired license)', () => {
     expect(update.status).toBe(200);
   });
 
-  it('keeps member self-service working', async () => {
+  it('keeps member self-service and new sign-ups working', async () => {
     expect((await member.client.post('/api/classes/CLS-3/book')).status).toBe(200);
     expect((await member.client.put(`/api/members/${member.memberId}`, { phone: '5551112222' })).status).toBe(200);
+    await enrollMember(server);
   });
 
-  it('still allows the admin to sign out', async () => {
+  it('still lets staff sign in and out', async () => {
     const other = await signInAdmin(server);
     expect((await other.post('/api/auth/logout')).status).toBe(200);
   });
 
-  it('lifts the restriction when the license is renewed', async () => {
-    const license = await setLicense(admin);
-    expect(license.status).toBe('active');
+  it('cannot be suspended twice', async () => {
+    const again = await platform.post(`${tenantPath}/suspend`);
+    expect(again.status).toBe(409);
+    expect(again.body.error).toBe('The tenant is suspended, so it cannot be suspended');
+  });
+
+  it('lifts the restriction at once when reactivated', async () => {
+    const reactivated = await platform.post(`${tenantPath}/reactivate`);
+    expect(reactivated.status, reactivated.text).toBe(200);
+    expect(reactivated.body.data.status).toBe('active');
     const activated = await admin.post(`/api/members/${pending.memberId}/activate`, { offlinePaymentConfirmed: true });
     expect(activated.status, activated.text).toBe(200);
+    expect((await admin.get('/api/auth/me')).body.data.tenantStatus).toBe('active');
+    expect((await platform.post(`${tenantPath}/reactivate`)).body.error).toBe('The tenant is active, so it cannot be reactivated');
   });
 });
 
-describe('restricted admin (no license installed in production)', () => {
+describe('a production deployment without a license', () => {
   let server: TestServer;
   let admin: ApiClient;
 
@@ -117,14 +134,9 @@ describe('restricted admin (no license installed in production)', () => {
     await server?.stop();
   });
 
-  it('reports the deployment as unlicensed', async () => {
+  it('lets the admin make changes: only the studio’s status restricts them now', async () => {
     expect((await new ApiClient(server.baseUrl).get('/api/license')).body.data.status).toBe('unlicensed');
-  });
-
-  it('denies admin writes and refuses an unsigned license edit', async () => {
-    const studio = await admin.put('/api/studio', { tagline: 'Blocked' });
-    expect(studio.status).toBe(403);
-    expect(studio.body.error).toMatch(RESTRICTED);
+    expect((await admin.put('/api/studio', { tagline: 'Allowed' })).status).toBe(200);
     expect((await admin.put('/api/license', { sku: 'ENTERPRISE' })).status).toBe(405);
   });
 

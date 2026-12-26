@@ -111,7 +111,8 @@ describe('tenants in the platform console', () => {
       id: server.ctx.tenantId, slug: 'studio', name: 'Default studio', status: 'active', isDemo: false, createdAt: expect.any(String),
       planCode: 'STARTER', overrides: NO_LIMITS, limits: { maxSeats: 3, maxLocations: 1, maxActiveMembers: 500 },
       // The admin and the staff account take seats; the member's account does not.
-      usage: { seats: 2, locations: 1, members: await repos.members.count(server.ctx) }
+      usage: { seats: 2, locations: 1, members: await repos.members.count(server.ctx) },
+      statusChangedAt: null, deletableAfter: null
     });
     expect(response.body.data[0].usage).toEqual({ seats: 0, locations: 0, members: 0 });
   });
