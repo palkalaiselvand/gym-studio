@@ -10,6 +10,7 @@ import { repositories, RoomConflictError, unitOfWork, type Repositories } from '
 import {
   clashOn, instructorClash, isActive, newInstructor, newRoom, roomClash, timeText, TO_BE_ANNOUNCED, upcoming, weekdayOf
 } from '../application/schedule.js';
+import { locationView, type LocationView } from '../application/location-scope.js';
 import type { TenantContext } from '../application/tenancy.js';
 import { fillOpenSpots } from '../application/waitlist.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
@@ -51,10 +52,20 @@ router.get('/', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), 
   try {
     const ctx = tenantContext(req);
     const repos = repositories();
-    const [classes, rooms, instructors, substitutions, locations] = await Promise.all([
-      repos.classes.list(ctx), repos.rooms.list(ctx), repos.instructors.list(ctx), repos.classSubstitutions.list(ctx), repos.locations.list(ctx)
+    const [allClasses, rooms, instructors, substitutions, locations, view] = await Promise.all([
+      repos.classes.list(ctx), repos.rooms.list(ctx), repos.instructors.list(ctx), repos.classSubstitutions.list(ctx), repos.locations.list(ctx),
+      locationView(ctx, repos, req.authUser!)
     ]);
-    const plan: ClassPlan = { classes, rooms, instructors, substitutions, locations: locations.map(({ id, name }) => ({ id, name })) };
+    // Staff assigned to some locations plan only theirs (#76). Instructors teach anywhere.
+    const classes = view.visible(allClasses);
+    const shown = new Set(classes.map((cls) => cls.id));
+    const plan: ClassPlan = {
+      classes,
+      rooms: view.visible(rooms),
+      instructors,
+      substitutions: substitutions.filter((request) => shown.has(request.classId)),
+      locations: locations.filter((location) => view.allows(location.id)).map(({ id, name }) => ({ id, name }))
+    };
     res.json({ success: true, data: plan });
   } catch (error) {
     respondToError(req, res, error, 'The class schedule could not be loaded');
@@ -64,20 +75,31 @@ router.get('/', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), 
 // ---------------------------------------------------------------------------------------------------
 // Classes
 
-/** The tenant's location with this id, or its main one. */
-async function locationOf(ctx: TenantContext, repos: Repositories, id: string | undefined): Promise<string> {
-  const locations = await repos.locations.list(ctx);
+/** The account's location with this id, or the first of its locations: the main one for an account that has all. */
+async function locationOf(ctx: TenantContext, repos: Repositories, view: LocationView, id: string | undefined): Promise<string> {
+  const locations = (await repos.locations.list(ctx)).filter((candidate) => view.allows(candidate.id));
   const location = id === undefined ? locations[0] : locations.find((candidate) => candidate.id === id);
   if (!location) throw new HttpError(400, 'Choose one of the studio\'s locations');
   return location.id;
+}
+
+/** The account's view of the tenant's locations. */
+const viewOf = (ctx: TenantContext, repos: Repositories, req: Request): Promise<LocationView> => locationView(ctx, repos, req.authUser!);
+
+/** The class, or a 404 when it is missing or at a location the account does not work at. */
+async function classFor(ctx: TenantContext, repos: Repositories, view: LocationView, id: string): Promise<StudioClass> {
+  const cls = await repos.classes.findById(ctx, id);
+  return found(cls && view.allows(cls.locationId) ? cls : null, 'Class', id);
 }
 
 /**
  * The class staff described. `current` is the stored class on an edit. Its trainer and room text, which came from
  * before the roster and the room list, stays while nobody is chosen instead.
  */
-async function describedClass(ctx: TenantContext, repos: Repositories, details: ClassDetails, current?: StudioClass): Promise<StudioClass> {
-  const locationId = await locationOf(ctx, repos, details.locationId ?? current?.locationId);
+async function describedClass(
+  ctx: TenantContext, repos: Repositories, view: LocationView, details: ClassDetails, current?: StudioClass
+): Promise<StudioClass> {
+  const locationId = await locationOf(ctx, repos, view, details.locationId ?? current?.locationId);
   const { name, category, intensity, days, startTime, durationMinutes, capacity, instructorId, roomId } = details;
   const instructor = instructorId === null ? null : await repos.instructors.findById(ctx, instructorId);
   if (instructorId !== null && !instructor) throw new HttpError(400, 'Choose an instructor from the roster');
@@ -130,7 +152,7 @@ async function checkResources(ctx: TenantContext, repos: Repositories, cls: Stud
 }
 
 router.post('/classes', requireAuth, canManage, change('The class could not be created', async (ctx, repos, req) => {
-  const cls = await describedClass(ctx, repos, readBody(req, classSchema));
+  const cls = await describedClass(ctx, repos, await viewOf(ctx, repos, req), readBody(req, classSchema));
   await checkResources(ctx, repos, cls, true);
   await repos.classes.insertMany(ctx, [cls]);
   return cls;
@@ -141,8 +163,9 @@ const teaching = ({ instructorId, days, startTime, durationMinutes }: StudioClas
 router.put('/classes/:id', requireAuth, canManage, change('The class could not be saved', async (ctx, repos, req) => {
   const id = pathId(req);
   const details = readBody(req, classSchema);
-  const current = found(await repos.classes.findById(ctx, id), 'Class', id);
-  const cls = await describedClass(ctx, repos, details, current);
+  const view = await viewOf(ctx, repos, req);
+  const current = await classFor(ctx, repos, view, id);
+  const cls = await describedClass(ctx, repos, view, details, current);
   const teachingChanges = !isDeepStrictEqual(teaching(current), teaching(cls));
   if (teachingChanges && upcoming(await repos.classSubstitutions.list(ctx), today()).some((request) => request.classId === id)) {
     throw new HttpError(409, 'Cancel this class\'s upcoming substitute requests before changing its instructor, days, or time');
@@ -163,7 +186,7 @@ router.put('/classes/:id', requireAuth, canManage, change('The class could not b
 router.patch('/classes/:id/status', requireAuth, canManage, change('The class status could not be changed', async (ctx, repos, req) => {
   const id = pathId(req);
   const { status } = readBody(req, classStatusSchema);
-  const current = found(await repos.classes.findById(ctx, id), 'Class', id);
+  const current = await classFor(ctx, repos, await viewOf(ctx, repos, req), id);
   if (isActive(current) === (status === 'active')) throw new HttpError(409, `The class is already ${status}`);
 
   if (status === 'cancelled') {
@@ -194,7 +217,7 @@ const ROOM_NAME_TAKEN = 'The location already has a room with that name';
 
 router.post('/rooms', requireAuth, canManage, change('The room could not be added', async (ctx, repos, req) => {
   const { name, locationId } = readBody(req, newRoomSchema);
-  const room = newRoom(name, await locationOf(ctx, repos, locationId));
+  const room = newRoom(name, await locationOf(ctx, repos, await viewOf(ctx, repos, req), locationId));
   await repos.rooms.insertMany(ctx, [room]);
   return room;
 }, { created: true, duplicate: ROOM_NAME_TAKEN }));
@@ -202,7 +225,9 @@ router.post('/rooms', requireAuth, canManage, change('The room could not be adde
 router.put('/rooms/:id', requireAuth, canManage, change('The room could not be saved', async (ctx, repos, req) => {
   const id = pathId(req);
   const { name, active } = readBody(req, roomSchema);
-  const room = { ...found(await repos.rooms.findById(ctx, id), 'Room', id), name, active };
+  const view = await viewOf(ctx, repos, req);
+  const stored = await repos.rooms.findById(ctx, id);
+  const room = { ...found(stored && view.allows(stored.locationId) ? stored : null, 'Room', id), name, active };
   const user = active ? undefined : (await repos.classes.list(ctx)).find((cls) => cls.roomId === id && isActive(cls));
   if (user) throw new HttpError(409, `${quote(user)} uses this room. Move or cancel the class first`);
   await repos.rooms.save(ctx, room);
@@ -274,7 +299,7 @@ async function checkSubstitute(
 
 router.post('/substitutions', requireAuth, canManage, change('The substitute request could not be saved', async (ctx, repos, req) => {
   const { classId, date, substituteId } = readBody(req, newSubstitutionSchema);
-  const cls = found(await repos.classes.findById(ctx, classId), 'Class', classId);
+  const cls = await classFor(ctx, repos, await viewOf(ctx, repos, req), classId);
   if (!isActive(cls)) throw new HttpError(409, 'The class is cancelled');
   if (cls.instructorId === undefined) throw new HttpError(409, 'The class has no instructor to stand in for. Give it one instead');
   if (!cls.days.includes(weekdayOf(date))) throw new HttpError(400, `The class does not meet on ${date}. It meets on ${cls.days.join(', ')}`);
@@ -295,12 +320,15 @@ router.post('/substitutions', requireAuth, canManage, change('The substitute req
 router.patch('/substitutions/:id', requireAuth, canManage, change('The substitute request could not be changed', async (ctx, repos, req) => {
   const id = pathId(req);
   const { status, substituteId } = readBody(req, substitutionSchema);
-  const request = found(await repos.classSubstitutions.findById(ctx, id), 'Substitute request', id);
+  const stored = await repos.classSubstitutions.findById(ctx, id);
+  const view = await viewOf(ctx, repos, req);
+  const ofClass = stored && (await repos.classes.findById(ctx, stored.classId));
+  const request = found(ofClass && view.allows(ofClass.locationId) ? stored : null, 'Substitute request', id);
   if (!NEXT[request.status].includes(status)) throw new HttpError(409, `A request that is ${request.status} cannot become ${status}`);
   if (request.date < today()) throw new HttpError(409, 'The date of this request has passed');
 
   // The class is active: cancelling it cancels its coming requests.
-  const cls = (await repos.classes.findById(ctx, request.classId))!;
+  const cls = ofClass!;
   const others = upcoming(await repos.classSubstitutions.list(ctx), today()).filter((other) => other.id !== id);
   let changed: ClassSubstitution;
   if (status === 'assigned') {

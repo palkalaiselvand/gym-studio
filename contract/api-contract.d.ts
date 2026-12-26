@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '2.0';
+export type ApiContractVersion = '2.1';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -21,6 +21,12 @@ export interface AuthenticatedUser {
   role: UserRole;
   memberId: string | null;
   studioId: string;
+  /**
+   * The locations a staff or franchise-owner account works at (#76). Null means all of the tenant's locations, which
+   * is always so for admins and members. Staff see and change only their locations' classes, rooms, facility assets,
+   * and maintenance tickets.
+   */
+  locationIds: string[] | null;
 }
 
 /** What a sign-in, an accepted invitation, and GET /api/auth/me answer with. */
@@ -41,6 +47,24 @@ export interface StaffAccount {
   studioId: string;
   active: boolean;
   createdAt: string;
+  /** Null: all of the tenant's locations. */
+  locationIds: string[] | null;
+}
+
+/** POST /api/auth/users. Without locationIds the account works at all locations. */
+export interface StaffAccountCreate {
+  email: string;
+  password: string;
+  role: StaffAccount['role'];
+  locationIds?: string[] | null;
+}
+
+/** PATCH /api/auth/users/{id}. locationIds null gives the account all locations again. */
+export interface StaffAccountUpdate {
+  active?: boolean;
+  role?: StaffAccount['role'];
+  password?: string;
+  locationIds?: string[] | null;
 }
 
 export type MembershipTier = 'Basic' | 'Silver' | 'Gold' | 'Platinum' | 'VIP';

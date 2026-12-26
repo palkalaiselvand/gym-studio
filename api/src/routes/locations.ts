@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { repositories, unitOfWork, type LocationRecord } from '../application/persistence.js';
+import { locationView } from '../application/location-scope.js';
 import { claimLocation } from '../application/plans.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import { HttpError, respondToError } from '../http/errors.js';
@@ -20,8 +21,11 @@ const describeLocation = (location: LocationRecord, main: LocationRecord): Studi
 // GET /api/locations - The studio's locations, the main one first
 router.get('/', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {
-    const locations = await repositories().locations.list(tenantContext(req));
-    res.json({ success: true, data: locations.map((location) => describeLocation(location, locations[0])) });
+    const ctx = tenantContext(req);
+    const repos = repositories();
+    const [locations, view] = await Promise.all([repos.locations.list(ctx), locationView(ctx, repos, req.authUser!)]);
+    const visible = locations.filter((location) => view.allows(location.id));
+    res.json({ success: true, data: visible.map((location) => describeLocation(location, locations[0])) });
   } catch (error) {
     respondToError(req, res, error, 'Locations could not be loaded');
   }

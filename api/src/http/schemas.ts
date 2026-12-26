@@ -35,16 +35,22 @@ export const loginSchema = object({
   password: z.string('Enter your email and password').min(1, 'Enter your email and password').max(128, 'Enter your email and password')
 });
 
+/** Null: all of the studio's locations. */
+const locationAssignment = z.array(z.string('Choose locations by id').max(80, 'Choose locations by id'), 'Locations must be a list or null')
+  .max(200, 'Choose up to 200 locations').nullable();
+
 export const createAccountSchema = object({
   email: email.toLowerCase(),
   password: password('Password must contain 12 to 128 characters'),
-  role: z.enum(STAFF_ROLES, 'New accounts must have the staff or franchise-owner role')
+  role: z.enum(STAFF_ROLES, 'New accounts must have the staff or franchise-owner role'),
+  locationIds: locationAssignment.optional()
 });
 
 export const updateAccountSchema = object({
   active: z.boolean('Active must be a boolean').optional(),
   role: z.enum(STAFF_ROLES, 'Role must be staff or franchise-owner').optional(),
-  password: password('Password must contain 12 to 128 characters').optional()
+  password: password('Password must contain 12 to 128 characters').optional(),
+  locationIds: locationAssignment.optional()
 });
 
 export const verifyPassSchema = object({

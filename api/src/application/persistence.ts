@@ -72,6 +72,8 @@ export interface UserAccount {
   studioId: string;
   createdAt: string;
   active: boolean;
+  /** A staff or franchise-owner account's locations (#76); missing for an account that works at all of them. */
+  locationIds?: string[];
 }
 
 export interface SessionRecord {

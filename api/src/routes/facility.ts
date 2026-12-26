@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { repositories } from '../application/persistence.js';
+import { locationView } from '../application/location-scope.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import type { FacilityAssetStatus, MaintenanceTicket } from '../types.js';
 import { respondToError } from '../http/errors.js';
@@ -25,7 +26,10 @@ export async function listAssets(req: Request, res: Response) {
 // Tickets, and the summary that quotes one, are for staff: they name who reported the issue.
 router.get('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
   try {
-    const tickets = await repositories().maintenanceTickets.list(tenantContext(req));
+    const ctx = tenantContext(req);
+    const repos = repositories();
+    const view = await locationView(ctx, repos, req.authUser!);
+    const tickets = view.visible(await repos.maintenanceTickets.list(ctx));
     tickets.sort((left, right) => {
       const leftRank = severityRank[left.severity] ?? 99;
       const rightRank = severityRank[right.severity] ?? 99;
@@ -42,9 +46,10 @@ router.get('/summary', requireAuth, requireRoles('admin', 'staff', 'franchise-ow
   try {
     const ctx = tenantContext(req);
     const repos = repositories();
+    const view = await locationView(ctx, repos, req.authUser!);
     const [assets, tickets] = await Promise.all([
-      repos.facilityAssets.list(ctx),
-      repos.maintenanceTickets.list(ctx)
+      repos.facilityAssets.list(ctx).then(view.visible),
+      repos.maintenanceTickets.list(ctx).then(view.visible)
     ]);
 
     const summary = {
@@ -70,7 +75,7 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
     const ctx = tenantContext(req);
     const repos = repositories();
     const asset = await repos.facilityAssets.findById(ctx, details.assetId);
-    if (!asset) {
+    if (!asset || !(await locationView(ctx, repos, req.authUser!)).allows(asset.locationId)) {
       return res.status(404).json({ success: false, error: 'Facility asset not found' });
     }
 
@@ -107,9 +112,10 @@ router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 
     const id = pathId(req);
     const { status, eta } = readBody(req, ticketStatusSchema);
     const ctx = tenantContext(req);
-    const { maintenanceTickets } = repositories();
+    const repos = repositories();
+    const { maintenanceTickets } = repos;
     const ticket = await maintenanceTickets.findById(ctx, id);
-    if (!ticket) {
+    if (!ticket || !(await locationView(ctx, repos, req.authUser!)).allows(ticket.locationId)) {
       return res.status(404).json({ success: false, error: 'Maintenance ticket not found' });
     }
 
@@ -136,7 +142,7 @@ router.post('/assets/:id/report', requireAuth, async (req: Request, res: Respons
     const ctx = tenantContext(req);
     const repos = repositories();
     const asset = await repos.facilityAssets.findById(ctx, id);
-    if (!asset) {
+    if (!asset || !(await locationView(ctx, repos, req.authUser!)).allows(asset.locationId)) {
       return res.status(404).json({ success: false, error: 'Facility asset not found' });
     }
 

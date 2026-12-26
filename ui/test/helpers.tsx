@@ -47,7 +47,7 @@ export function makeStudio(overrides: Partial<StudioDetails> = {}): StudioDetail
 }
 
 export function makeUser(role: AuthenticatedUser['role'], overrides: Partial<AuthenticatedUser> = {}): AuthenticatedUser {
-  return { id: `USR-${role}`, email: `${role}@example.com`, role, memberId: role === 'member' ? 'MEM-T1' : null, studioId: 'apex-main', ...overrides };
+  return { id: `USR-${role}`, email: `${role}@example.com`, role, memberId: role === 'member' ? 'MEM-T1' : null, studioId: 'apex-main', locationIds: null, ...overrides };
 }
 
 /** A STARTER studio with one of its three seats and none of its locations used, unless overridden. */

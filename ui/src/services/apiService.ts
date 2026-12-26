@@ -23,6 +23,8 @@ import type {
   Room,
   ScheduledClass,
   StaffAccount,
+  StaffAccountCreate,
+  StaffAccountUpdate,
   StudioClass,
   StudioDetails,
   StudioLocation,
@@ -213,7 +215,7 @@ export const apiService = {
     return readResponse<StaffAccount[]>(response);
   },
 
-  async createStaffAccount(input: { email: string; password: string; role: StaffAccount['role'] }): Promise<StaffAccount> {
+  async createStaffAccount(input: StaffAccountCreate): Promise<StaffAccount> {
     const response = await apiFetch('/auth/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -223,7 +225,7 @@ export const apiService = {
     return readResponse<StaffAccount>(response);
   },
 
-  async updateStaffAccount(id: string, updates: { active?: boolean; role?: StaffAccount['role']; password?: string }): Promise<StaffAccount> {
+  async updateStaffAccount(id: string, updates: StaffAccountUpdate): Promise<StaffAccount> {
     const response = await apiFetch(`/auth/users/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
