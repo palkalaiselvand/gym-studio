@@ -7,7 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Repositories } from '../../src/application/persistence.js';
 import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import type { Member } from '../../src/types.js';
-import { addDays, todayUtc } from '../helpers/fixtures.js';
+import { addDays, studioDate } from '../helpers/fixtures.js';
 import { failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { tenantRecord } from '../helpers/tenants.js';
 import { log } from '../../src/logger.js';
@@ -41,7 +41,7 @@ function memberDueForUpgrade(id: string): Member {
     membership: {
       ...seedMember.membership,
       tier: 'Silver',
-      pendingPlanChange: { tier: 'Platinum', effectiveDate: addDays(todayUtc(), -1), requestedAt: addDays(todayUtc(), -30) }
+      pendingPlanChange: { tier: 'Platinum', effectiveDate: addDays(studioDate(), -1), requestedAt: addDays(studioDate(), -30) }
     }
   };
 }

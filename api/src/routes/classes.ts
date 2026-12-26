@@ -10,6 +10,7 @@ import { requirePlanFeature } from '../plan-feature.js';
 import { HttpError, respondToError } from '../http/errors.js';
 import { pathId, readQuery } from '../http/request.js';
 import { classListQuery } from '../http/schemas.js';
+import { studioToday } from '../application/clock.js';
 
 const router = Router();
 const ALREADY_BOOKED = 'You already have a reservation for this class';
@@ -112,7 +113,7 @@ router.post('/:id/waitlist', requireAuth, requireRoles('member'), requirePlanFea
     }
 
     const member = await repos.members.findById(ctx, memberId);
-    if (!member || !hasStudioAccess(member)) {
+    if (!member || !hasStudioAccess(member, await studioToday(ctx, repos))) {
       return res.status(403).json({ success: false, error: 'Membership must be active and paid before joining a waitlist' });
     }
 
@@ -195,7 +196,7 @@ router.post('/:id/book', requireAuth, requireRoles('member'), requirePlanFeature
       return res.status(404).json({ success: false, error: `Class ${id} not found` });
     }
     const member = actor.memberId ? await repos.members.findById(ctx, actor.memberId) : null;
-    if (!member || !hasStudioAccess(member)) {
+    if (!member || !hasStudioAccess(member, await studioToday(ctx, repos))) {
       return res.status(403).json({ success: false, error: 'Membership must be active and paid before booking classes' });
     }
     if (member.healthScreening?.physicianClearanceRequired && ['High', 'Extreme'].includes(cls.intensity)) {

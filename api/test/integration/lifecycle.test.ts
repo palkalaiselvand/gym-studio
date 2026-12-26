@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ApiClient } from '../helpers/client.js';
-import { activeMember, addDays, enrollMember, signInAdmin, todayUtc, type EnrolledMember } from '../helpers/fixtures.js';
+import { activeMember, addDays, enrollMember, signInAdmin, studioDate, type EnrolledMember } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
 let server: TestServer;
@@ -25,29 +25,29 @@ describe('pause and resume', () => {
   });
 
   it.each([
-    ['shorter than 14 days', { startDate: todayUtc(), endDate: addDays(todayUtc(), 10), reason: 'travel' }],
-    ['longer than 90 days', { startDate: todayUtc(), endDate: addDays(todayUtc(), 91), reason: 'travel' }],
-    ['starting in the past', { startDate: addDays(todayUtc(), -1), endDate: addDays(todayUtc(), 20), reason: 'travel' }],
-    ['with an unsupported reason', { startDate: todayUtc(), endDate: addDays(todayUtc(), 20), reason: 'retention' }],
-    ['without a resume date', { startDate: todayUtc(), reason: 'travel' }]
+    ['shorter than 14 days', { startDate: studioDate(), endDate: addDays(studioDate(), 10), reason: 'travel' }],
+    ['longer than 90 days', { startDate: studioDate(), endDate: addDays(studioDate(), 91), reason: 'travel' }],
+    ['starting in the past', { startDate: addDays(studioDate(), -1), endDate: addDays(studioDate(), 20), reason: 'travel' }],
+    ['with an unsupported reason', { startDate: studioDate(), endDate: addDays(studioDate(), 20), reason: 'retention' }],
+    ['without a resume date', { startDate: studioDate(), reason: 'travel' }]
   ])('rejects a pause %s with 400', async (_label, body) => {
     const response = await member.client.post(`${path}/freeze`, body);
     expect(response.status, response.text).toBe(400);
   });
 
   it('pauses immediately when the pause starts today and blocks studio access', async () => {
-    const endDate = addDays(todayUtc(), 30);
-    const response = await member.client.post(`${path}/freeze`, { startDate: todayUtc(), endDate, reason: 'travel' });
+    const endDate = addDays(studioDate(), 30);
+    const response = await member.client.post(`${path}/freeze`, { startDate: studioDate(), endDate, reason: 'travel' });
     expect(response.status, response.text).toBe(200);
     expect(response.body.data.membership.status).toBe('frozen');
-    expect(response.body.data.membership.freeze).toEqual({ startDate: todayUtc(), endDate, reason: 'travel' });
+    expect(response.body.data.membership.freeze).toEqual({ startDate: studioDate(), endDate, reason: 'travel' });
 
     expect((await admin.post(`${path}/check-in`, {})).status).toBe(403);
     expect((await member.client.get('/api/access/pass')).status).toBe(403);
   });
 
   it('rejects a second pause while one exists', async () => {
-    const response = await member.client.post(`${path}/freeze`, { startDate: todayUtc(), endDate: addDays(todayUtc(), 20), reason: 'travel' });
+    const response = await member.client.post(`${path}/freeze`, { startDate: studioDate(), endDate: addDays(studioDate(), 20), reason: 'travel' });
     expect(response.status).toBe(409);
   });
 
@@ -65,7 +65,7 @@ describe('pause and resume', () => {
   });
 
   it('schedules a future pause without changing current status', async () => {
-    const startDate = addDays(todayUtc(), 5);
+    const startDate = addDays(studioDate(), 5);
     const response = await admin.post(`${path}/freeze`, { startDate, endDate: addDays(startDate, 14), reason: 'medical' });
     expect(response.status, response.text).toBe(200);
     expect(response.body.data.membership.status).toBe('active');
@@ -99,7 +99,7 @@ describe('scheduled plan changes', () => {
 
   it('rejects another change while one is scheduled', async () => {
     expect((await member.client.post(`${path}/downgrade`, { tier: 'Basic' })).status).toBe(409);
-    expect((await member.client.post(`${path}/freeze`, { startDate: todayUtc(), endDate: addDays(todayUtc(), 20), reason: 'travel' })).status).toBe(409);
+    expect((await member.client.post(`${path}/freeze`, { startDate: studioDate(), endDate: addDays(studioDate(), 20), reason: 'travel' })).status).toBe(409);
   });
 
   it('cancels the scheduled change', async () => {
@@ -152,7 +152,7 @@ describe('cancellation and retention offers', () => {
     expect(response.status).toBe(200);
     const { membership } = response.body.data;
     expect(membership.status).toBe('frozen');
-    expect(membership.freeze).toEqual({ startDate: todayUtc(), endDate: addDays(todayUtc(), 30), reason: 'retention' });
+    expect(membership.freeze).toEqual({ startDate: studioDate(), endDate: addDays(studioDate(), 30), reason: 'retention' });
     expect(membership.cancellation).toBeUndefined();
   });
 
@@ -172,7 +172,7 @@ describe('lifecycle authorization and preconditions', () => {
     const owner = await activeMember(server, admin);
     const other = await activeMember(server, admin);
     const path = `/api/members/${owner.memberId}`;
-    expect((await other.client.post(`${path}/freeze`, { startDate: todayUtc(), endDate: addDays(todayUtc(), 20), reason: 'travel' })).status).toBe(403);
+    expect((await other.client.post(`${path}/freeze`, { startDate: studioDate(), endDate: addDays(studioDate(), 20), reason: 'travel' })).status).toBe(403);
     expect((await other.client.post(`${path}/upgrade`, { tier: 'VIP' })).status).toBe(403);
     expect((await other.client.post(`${path}/cancel`, { reason: 'price', retentionOffer: 'declined' })).status).toBe(403);
   });
@@ -180,7 +180,7 @@ describe('lifecycle authorization and preconditions', () => {
   it('rejects lifecycle changes on a pending (unpaid) membership', async () => {
     const pending = await enrollMember(server);
     const path = `/api/members/${pending.memberId}`;
-    expect((await pending.client.post(`${path}/freeze`, { startDate: todayUtc(), endDate: addDays(todayUtc(), 20), reason: 'travel' })).status).toBe(409);
+    expect((await pending.client.post(`${path}/freeze`, { startDate: studioDate(), endDate: addDays(studioDate(), 20), reason: 'travel' })).status).toBe(409);
     expect((await pending.client.post(`${path}/upgrade`, { tier: 'VIP' })).status).toBe(409);
     expect((await pending.client.post(`${path}/cancel`, { reason: 'price', retentionOffer: 'declined' })).status).toBe(409);
   });

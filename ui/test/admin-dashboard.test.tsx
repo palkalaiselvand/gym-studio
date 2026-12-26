@@ -143,17 +143,23 @@ describe('row actions', () => {
   it('edits a member, closes the editor on success, and reports a failed save', async () => {
     const onUpdateMember = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Membership activation, renewal, and plan changes require payment setup')).mockRejectedValueOnce('boom');
     const { props } = renderDashboard({ onUpdateMember });
+    const rename = async (name: string) => {
+      await userEvent.click(within(row('Ben Basic')).getByTitle('Edit Membership Details'));
+      const field = screen.getByPlaceholderText('e.g. Jordan Miller');
+      await userEvent.clear(field);
+      await userEvent.type(field, name);
+      await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    };
     await userEvent.click(within(row('Ben Basic')).getByTitle('Edit Membership Details'));
     expect(screen.getByText('Edit Member: Ben Basic')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
-    expect(onUpdateMember).toHaveBeenCalledWith('M-BEN', expect.objectContaining({ name: 'Ben Basic' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await rename('Ben Renamed');
+    expect(onUpdateMember).toHaveBeenCalledWith('M-BEN', { name: 'Ben Renamed' });
     await waitFor(() => expect(screen.queryByText('Edit Member: Ben Basic')).not.toBeInTheDocument());
 
-    await userEvent.click(within(row('Ben Basic')).getByTitle('Edit Membership Details'));
-    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await rename('Ben Again');
     await waitFor(() => expect(props.onToast).toHaveBeenCalledWith('Member could not be saved', 'Membership activation, renewal, and plan changes require payment setup', 'error'));
-    await userEvent.click(within(row('Ben Basic')).getByTitle('Edit Membership Details'));
-    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await rename('Ben Thrice');
     await waitFor(() => expect(props.onToast).toHaveBeenLastCalledWith('Member could not be saved', 'Please try again.', 'error'));
   });
 

@@ -12,9 +12,14 @@ export interface ApiServer {
 export const MEMBER_PASSWORD = 'suite-member-password-1';
 export const STAFF_PASSWORD = 'suite-staff-password-1';
 
-/** The API computes "today" in UTC. */
+/** Class schedules and offerings compute "today" in UTC. */
 export function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+/** Memberships use the studio's own date; test studios keep the default Asia/Kolkata time zone. */
+export function studioDate(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
 export function addDays(dateText: string, days: number): string {
@@ -36,7 +41,7 @@ export function enrollmentBody(overrides: Record<string, unknown> = {}): Record<
     // A random phone keeps the duplicate-identity check (phone + similar name) from flagging test members.
     phone: `555${randomInt(1_000_000, 9_999_999)}`,
     planId: 'Gold',
-    startDate: todayUtc(),
+    startDate: studioDate(),
     dateOfBirth: '1990-04-12',
     parqResponses: { heartCondition: false, chestPain: false, medicalAdvice: false, boneOrJointCondition: false },
     waiverAccepted: true,

@@ -210,8 +210,9 @@ describe('admin actions', () => {
     render(<App />);
     await screen.findByText('Anna Admin-View');
     await userEvent.click(within(row('Anna Admin-View')).getByTitle('Edit Membership Details'));
+    await userEvent.type(screen.getByPlaceholderText('e.g. +1 (555) 123-4567'), '9');
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
-    expect(update).toHaveBeenCalledWith('M-ANNA', expect.any(Object));
+    expect(update).toHaveBeenCalledWith('M-ANNA', { phone: `${anna.phone}9` });
     expect(await screen.findByText('Anna Renamed')).toBeInTheDocument();
   });
 

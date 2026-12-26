@@ -3,7 +3,7 @@ import { useBranding } from '../../branding/branding';
 import { AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, ClipboardCheck, CreditCard, Dumbbell, LoaderCircle, ShieldCheck } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import type { EnrollmentPlan, EnrollmentResult, EnrollmentSubmission, EnrollmentWaiver } from '../../types';
-import { addMonths } from '../../utils/dates';
+import { addMonths, localToday } from '../../utils/dates';
 
 interface EnrollmentWizardProps {
   onClose: () => void;
@@ -19,7 +19,7 @@ const screeningQuestions = [
 
 type ResponseKey = typeof screeningQuestions[number]['key'];
 
-const today = new Date().toISOString().slice(0, 10);
+const today = localToday();
 
 function calculateAge(dateOfBirth: string): number | null {
   if (!dateOfBirth) return null;

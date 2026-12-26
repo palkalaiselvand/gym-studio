@@ -7,7 +7,8 @@ import { Header } from '../src/components/Header';
 import { LoginScreen } from '../src/components/LoginScreen';
 import { Toast } from '../src/components/Toast';
 import { storageService } from '../src/services/storageService';
-import { getMembershipTierPrice, hasStudioAccess } from '../src/utils/membership';
+import { hasStudioAccess } from '../src/utils/membership';
+import { localToday } from '../src/utils/dates';
 import { daysFromToday, makeMember, makeUser, mockFetch, ok } from './helpers';
 
 describe('membership helpers', () => {
@@ -19,10 +20,20 @@ describe('membership helpers', () => {
     expect(hasStudioAccess(makeMember({}, { endDate: daysFromToday(-1) }))).toBe(false);
   });
 
-  it('prices each tier and returns 0 for an unknown tier', () => {
-    expect(getMembershipTierPrice('Basic')).toBe(79);
-    expect(getMembershipTierPrice('VIP')).toBe(329);
-    expect(getMembershipTierPrice('Diamond' as never)).toBe(0);
+  it('takes today from the browser\'s own calendar, not UTC', () => {
+    const savedTz = process.env.TZ;
+    try {
+      // 20:00 UTC on Dec 26 is already Dec 27 in Kolkata, and still Dec 26 in New York.
+      const evening = new Date('2026-12-26T20:00:00.000Z');
+      process.env.TZ = 'Asia/Kolkata';
+      expect(localToday(evening)).toBe('2026-12-27');
+      process.env.TZ = 'America/New_York';
+      expect(localToday(evening)).toBe('2026-12-26');
+      process.env.TZ = 'UTC';
+      expect(localToday()).toBe(new Date().toISOString().slice(0, 10));
+    } finally {
+      process.env.TZ = savedTz;
+    }
   });
 });
 

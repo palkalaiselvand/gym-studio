@@ -7,7 +7,7 @@ import {
   enrollMember,
   setPlan,
   signInAdmin,
-  todayUtc
+  studioDate
 } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
@@ -47,12 +47,12 @@ describe('enrollment validation', () => {
     ['an invalid email', { email: 'not-an-email' }],
     ['a short password', { password: 'too-short' }],
     ['an unknown plan', { planId: 'Diamond' }],
-    ['a start date in the past', { startDate: addDays(todayUtc(), -1) }],
+    ['a start date in the past', { startDate: addDays(studioDate(), -1) }],
     ['an incomplete health screening', { parqResponses: { heartCondition: false } }],
     ['an unaccepted waiver', { waiverAccepted: false }],
     ['a signature that does not match the name', { signerName: 'Someone Else' }],
     ['an unsupported channel', { channel: 'FAX' }],
-    ['a minor without a guardian co-signature', { dateOfBirth: addDays(todayUtc(), -365 * 10) }]
+    ['a minor without a guardian co-signature', { dateOfBirth: addDays(studioDate(), -365 * 10) }]
   ];
 
   it.each(cases)('rejects %s with 400 and stores nothing', async (_label, overrides) => {

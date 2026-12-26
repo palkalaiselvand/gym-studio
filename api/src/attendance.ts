@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { localDay, localTime } from './application/clock.js';
+import { DEFAULT_TIME_ZONE } from './application/studio.js';
 import type { Member } from './types.js';
 
-export function recordCheckIn(member: Member, activity: string): Member {
-  const now = new Date();
-  const today = now.toISOString().slice(0, 10);
-  const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+/** The member after a visit at `now`, dated and timed by the studio's clock (`timeZone`). */
+export function recordCheckIn(member: Member, activity: string, timeZone = DEFAULT_TIME_ZONE, now = new Date()): Member {
+  const today = localDay(now, timeZone);
+  const yesterday = localDay(new Date(now.getTime() - 24 * 60 * 60 * 1000), timeZone);
   const lastVisitDate = (member.recentVisits || []).reduce(
     (latest, visit) => visit.date > latest ? visit.date : latest,
     ''
@@ -22,7 +24,7 @@ export function recordCheckIn(member: Member, activity: string): Member {
     recentVisits: [{
       id: `v-${randomUUID()}`,
       date: today,
-      time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      time: localTime(now, timeZone),
       activity
     }, ...(member.recentVisits || [])]
   };

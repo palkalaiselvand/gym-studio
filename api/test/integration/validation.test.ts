@@ -1,7 +1,7 @@
 // What the API refuses at the route edge: unreadable requests, ids, queries, and bodies of the wrong shape.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, addDays, createStaff, enrollmentBody, signInAdmin, todayUtc, type EnrolledMember } from '../helpers/fixtures.js';
+import { activeMember, addDays, createStaff, enrollmentBody, signInAdmin, studioDate, type EnrolledMember } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
 let server: TestServer;
@@ -105,7 +105,7 @@ describe('staff edits of a member', () => {
       emergencyContact: { name: 'Pat', admin: true },
       membership: {
         id: 'MS-OTHER', notes: 'Edited', perks: ['Sauna'], startDate: before.membership.startDate, autoRenew: true,
-        cancellation: { status: 'requested' }, freeze: { startDate: todayUtc() }, lastOfflinePaymentConfirmation: { confirmedBy: 'me' }, extra: 1
+        cancellation: { status: 'requested' }, freeze: { startDate: studioDate() }, lastOfflinePaymentConfirmation: { confirmedBy: 'me' }, extra: 1
       }
     });
     expect(response.status, response.text).toBe(200);
@@ -185,7 +185,7 @@ describe('other bodies', () => {
   });
 
   it('refuses a freeze that ends before it starts', async () => {
-    const response = await member.client.post(`${memberPath}/freeze`, { startDate: addDays(todayUtc(), 30), endDate: addDays(todayUtc(), 10), reason: 'travel' });
+    const response = await member.client.post(`${memberPath}/freeze`, { startDate: addDays(studioDate(), 30), endDate: addDays(studioDate(), 10), reason: 'travel' });
     expect(response.status).toBe(400);
     expect(response.body).toEqual(refused('Enter valid freeze start and resume dates'));
   });
@@ -197,7 +197,7 @@ describe('other bodies', () => {
   });
 
   it('refuses an orientation today at a time that has passed', async () => {
-    const past = await member.client.post('/api/orientations', { preferredDate: addDays(todayUtc(), -1), preferredTime: '23:59' });
+    const past = await member.client.post('/api/orientations', { preferredDate: addDays(studioDate(), -1), preferredTime: '23:59' });
     expect(past.status).toBe(400);
     expect(past.body).toEqual(refused('Choose a future preferred date and time'));
   });

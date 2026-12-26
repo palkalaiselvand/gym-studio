@@ -47,9 +47,7 @@ export function instantOf(date: string, time: string, timeZone: string): Date {
 }
 
 /** The date a location's calendar shows at `now`. */
-export function localDay(now: Date, timeZone: string): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
-}
+export { localDay } from './clock.js';
 
 export function addDays(day: string, days: number): string {
   return new Date(new Date(`${day}T00:00:00Z`).getTime() + days * DAY).toISOString().slice(0, 10);
