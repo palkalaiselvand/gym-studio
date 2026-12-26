@@ -171,20 +171,35 @@ describe('members', () => {
 });
 
 describe('studio and facility', () => {
-  it('loads studio details from the API and caches them locally', async () => {
+  it('loads studio details from the API and keeps a read-only copy', async () => {
     mockFetch({ 'GET /public/t/studio/studio': ok({ ...INITIAL_STUDIO_DETAILS, name: 'Live Studio' }) });
     expect((await apiService.getStudioDetails()).name).toBe('Live Studio');
-    expect(storageService.getStudioDetails().name).toBe('Live Studio');
+    expect(storageService.getCachedStudioDetails()?.name).toBe('Live Studio');
   });
 
-  it('falls back to the local copy when the API fails, errors, or returns no data', async () => {
+  it('falls back to the last copy read from the API when the API fails, errors, or returns no data', async () => {
+    storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, name: 'Cached Studio' });
     mockFetch({ 'GET /public/t/studio/studio': { networkError: true } });
-    expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
+    expect((await apiService.getStudioDetails()).name).toBe('Cached Studio');
     expect(apiService.isApiOnline).toBe(false);
     mockFetch({ 'GET /public/t/studio/studio': fail('Studio information not found', 404) });
-    expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
+    expect((await apiService.getStudioDetails()).name).toBe('Cached Studio');
     mockFetch({ 'GET /public/t/studio/studio': { status: 200, body: { success: true } } });
-    expect((await apiService.getStudioDetails()).name).toBe(INITIAL_STUDIO_DETAILS.name);
+    expect((await apiService.getStudioDetails()).name).toBe('Cached Studio');
+  });
+
+  it('fails instead of showing made-up details when there is no copy and sample data is off', async () => {
+    mockFetch({ 'GET /public/t/studio/studio': { networkError: true } });
+    await expect(apiService.getStudioDetails()).rejects.toThrow('Studio details could not be loaded');
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('shows the sample studio only where sample data is enabled', async () => {
+    vi.stubEnv('VITE_ENABLE_SAMPLE_DATA', 'true');
+    mockFetch({ 'GET /public/t/studio/studio': { networkError: true } });
+    expect(await apiService.getStudioDetails()).toEqual(INITIAL_STUDIO_DETAILS);
+    expect(storageService.getCachedStudioDetails()).toBeNull();
+    vi.unstubAllEnvs();
   });
 
   it('loads facility data, tolerating missing lists and summary', async () => {
@@ -199,6 +214,8 @@ describe('studio and facility', () => {
     storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: [{ id: 'A1' }] } as never);
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A1' }], tickets: [], summary: {} });
     storageService.saveStudioDetails({ ...INITIAL_STUDIO_DETAILS, facilityAssets: undefined } as never);
+    expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: {} });
+    localStorage.clear();
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: {} });
   });
 });

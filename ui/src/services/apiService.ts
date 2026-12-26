@@ -344,11 +344,15 @@ export const apiService = {
         }
       }
     } catch (err) {
-      console.warn('API studio fetch failed, fallback to local storage', err);
+      console.warn('API studio fetch failed; using the last copy read from the API', err);
       this.isApiOnline = false;
     }
 
-    return storageService.getStudioDetails();
+    // Only real details read from the API earlier, or the sample studio where it is enabled; otherwise the
+    // failure shows instead of made-up data.
+    const fallback = storageService.getCachedStudioDetails() ?? storageService.getSampleStudioDetails();
+    if (!fallback) throw new Error('Studio details could not be loaded');
+    return fallback;
   },
 
   async getFacilitySummary(): Promise<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[]; summary?: Record<string, unknown> }> {
@@ -374,9 +378,9 @@ export const apiService = {
       };
     } catch (error) {
       console.warn('Facility summary fallback to studio data', error);
-      const studio = storageService.getStudioDetails();
+      const studio = storageService.getCachedStudioDetails();
       return {
-        assets: Array.isArray(studio.facilityAssets) ? studio.facilityAssets : [],
+        assets: Array.isArray(studio?.facilityAssets) ? studio.facilityAssets : [],
         // The studio record is public, so it never holds tickets.
         tickets: [],
         summary: {}
