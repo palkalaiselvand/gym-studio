@@ -6,6 +6,7 @@ import { claimMember } from '../application/plans.js';
 import { newReferral, normalizedCode, referrerFor } from '../application/loyalty.js';
 import { createMemberAccount, startSession, tenantContext } from '../auth.js';
 import { formatMoney, getBranding } from '../branding.js';
+import { studioToday } from '../application/clock.js';
 import { enrollmentPlans, pricingOf, waiverOf } from '../application/pricing.js';
 import type { Branding, EnrollmentPlan, EnrollmentWaiver, Member } from '../types.js';
 import { respondToError } from '../http/errors.js';
@@ -99,11 +100,15 @@ export async function enroll(req: Request, res: Response) {
     const enrollment = readBody(req, enrollmentSchema);
     const { name, phone, password, startDate, channel, parqResponses } = enrollment;
     const signer = enrollment.signerName;
-    const isMinor = ageOn(enrollment.dateOfBirth, new Date().toISOString().slice(0, 10)) < 18;
-    const guardian = isMinor ? enrollment.guardianName : null;
 
     const ctx = tenantContext(req);
-    const [pricing, waiver] = await Promise.all([pricingOf(ctx, repositories()), waiverOf(ctx, repositories())]);
+    const [pricing, waiver, today] = await Promise.all([pricingOf(ctx, repositories()), waiverOf(ctx, repositories()), studioToday(ctx, repositories())]);
+    // The schema checks against UTC; the studio's own date can be a day later (India is 5½ hours ahead).
+    if (startDate < today) {
+      return res.status(400).json({ success: false, error: 'Select today or a future membership start date' });
+    }
+    const isMinor = ageOn(enrollment.dateOfBirth, today) < 18;
+    const guardian = isMinor ? enrollment.guardianName : null;
     const plan = enrollmentPlans(pricing).find(({ id }) => id === enrollment.planId);
     if (!plan) {
       return res.status(400).json({ success: false, error: 'The studio does not offer that plan; choose another' });
@@ -176,7 +181,8 @@ export async function enroll(req: Request, res: Response) {
         paymentStatus: 'pending',
         autoRenew: false,
         perks: plan.perks,
-        notes: 'Enrollment captured. Payment setup is required before activation or studio access.'
+        notes: '',
+        activity: [{ at: signedAt, text: 'Enrollment captured. Payment setup is required before activation or studio access.' }]
       },
       recentVisits: [],
       healthScreening: {

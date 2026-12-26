@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
-import { activateMember, activeMember, addDays, createStaff, enrollMember, enrollmentBody, MEMBER_PASSWORD, signInAdmin, todayUtc } from '../helpers/fixtures.js';
+import { activateMember, activeMember, addDays, createStaff, enrollMember, enrollmentBody, MEMBER_PASSWORD, signInAdmin, studioDate } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
 // Seeded members used here have no login or enrollment record. MEM-1002's term ended on 2026-10-18,
@@ -178,7 +178,7 @@ describe('activation, renewal, and check-in of existing records', () => {
     const response = await admin.post(`/api/members/${SEEDED_EXPIRED}/activate`, { offlinePaymentConfirmed: true });
     expect(response.status, response.text).toBe(200);
     const expectedEnd = (await admin.get(`/api/members/${SEEDED_EXPIRED}`)).body.data.membership.endDate;
-    expect(expectedEnd > todayUtc()).toBe(true);
+    expect(expectedEnd > studioDate()).toBe(true);
   });
 
   it('renews from today when the term has ended, and needs the payment confirmation', async () => {
@@ -187,8 +187,8 @@ describe('activation, renewal, and check-in of existing records', () => {
     const renewed = await admin.post('/api/members/MEM-1004/renew', { offlinePaymentConfirmed: true, months: 1 });
     expect(renewed.status, renewed.text).toBe(200);
     expect(renewed.body.data.membership).toMatchObject({ status: 'active', paymentStatus: 'paid' });
-    expect(renewed.body.data.membership.endDate > todayUtc()).toBe(true);
-    expect(renewed.body.data.membership.endDate <= addDays(todayUtc(), 31)).toBe(true);
+    expect(renewed.body.data.membership.endDate > studioDate()).toBe(true);
+    expect(renewed.body.data.membership.endDate <= addDays(studioDate(), 31)).toBe(true);
   });
 
   it('records the activity given at check-in', async () => {
@@ -217,7 +217,7 @@ describe('deleting members', () => {
     const member = await activeMember(server, admin);
     const before = (await new ApiClient(server.baseUrl).get('/api/public/t/studio/classes')).body.data.find((cls: any) => cls.id === 'CLS-3').spotsLeft;
     expect((await member.client.post('/api/classes/CLS-3/book')).status).toBe(200);
-    const preferredDate = addDays(todayUtc(), 10);
+    const preferredDate = addDays(studioDate(), 10);
     expect((await member.client.post('/api/orientations', { preferredDate, preferredTime: '10:00' })).status).toBe(201);
 
     const removed = await admin.delete(`/api/members/${member.memberId}`);
@@ -245,23 +245,23 @@ describe('lifecycle edge cases', () => {
   it('defaults the pause start to today and validates date formats', async () => {
     const member = await activeMember(server, admin);
     const path = `/api/members/${member.memberId}`;
-    expect((await member.client.post(`${path}/freeze`, { startDate: todayUtc(), endDate: '2026/12/31', reason: 'travel' })).status).toBe(400);
-    expect((await member.client.post(`${path}/freeze`, { startDate: '2026-13-01', endDate: addDays(todayUtc(), 20), reason: 'travel' })).status).toBe(400);
-    const paused = await member.client.post(`${path}/freeze`, { endDate: addDays(todayUtc(), 20), reason: 'other' });
+    expect((await member.client.post(`${path}/freeze`, { startDate: studioDate(), endDate: '2026/12/31', reason: 'travel' })).status).toBe(400);
+    expect((await member.client.post(`${path}/freeze`, { startDate: '2026-13-01', endDate: addDays(studioDate(), 20), reason: 'travel' })).status).toBe(400);
+    const paused = await member.client.post(`${path}/freeze`, { endDate: addDays(studioDate(), 20), reason: 'other' });
     expect(paused.status).toBe(200);
-    expect(paused.body.data.membership.freeze.startDate).toBe(todayUtc());
+    expect(paused.body.data.membership.freeze.startDate).toBe(studioDate());
   });
 
   it('enforces the 90-day annual pause allowance, including for the retention pause offer', async () => {
     const member = await activeMember(server, admin);
     const path = `/api/members/${member.memberId}`;
-    const year = todayUtc().slice(0, 4);
+    const year = studioDate().slice(0, 4);
     // Uses up the whole allowance. With any day left over, a pause that starts in the last days of December
     // fits, because the rest of it counts towards the next year.
     const history = [{ startDate: `${year}-01-01`, endDate: `${year}-04-01`, reason: 'medical' }];
     expect((await admin.put(path, { membership: { freezeHistory: history } })).status).toBe(200);
 
-    const tooLong = await member.client.post(`${path}/freeze`, { startDate: todayUtc(), endDate: addDays(todayUtc(), 20), reason: 'travel' });
+    const tooLong = await member.client.post(`${path}/freeze`, { startDate: studioDate(), endDate: addDays(studioDate(), 20), reason: 'travel' });
     expect(tooLong.status).toBe(400);
     expect(tooLong.body.error).toMatch(/90 days per calendar year/);
 
@@ -273,13 +273,13 @@ describe('lifecycle edge cases', () => {
   it('offers no retention pause while a pause is scheduled, but lets a paused member cancel', async () => {
     const member = await activeMember(server, admin);
     const path = `/api/members/${member.memberId}`;
-    const startDate = addDays(todayUtc(), 3);
+    const startDate = addDays(studioDate(), 3);
     expect((await member.client.post(`${path}/freeze`, { startDate, endDate: addDays(startDate, 15), reason: 'travel' })).status).toBe(200);
     expect((await member.client.post(`${path}/cancel`, { reason: 'price', retentionOffer: 'pause' })).status).toBe(409);
 
     const frozen = await activeMember(server, admin);
     const frozenPath = `/api/members/${frozen.memberId}`;
-    await frozen.client.post(`${frozenPath}/freeze`, { startDate: todayUtc(), endDate: addDays(todayUtc(), 20), reason: 'travel' });
+    await frozen.client.post(`${frozenPath}/freeze`, { startDate: studioDate(), endDate: addDays(studioDate(), 20), reason: 'travel' });
     const cancelled = await frozen.client.post(`${frozenPath}/cancel`, { reason: 'other', retentionOffer: 'declined' });
     expect(cancelled.status).toBe(200);
     expect(cancelled.body.data.membership.cancellation.status).toBe('requested');
@@ -301,7 +301,7 @@ describe('lifecycle edge cases', () => {
     expect((await member.client.post(`${path}/upgrade`, { tier: 'VIP' })).status).toBe(409);
 
     await member.client.post(`${path}/cancel-plan-change`);
-    const startDate = addDays(todayUtc(), 2);
+    const startDate = addDays(studioDate(), 2);
     await member.client.post(`${path}/freeze`, { startDate, endDate: addDays(startDate, 14), reason: 'travel' });
     expect((await member.client.post(`${path}/downgrade`, { tier: 'Basic' })).status).toBe(409);
   });

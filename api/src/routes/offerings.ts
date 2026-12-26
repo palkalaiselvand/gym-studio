@@ -20,6 +20,7 @@ import { pathId, readBody, readQuery } from '../http/request.js';
 import { hasStudioAccess } from '../membership.js';
 import type { LocationRecord } from '../application/persistence.js';
 import type { PtCreditEntry, PtSession, RecoveryBooking, RecoveryService, RecoverySlot } from '../types.js';
+import { studioToday } from '../application/clock.js';
 
 const router = Router();
 const isStaff = requireRoles('admin', 'staff', 'franchise-owner');
@@ -140,7 +141,7 @@ router.post('/recovery/:id/book', requireAuth, requireRoles('member'), handle('T
   const service = await bookable(ctx, repos, view, pathId(req));
   const { date, startTime } = readBody(req, bookingSchema);
   const member = (await repos.members.findById(ctx, memberId))!;
-  if (!hasStudioAccess(member)) throw new HttpError(403, 'Your membership must be active and paid to book');
+  if (!hasStudioAccess(member, await studioToday(ctx, repos))) throw new HttpError(403, 'Your membership must be active and paid to book');
   if (!slotTimes(service).includes(startTime)) throw new HttpError(400, `${service.name} has no slot at ${startTime}`);
   const { timezone } = await locationOf(ctx, repos, service.locationId);
   const now = new Date();
@@ -234,7 +235,7 @@ const overlapsSession = (left: Pick<PtSession, 'date' | 'startTime' | 'durationM
 router.post('/pt/sessions', requireAuth, canManage, handle('The session could not be booked', async (ctx, repos, view, req) => {
   const details = readBody(req, sessionSchema);
   const member = await memberFor(ctx, repos, details.memberId);
-  if (!hasStudioAccess(member)) throw new HttpError(409, 'The membership must be active and paid to book a session');
+  if (!hasStudioAccess(member, await studioToday(ctx, repos))) throw new HttpError(409, 'The membership must be active and paid to book a session');
   const instructor = await repos.instructors.findById(ctx, details.instructorId);
   if (!instructor?.active) throw new HttpError(400, 'Choose an instructor who is teaching');
   const locationId = await chosenLocation(ctx, repos, view, details.locationId);

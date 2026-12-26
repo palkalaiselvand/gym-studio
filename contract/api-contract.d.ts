@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.2';
+export type ApiContractVersion = '3.3';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -90,6 +90,12 @@ export interface MembershipFreezeWindow {
   resumedAt?: string;
 }
 
+/** Something the app did to a membership, such as a scheduled pause or a renewal, newest last. */
+export interface MembershipActivity {
+  at: string;
+  text: string;
+}
+
 export interface MembershipPlanChange {
   tier: MembershipTier;
   effectiveDate: string;
@@ -128,7 +134,10 @@ export interface MembershipInfo {
   paymentStatus: PaymentStatus;
   autoRenew: boolean;
   perks: string[];
+  /** The staff's own notes. The app never writes here; what it does goes to `activity`. */
   notes?: string;
+  /** What the app did to the membership (the last 50 entries), newest last. */
+  activity?: MembershipActivity[];
   freeze?: MembershipFreezeWindow;
   freezeHistory?: MembershipFreezeWindow[];
   pendingPlanChange?: MembershipPlanChange;

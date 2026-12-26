@@ -12,6 +12,7 @@ import { HttpError, respondToError } from '../http/errors.js';
 import { readBody } from '../http/request.js';
 import { verifyPassSchema } from '../http/schemas.js';
 import type { AccessVerification, NetworkVisit } from '../types.js';
+import { studioToday } from '../application/clock.js';
 
 const router = Router();
 const PASS_LIFETIME_MS = 30_000;
@@ -55,7 +56,7 @@ router.get('/pass', requireAuth, requireRoles('member'), async (req: Request, re
     const { accessPasses, members } = repositories();
     const memberId = req.authUser!.memberId;
     const member = memberId ? await members.findById(ctx, memberId) : null;
-    if (!member || !hasStudioAccess(member)) {
+    if (!member || !hasStudioAccess(member, await studioToday(ctx, repositories()))) {
       return res.status(403).json({ success: false, error: 'An active, paid membership is required for studio access' });
     }
 
@@ -142,7 +143,7 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
     }
 
     const member = await repos.members.findById(homeCtx, payload.memberId);
-    if (!member || !hasStudioAccess(member)) throw new HttpError(403, 'Membership is inactive or unpaid');
+    if (!member || !hasStudioAccess(member, await studioToday(homeCtx, repos))) throw new HttpError(403, 'Membership is inactive or unpaid');
 
     const now = new Date();
     const month = monthAt(now, visited.timezone);
@@ -202,7 +203,7 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
       };
       return res.json({ success: true, data });
     }
-    await repos.members.save(ctx, recordCheckIn(member, 'Verified QR studio access'));
+    await repos.members.save(ctx, recordCheckIn(member, 'Verified QR studio access', visited.timezone, now));
     await awardCheckIn(ctx, repos, member.id);
     const data: AccessVerification = { accessGranted: true, memberId: member.id, memberName: member.name, locationId: visited.id, ...(roaming && { roaming }) };
     return res.json({ success: true, data });

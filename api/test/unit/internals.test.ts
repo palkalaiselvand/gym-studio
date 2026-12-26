@@ -18,7 +18,7 @@ import facilityRouter from '../../src/routes/facility.js';
 import membersRouter from '../../src/routes/members.js';
 import orientationsRouter from '../../src/routes/orientations.js';
 import { ApiClient, signIn } from '../helpers/client.js';
-import { activeMember, createStaff, signInAdmin, todayUtc, addDays, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
+import { activeMember, createStaff, signInAdmin, studioDate, addDays, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import type { Member } from '../../src/types.js';
 
@@ -380,9 +380,9 @@ describe('lifecycle reconciliation on read and in the background', () => {
         tier: 'Gold',
         status: 'frozen',
         paymentStatus: 'paid',
-        startDate: addDays(todayUtc(), -30),
-        endDate: addDays(todayUtc(), 30),
-        freeze: { startDate: addDays(todayUtc(), -20), endDate: addDays(todayUtc(), -1), reason: 'travel' }
+        startDate: addDays(studioDate(), -30),
+        endDate: addDays(studioDate(), 30),
+        freeze: { startDate: addDays(studioDate(), -20), endDate: addDays(studioDate(), -1), reason: 'travel' }
       }
     } as unknown as Member;
   }

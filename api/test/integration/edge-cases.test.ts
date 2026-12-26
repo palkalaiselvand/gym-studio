@@ -1,7 +1,7 @@
 // Validation and edge branches that are reachable over HTTP, grouped by route.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, addDays, createStaff, enrollMember, enrollmentBody, setPlan, signInAdmin, STAFF_PASSWORD, todayUtc, uniqueEmail } from '../helpers/fixtures.js';
+import { activeMember, addDays, createStaff, enrollMember, enrollmentBody, setPlan, signInAdmin, STAFF_PASSWORD, studioDate, uniqueEmail } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
 let server: TestServer;
@@ -76,23 +76,23 @@ describe('enrollment validation', () => {
     ['a badly formatted start date', { startDate: '2026/12/31' }],
     ['an impossible start date', { startDate: '2026-02-30' }],
     ['a non-string date of birth', { dateOfBirth: 19900101 }],
-    ['a future date of birth', { dateOfBirth: addDays(todayUtc(), 1) }],
+    ['a future date of birth', { dateOfBirth: addDays(studioDate(), 1) }],
     ['a date of birth over 120 years ago', { dateOfBirth: '1890-01-01' }],
     ['health answers given as a list', { parqResponses: [false, false, false, false] }],
     ['no health answers', { parqResponses: null }],
     ['an unaccepted contract', { contractAccepted: false }],
     ['a non-string signer name', { signerName: 42 }],
     ['a non-string channel', { channel: 42 }],
-    ['a minor whose guardian did not sign', { dateOfBirth: addDays(todayUtc(), -365 * 12), guardianName: 'Pat Guardian' }],
-    ['a minor whose guardian signature does not match', { dateOfBirth: addDays(todayUtc(), -365 * 12), guardianName: 'Pat Guardian', guardianSignature: 'Someone' }],
-    ['a minor with a one-letter guardian name', { dateOfBirth: addDays(todayUtc(), -365 * 12), guardianName: 'P', guardianSignature: 'P' }]
+    ['a minor whose guardian did not sign', { dateOfBirth: addDays(studioDate(), -365 * 12), guardianName: 'Pat Guardian' }],
+    ['a minor whose guardian signature does not match', { dateOfBirth: addDays(studioDate(), -365 * 12), guardianName: 'Pat Guardian', guardianSignature: 'Someone' }],
+    ['a minor with a one-letter guardian name', { dateOfBirth: addDays(studioDate(), -365 * 12), guardianName: 'P', guardianSignature: 'P' }]
   ])('rejects %s', async (_label, overrides) => {
     expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody(overrides))).status).toBe(400);
   });
 
   it('enrolls a minor with a guardian co-signature and records the guardian', async () => {
     const response = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody({
-      dateOfBirth: addDays(todayUtc(), -365 * 12),
+      dateOfBirth: addDays(studioDate(), -365 * 12),
       guardianName: ' Pat Guardian ',
       guardianSignature: 'pat guardian'
     }));
@@ -164,7 +164,7 @@ describe('access pass verification', () => {
   it('rejects a valid pass once the membership is no longer active', async () => {
     const member = await activeMember(server, admin);
     const { token } = (await member.client.get('/api/access/pass')).body.data;
-    await member.client.post(`/api/members/${member.memberId}/freeze`, { startDate: todayUtc(), endDate: addDays(todayUtc(), 20), reason: 'travel' });
+    await member.client.post(`/api/members/${member.memberId}/freeze`, { startDate: studioDate(), endDate: addDays(studioDate(), 20), reason: 'travel' });
     const response = await staff.post('/api/access/verify', { token });
     expect(response.status).toBe(403);
     expect(response.body.error).toBe('Membership is inactive or unpaid');

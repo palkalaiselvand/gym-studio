@@ -10,13 +10,15 @@ import {
 import { awardCheckIn, deleteMemberLoyalty, settleReferral } from '../application/loyalty.js';
 import { deleteMemberNetwork } from '../application/network.js';
 import { deleteMemberOfferings } from '../application/offerings.js';
-import { repositories, unitOfWork } from '../application/persistence.js';
+import { repositories, unitOfWork, type Repositories } from '../application/persistence.js';
 import { memberForViewer } from '../application/member-view.js';
 import { pricingOf } from '../application/pricing.js';
 import { renumberWaitlist } from '../application/waitlist.js';
+import { studioTimeZone, studioToday } from '../application/clock.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type {
   Member,
+  MembershipActivity,
   MembershipTier
 } from '../types.js';
 import { canAccessMember, requireAuth, requireRoles, tenantContext } from '../auth.js';
@@ -43,23 +45,52 @@ function overlapDaysInYear(startDate: string, endDate: string, year: number): nu
   return overlapStart < overlapEnd ? durationDays(overlapStart, overlapEnd) : 0;
 }
 
-function getMemberForLifecycle(member: Member): Member {
-  return reconcileMemberLifecycle(member);
-}
-
 /** The studio's plan for `tier`; a member can only switch to a plan the studio offers. */
-async function studioPlan(ctx: TenantContext, tier: MembershipTier) {
-  return (await pricingOf(ctx, repositories())).plans.find(({ id }) => id === tier)!;
+async function studioPlan(ctx: TenantContext, repos: Repositories, tier: MembershipTier) {
+  return (await pricingOf(ctx, repos)).plans.find(({ id }) => id === tier)!;
 }
 
 const NOT_OFFERED = 'The studio does not offer that plan; choose another';
 
-async function saveLifecycleMember(ctx: TenantContext, member: Member): Promise<void> {
-  await repositories().members.save(ctx, member);
+/** How many entries a membership's activity keeps; older ones drop off. */
+const ACTIVITY_KEPT = 50;
+
+/**
+ * The membership's activity with `text` added. What the app does to a membership goes here, never into the notes,
+ * which are the staff's own words.
+ */
+function logged(member: Member, text: string, at = new Date().toISOString()): MembershipActivity[] {
+  return [...(member.membership.activity ?? []), { at, text }].slice(-ACTIVITY_KEPT);
 }
 
-function canChangeLifecycle(member: Member): boolean {
-  const today = new Date().toISOString().slice(0, 10);
+interface ChangeContext {
+  repos: Repositories;
+  /** Today at the studio (application/clock.ts). */
+  today: string;
+}
+
+/**
+ * Reads the member, brings its lifecycle up to date, applies `change`, and saves the result, all in one unit of work.
+ * Units of work run one at a time per studio, so two changes to the same member never overwrite each other. A
+ * refusal is thrown as an HttpError, which rolls the unit of work back; a member that does not exist answers 404.
+ */
+async function changeMember(
+  req: Request,
+  id: string,
+  change: (current: Member, context: ChangeContext) => Member | Promise<Member>
+): Promise<Member> {
+  const ctx = tenantContext(req);
+  return unitOfWork().run(ctx, async (repos) => {
+    const found = await repos.members.findById(ctx, id);
+    if (!found) throw new HttpError(404, `Member ${id} not found`);
+    const today = await studioToday(ctx, repos);
+    const updated = await change(reconcileMemberLifecycle(found, today), { repos, today });
+    if (updated !== found) await repos.members.save(ctx, updated);
+    return updated;
+  });
+}
+
+function canChangeLifecycle(member: Member, today: string): boolean {
   return member.membership.status === 'active' &&
     member.membership.paymentStatus === 'paid' &&
     member.membership.startDate <= today &&
@@ -69,16 +100,16 @@ function canChangeLifecycle(member: Member): boolean {
 
 async function updateEnrollmentPayment(
   ctx: TenantContext,
+  repos: Repositories,
   memberId: string,
   actorId: string,
   confirmedAt: string,
   status: 'ACTIVE' | 'RENEWED',
   renewalMonths?: number
 ): Promise<void> {
-  const { enrollments } = repositories();
-  const enrollment = await enrollments.findByMember(ctx, memberId);
+  const enrollment = await repos.enrollments.findByMember(ctx, memberId);
   if (!enrollment) return;
-  await enrollments.save(ctx, {
+  await repos.enrollments.save(ctx, {
     ...enrollment,
     status,
     payment: {
@@ -94,59 +125,54 @@ router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
   try {
     const id = pathId(req);
     if (!canAccessMember(req, id)) {
-      return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
+      throw new HttpError(403, 'You are not authorized to manage this member');
     }
 
-    const ctx = tenantContext(req);
-    const found = await repositories().members.findById(ctx, id);
-    if (!found) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    const current = getMemberForLifecycle(found);
-    if (!canChangeLifecycle(current)) {
-      return res.status(409).json({ success: false, error: 'Only a current, paid membership without a pending cancellation can be paused' });
-    }
-    if (current.membership.freeze || current.membership.pendingPlanChange || current.membership.pendingDowngradeTier) {
-      return res.status(409).json({ success: false, error: 'Resolve the existing pause or scheduled plan change first' });
-    }
-
-    const today = new Date().toISOString().slice(0, 10);
-    const { startDate = today, endDate, reason } = readBody(req, freezeSchema);
-    if (endDate < startDate) {
-      return res.status(400).json({ success: false, error: 'Enter valid freeze start and resume dates' });
-    }
-    if (startDate < today) {
-      return res.status(400).json({ success: false, error: 'A freeze cannot start in the past' });
-    }
-    const requestedDays = durationDays(startDate, endDate);
-    if (requestedDays < FREEZE_MIN_DAYS) {
-      return res.status(400).json({ success: false, error: 'A freeze must be at least 14 days' });
-    }
-    if (requestedDays > FREEZE_MAX_DAYS_PER_YEAR) {
-      return res.status(400).json({ success: false, error: 'A single freeze cannot exceed 90 days' });
-    }
-    for (let year = Number(startDate.slice(0, 4)); year <= Number(endDate.slice(0, 4)); year += 1) {
-      const usedDays = (current.membership.freezeHistory || []).reduce(
-        (total, window) => total + overlapDaysInYear(window.startDate, window.endDate, year),
-        0
-      );
-      const requestedInYear = overlapDaysInYear(startDate, endDate, year);
-      if (usedDays + requestedInYear > FREEZE_MAX_DAYS_PER_YEAR) {
-        return res.status(400).json({ success: false, error: `Freezes are limited to 90 days per calendar year (${year})` });
+    const updated = await changeMember(req, id, async (current, { today }) => {
+      if (!canChangeLifecycle(current, today)) {
+        throw new HttpError(409, 'Only a current, paid membership without a pending cancellation can be paused');
       }
-    }
-
-    const updated = {
-      ...current,
-      membership: {
-        ...current.membership,
-        status: startDate <= today ? 'frozen' as const : 'active' as const,
-        freeze: { startDate, endDate, reason },
-        notes: `Access pause scheduled from ${startDate} until ${endDate}. Payment processing is not configured.`
+      if (current.membership.freeze || current.membership.pendingPlanChange || current.membership.pendingDowngradeTier) {
+        throw new HttpError(409, 'Resolve the existing pause or scheduled plan change first');
       }
-    };
 
-    await saveLifecycleMember(ctx, updated);
+      const { startDate = today, endDate, reason } = readBody(req, freezeSchema);
+      if (endDate < startDate) {
+        throw new HttpError(400, 'Enter valid freeze start and resume dates');
+      }
+      if (startDate < today) {
+        throw new HttpError(400, 'A freeze cannot start in the past');
+      }
+      const requestedDays = durationDays(startDate, endDate);
+      if (requestedDays < FREEZE_MIN_DAYS) {
+        throw new HttpError(400, 'A freeze must be at least 14 days');
+      }
+      if (requestedDays > FREEZE_MAX_DAYS_PER_YEAR) {
+        throw new HttpError(400, 'A single freeze cannot exceed 90 days');
+      }
+      for (let year = Number(startDate.slice(0, 4)); year <= Number(endDate.slice(0, 4)); year += 1) {
+        const usedDays = (current.membership.freezeHistory || []).reduce(
+          (total, window) => total + overlapDaysInYear(window.startDate, window.endDate, year),
+          0
+        );
+        const requestedInYear = overlapDaysInYear(startDate, endDate, year);
+        if (usedDays + requestedInYear > FREEZE_MAX_DAYS_PER_YEAR) {
+          throw new HttpError(400, `Freezes are limited to 90 days per calendar year (${year})`);
+        }
+      }
+
+      const changed = {
+        ...current,
+        membership: {
+          ...current.membership,
+          status: startDate <= today ? 'frozen' as const : 'active' as const,
+          freeze: { startDate, endDate, reason },
+          activity: logged(current, `Access pause scheduled from ${startDate} until ${endDate}. Payment processing is not configured.`)
+        }
+      };
+
+      return changed;
+    });
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     respondToError(req, res, error, 'Membership freeze could not be saved');
@@ -157,46 +183,40 @@ router.post('/:id/resume', requireAuth, async (req: Request, res: Response) => {
   try {
     const id = pathId(req);
     if (!canAccessMember(req, id)) {
-      return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
+      throw new HttpError(403, 'You are not authorized to manage this member');
     }
 
-    const ctx = tenantContext(req);
-    const found = await repositories().members.findById(ctx, id);
-    if (!found) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    const current = getMemberForLifecycle(found);
-
-    if (!current.membership.freeze) {
-      return res.status(409).json({ success: false, error: 'This membership has no scheduled or active pause' });
-    }
-
-    const today = new Date().toISOString().slice(0, 10);
-    const history = [...(current.membership.freezeHistory || [])];
-    if (current.membership.freeze.startDate <= today) {
-      history.push({
-        ...current.membership.freeze,
-        // Reconciliation has already closed any pause that ended, so an open pause always ends after today.
-        /* c8 ignore next */
-        endDate: today < current.membership.freeze.endDate ? today : current.membership.freeze.endDate,
-        resumedAt: new Date().toISOString()
-      });
-    }
-    const updated = {
-      ...current,
-      membership: {
-        ...current.membership,
-        // Reconciliation clears the pause of a membership whose term has ended, and that case answers 409
-        // above, so the term is still running here.
-        /* c8 ignore next */
-        status: current.membership.endDate < today ? 'expired' as const : 'active' as const,
-        freeze: undefined,
-        freezeHistory: history,
-        notes: 'Membership access pause ended. Payment processing is not configured.'
+    const updated = await changeMember(req, id, async (current, { today }) => {
+      if (!current.membership.freeze) {
+        throw new HttpError(409, 'This membership has no scheduled or active pause');
       }
-    };
 
-    await saveLifecycleMember(ctx, updated);
+      const history = [...(current.membership.freezeHistory || [])];
+      if (current.membership.freeze.startDate <= today) {
+        history.push({
+          ...current.membership.freeze,
+          // Reconciliation has already closed any pause that ended, so an open pause always ends after today.
+          /* c8 ignore next */
+          endDate: today < current.membership.freeze.endDate ? today : current.membership.freeze.endDate,
+          resumedAt: new Date().toISOString()
+        });
+      }
+      const changed = {
+        ...current,
+        membership: {
+          ...current.membership,
+          // Reconciliation clears the pause of a membership whose term has ended, and that case answers 409
+          // above, so the term is still running here.
+          /* c8 ignore next */
+          status: current.membership.endDate < today ? 'expired' as const : 'active' as const,
+          freeze: undefined,
+          freezeHistory: history,
+          activity: logged(current, 'Membership access pause ended. Payment processing is not configured.')
+        }
+      };
+
+      return changed;
+    });
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     respondToError(req, res, error, 'Membership resume could not be saved');
@@ -207,46 +227,41 @@ router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => 
   try {
     const id = pathId(req);
     if (!canAccessMember(req, id)) {
-      return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
+      throw new HttpError(403, 'You are not authorized to manage this member');
     }
 
-    const ctx = tenantContext(req);
-    const found = await repositories().members.findById(ctx, id);
-    if (!found) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    const current = getMemberForLifecycle(found);
+    const updated = await changeMember(req, id, async (current, { repos, today }) => {
+      const { tier } = readBody(req, upgradeSchema);
 
-    const { tier } = readBody(req, upgradeSchema);
-
-    if (!canChangeLifecycle(current)) {
-      return res.status(409).json({ success: false, error: 'Only a current, paid membership without a pending cancellation can change tiers' });
-    }
-    if (getMembershipTierRank(tier) <= getMembershipTierRank(current.membership.tier)) {
-      return res.status(400).json({ success: false, error: 'Choose a tier above the current tier to schedule an upgrade' });
-    }
-    if (current.membership.freeze || current.membership.pendingPlanChange || current.membership.pendingDowngradeTier) {
-      return res.status(409).json({ success: false, error: 'Resolve the existing pause or scheduled plan change first' });
-    }
-    const plan = await studioPlan(ctx, tier);
-    if (!plan.offered) {
-      return res.status(400).json({ success: false, error: NOT_OFFERED });
-    }
-    const updated = {
-      ...current,
-      membership: {
-        ...current.membership,
-        pendingPlanChange: {
-          tier,
-          effectiveDate: addCalendarDays(current.membership.endDate, 1),
-          requestedAt: new Date().toISOString(),
-          pricePerMonth: plan.monthlyPrice
-        },
-        notes: `Upgrade to ${tier} scheduled for ${addCalendarDays(current.membership.endDate, 1)}. No payment has been collected or scheduled.`
+      if (!canChangeLifecycle(current, today)) {
+        throw new HttpError(409, 'Only a current, paid membership without a pending cancellation can change tiers');
       }
-    };
+      if (getMembershipTierRank(tier) <= getMembershipTierRank(current.membership.tier)) {
+        throw new HttpError(400, 'Choose a tier above the current tier to schedule an upgrade');
+      }
+      if (current.membership.freeze || current.membership.pendingPlanChange || current.membership.pendingDowngradeTier) {
+        throw new HttpError(409, 'Resolve the existing pause or scheduled plan change first');
+      }
+      const plan = await studioPlan(tenantContext(req), repos, tier);
+      if (!plan.offered) {
+        throw new HttpError(400, NOT_OFFERED);
+      }
+      const changed = {
+        ...current,
+        membership: {
+          ...current.membership,
+          pendingPlanChange: {
+            tier,
+            effectiveDate: addCalendarDays(current.membership.endDate, 1),
+            requestedAt: new Date().toISOString(),
+            pricePerMonth: plan.monthlyPrice
+          },
+          activity: logged(current, `Upgrade to ${tier} scheduled for ${addCalendarDays(current.membership.endDate, 1)}. No payment has been collected or scheduled.`)
+        }
+      };
 
-    await saveLifecycleMember(ctx, updated);
+      return changed;
+    });
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     respondToError(req, res, error, 'Membership upgrade could not be saved');
@@ -257,48 +272,43 @@ router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) =
   try {
     const id = pathId(req);
     if (!canAccessMember(req, id)) {
-      return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
+      throw new HttpError(403, 'You are not authorized to manage this member');
     }
 
-    const ctx = tenantContext(req);
-    const found = await repositories().members.findById(ctx, id);
-    if (!found) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    const current = getMemberForLifecycle(found);
+    const updated = await changeMember(req, id, async (current, { repos, today }) => {
+      const { tier } = readBody(req, downgradeSchema);
 
-    const { tier } = readBody(req, downgradeSchema);
-
-    if (!canChangeLifecycle(current)) {
-      return res.status(409).json({ success: false, error: 'Only a current, paid membership without a pending cancellation can change tiers' });
-    }
-    if (getMembershipTierRank(tier) >= getMembershipTierRank(current.membership.tier)) {
-      return res.status(400).json({ success: false, error: 'Choose a tier below the current tier to schedule a downgrade' });
-    }
-    if (current.membership.freeze || current.membership.pendingPlanChange) {
-      return res.status(409).json({ success: false, error: 'Resolve the existing pause or scheduled plan change first' });
-    }
-    const plan = await studioPlan(ctx, tier);
-    if (!plan.offered) {
-      return res.status(400).json({ success: false, error: NOT_OFFERED });
-    }
-    const effectiveDate = addCalendarDays(current.membership.endDate, 1);
-    const updated = {
-      ...current,
-      membership: {
-        ...current.membership,
-        pendingPlanChange: {
-          tier,
-          effectiveDate,
-          requestedAt: new Date().toISOString(),
-          pricePerMonth: plan.monthlyPrice
-        },
-        pendingDowngradeTier: tier,
-        notes: `${current.name} will switch to ${tier} on ${effectiveDate}. No payment has been collected or scheduled.`
+      if (!canChangeLifecycle(current, today)) {
+        throw new HttpError(409, 'Only a current, paid membership without a pending cancellation can change tiers');
       }
-    };
+      if (getMembershipTierRank(tier) >= getMembershipTierRank(current.membership.tier)) {
+        throw new HttpError(400, 'Choose a tier below the current tier to schedule a downgrade');
+      }
+      if (current.membership.freeze || current.membership.pendingPlanChange) {
+        throw new HttpError(409, 'Resolve the existing pause or scheduled plan change first');
+      }
+      const plan = await studioPlan(tenantContext(req), repos, tier);
+      if (!plan.offered) {
+        throw new HttpError(400, NOT_OFFERED);
+      }
+      const effectiveDate = addCalendarDays(current.membership.endDate, 1);
+      const changed = {
+        ...current,
+        membership: {
+          ...current.membership,
+          pendingPlanChange: {
+            tier,
+            effectiveDate,
+            requestedAt: new Date().toISOString(),
+            pricePerMonth: plan.monthlyPrice
+          },
+          pendingDowngradeTier: tier,
+          activity: logged(current, `${current.name} will switch to ${tier} on ${effectiveDate}. No payment has been collected or scheduled.`)
+        }
+      };
 
-    await saveLifecycleMember(ctx, updated);
+      return changed;
+    });
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     respondToError(req, res, error, 'Membership downgrade could not be saved');
@@ -309,27 +319,23 @@ router.post('/:id/cancel-plan-change', requireAuth, async (req: Request, res: Re
   try {
     const id = pathId(req);
     if (!canAccessMember(req, id)) {
-      return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
+      throw new HttpError(403, 'You are not authorized to manage this member');
     }
-    const ctx = tenantContext(req);
-    const found = await repositories().members.findById(ctx, id);
-    if (!found) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    const current = getMemberForLifecycle(found);
-    if (!current.membership.pendingPlanChange) {
-      return res.status(409).json({ success: false, error: 'There is no scheduled plan change to cancel' });
-    }
-    const updated = {
-      ...current,
-      membership: {
-        ...current.membership,
-        pendingPlanChange: undefined,
-        pendingDowngradeTier: null,
-        notes: 'Scheduled plan change cancelled.'
+    const updated = await changeMember(req, id, async (current) => {
+      if (!current.membership.pendingPlanChange) {
+        throw new HttpError(409, 'There is no scheduled plan change to cancel');
       }
-    };
-    await saveLifecycleMember(ctx, updated);
+      const changed = {
+        ...current,
+        membership: {
+          ...current.membership,
+          pendingPlanChange: undefined,
+          pendingDowngradeTier: null,
+          activity: logged(current, 'Scheduled plan change cancelled.')
+        }
+      };
+      return changed;
+    });
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     respondToError(req, res, error, 'Scheduled plan change could not be cancelled');
@@ -340,106 +346,98 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
   try {
     const id = pathId(req);
     if (!canAccessMember(req, id)) {
-      return res.status(403).json({ success: false, error: 'You are not authorized to manage this member' });
+      throw new HttpError(403, 'You are not authorized to manage this member');
     }
 
-    const ctx = tenantContext(req);
-    const found = await repositories().members.findById(ctx, id);
-    if (!found) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    const current = getMemberForLifecycle(found);
-
-    const today = new Date().toISOString().slice(0, 10);
-    if (!canChangeLifecycle(current) && current.membership.status !== 'frozen') {
-      return res.status(409).json({ success: false, error: 'Only a current membership can be cancelled' });
-    }
-    const { reason, retentionOffer, offerTier } = readBody(req, cancelSchema);
-    const retentionHistory = [
-      ...(current.membership.retentionHistory || []),
-      {
-        requestedAt: new Date().toISOString(),
-        reason,
-        offer: retentionOffer,
-        accepted: retentionOffer !== 'declined'
+    const updated = await changeMember(req, id, async (current, { repos, today }) => {
+      if (!canChangeLifecycle(current, today) && current.membership.status !== 'frozen') {
+        throw new HttpError(409, 'Only a current membership can be cancelled');
       }
-    ];
-
-    if (retentionOffer === 'pause') {
-      if (current.membership.freeze || current.membership.status !== 'active' || current.membership.endDate < today) {
-        return res.status(409).json({ success: false, error: 'A pause offer is unavailable for this membership' });
-      }
-      const endDate = addCalendarDays(today, 30);
-      for (let year = Number(today.slice(0, 4)); year <= Number(endDate.slice(0, 4)); year += 1) {
-        const usedDays = (current.membership.freezeHistory || []).reduce(
-          (total, window) => total + overlapDaysInYear(window.startDate, window.endDate, year),
-          0
-        );
-        if (usedDays + overlapDaysInYear(today, endDate, year) > FREEZE_MAX_DAYS_PER_YEAR) {
-          return res.status(409).json({ success: false, error: `The annual pause allowance for ${year} has already been used` });
-        }
-      }
-      const updated = {
-        ...current,
-        membership: {
-          ...current.membership,
-          status: 'frozen' as const,
-          freeze: { startDate: today, endDate, reason: 'retention' as const },
-          pendingPlanChange: undefined,
-          pendingDowngradeTier: null,
-          retentionHistory,
-          notes: `Membership pause accepted until ${endDate}. Payment processing is not configured.`
-        }
-      };
-      await saveLifecycleMember(ctx, updated);
-      return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
-    }
-
-    if (retentionOffer === 'downgrade') {
-      if (!offerTier || !canChangeLifecycle(current) ||
-        getMembershipTierRank(offerTier) >= getMembershipTierRank(current.membership.tier) ||
-        current.membership.pendingPlanChange || current.membership.pendingDowngradeTier || current.membership.freeze) {
-        return res.status(409).json({ success: false, error: 'Choose an available lower tier for the retention offer' });
-      }
-      const plan = await studioPlan(ctx, offerTier);
-      if (!plan.offered) {
-        return res.status(409).json({ success: false, error: 'Choose an available lower tier for the retention offer' });
-      }
-      const effectiveDate = addCalendarDays(current.membership.endDate, 1);
-      const updated = {
-        ...current,
-        membership: {
-          ...current.membership,
-          pendingPlanChange: { tier: offerTier, effectiveDate, requestedAt: new Date().toISOString(), pricePerMonth: plan.monthlyPrice },
-          pendingDowngradeTier: offerTier,
-          retentionHistory,
-          notes: `Retention downgrade to ${offerTier} scheduled for ${effectiveDate}. No payment has been collected or scheduled.`
-        }
-      };
-      await saveLifecycleMember(ctx, updated);
-      return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
-    }
-
-    const effectiveDate = current.membership.endDate;
-    const updated = {
-      ...current,
-      membership: {
-        ...current.membership,
-        autoRenew: false,
-        cancellation: {
+      const { reason, retentionOffer, offerTier } = readBody(req, cancelSchema);
+      const retentionHistory = [
+        ...(current.membership.retentionHistory || []),
+        {
           requestedAt: new Date().toISOString(),
-          effectiveDate,
           reason,
-          status: 'requested' as const
-        },
-        pendingDowngradeTier: null,
-        pendingPlanChange: undefined,
-        retentionHistory,
-        notes: `Cancellation requested for ${effectiveDate}. Access remains available through that date. No refund or future charge was processed.`
-      }
-    };
+          offer: retentionOffer,
+          accepted: retentionOffer !== 'declined'
+        }
+      ];
 
-    await saveLifecycleMember(ctx, updated);
+      if (retentionOffer === 'pause') {
+        if (current.membership.freeze || current.membership.status !== 'active' || current.membership.endDate < today) {
+          throw new HttpError(409, 'A pause offer is unavailable for this membership');
+        }
+        const endDate = addCalendarDays(today, 30);
+        for (let year = Number(today.slice(0, 4)); year <= Number(endDate.slice(0, 4)); year += 1) {
+          const usedDays = (current.membership.freezeHistory || []).reduce(
+            (total, window) => total + overlapDaysInYear(window.startDate, window.endDate, year),
+            0
+          );
+          if (usedDays + overlapDaysInYear(today, endDate, year) > FREEZE_MAX_DAYS_PER_YEAR) {
+            throw new HttpError(409, `The annual pause allowance for ${year} has already been used`);
+          }
+        }
+        const changed = {
+          ...current,
+          membership: {
+            ...current.membership,
+            status: 'frozen' as const,
+            freeze: { startDate: today, endDate, reason: 'retention' as const },
+            pendingPlanChange: undefined,
+            pendingDowngradeTier: null,
+            retentionHistory,
+            activity: logged(current, `Membership pause accepted until ${endDate}. Payment processing is not configured.`)
+          }
+        };
+        return changed;
+      }
+
+      if (retentionOffer === 'downgrade') {
+        if (!offerTier || !canChangeLifecycle(current, today) ||
+          getMembershipTierRank(offerTier) >= getMembershipTierRank(current.membership.tier) ||
+          current.membership.pendingPlanChange || current.membership.pendingDowngradeTier || current.membership.freeze) {
+          throw new HttpError(409, 'Choose an available lower tier for the retention offer');
+        }
+        const plan = await studioPlan(tenantContext(req), repos, offerTier);
+        if (!plan.offered) {
+          throw new HttpError(409, 'Choose an available lower tier for the retention offer');
+        }
+        const effectiveDate = addCalendarDays(current.membership.endDate, 1);
+        const changed = {
+          ...current,
+          membership: {
+            ...current.membership,
+            pendingPlanChange: { tier: offerTier, effectiveDate, requestedAt: new Date().toISOString(), pricePerMonth: plan.monthlyPrice },
+            pendingDowngradeTier: offerTier,
+            retentionHistory,
+            activity: logged(current, `Retention downgrade to ${offerTier} scheduled for ${effectiveDate}. No payment has been collected or scheduled.`)
+          }
+        };
+        return changed;
+      }
+
+      const effectiveDate = current.membership.endDate;
+      const changed = {
+        ...current,
+        membership: {
+          ...current.membership,
+          autoRenew: false,
+          cancellation: {
+            requestedAt: new Date().toISOString(),
+            effectiveDate,
+            reason,
+            status: 'requested' as const
+          },
+          pendingDowngradeTier: null,
+          pendingPlanChange: undefined,
+          retentionHistory,
+          activity: logged(current, `Cancellation requested for ${effectiveDate}. Access remains available through that date. No refund or future charge was processed.`)
+        }
+      };
+
+      return changed;
+    });
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
     respondToError(req, res, error, 'Membership cancellation could not be saved');
@@ -452,12 +450,16 @@ router.get('/', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), 
     const { search, tier, status, payment } = readQuery(req, memberListQuery);
 
     const ctx = tenantContext(req);
-    let members: Member[] = await repositories().members.list(ctx);
-    members = await Promise.all(members.map(async (member) => {
-      const refreshed = getMemberForLifecycle(member);
-      if (refreshed !== member) await saveLifecycleMember(ctx, refreshed);
-      return refreshed;
-    }));
+    // Lifecycle changes that fell due are saved in the same unit of work as the read, so a change another request
+    // makes meanwhile is never overwritten with this older copy.
+    let members: Member[] = await unitOfWork().run(ctx, async (repos) => {
+      const today = await studioToday(ctx, repos);
+      return Promise.all((await repos.members.list(ctx)).map(async (member) => {
+        const refreshed = reconcileMemberLifecycle(member, today);
+        if (refreshed !== member) await repos.members.save(ctx, refreshed);
+        return refreshed;
+      }));
+    });
 
     if (tier !== 'ALL') {
       members = members.filter((member) => member.membership.tier === tier);
@@ -498,15 +500,7 @@ router.get('/:id', requireAuth, async (req: Request, res: Response) => {
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to view this member' });
     }
-    const ctx = tenantContext(req);
-    const found = await repositories().members.findById(ctx, id);
-
-    if (!found) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    const member = getMemberForLifecycle(found);
-    if (member !== found) await saveLifecycleMember(ctx, member);
-
+    const member = await changeMember(req, id, (current) => current);
     res.json({ success: true, data: memberForViewer(req.authUser!.role, member) });
   } catch (error) {
     respondToError(req, res, error, 'Member could not be loaded');
@@ -517,29 +511,26 @@ router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'
   try {
     const id = pathId(req);
     const ctx = tenantContext(req);
-    const { enrollments, members } = repositories();
-    const current = await members.findById(ctx, id);
-    if (!current) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
     const { status } = readBody(req, duplicateReviewSchema);
-    const updated: Member = {
-      ...current,
-      duplicateReview: {
-        status,
-        candidateMemberIds: current.duplicateReview?.candidateMemberIds || [],
-        reviewedAt: new Date().toISOString(),
-        reviewedBy: req.authUser!.id
+    const updated = await changeMember(req, id, async (current, { repos }) => {
+      const reviewed: Member = {
+        ...current,
+        duplicateReview: {
+          status,
+          candidateMemberIds: current.duplicateReview?.candidateMemberIds || [],
+          reviewedAt: new Date().toISOString(),
+          reviewedBy: req.authUser!.id
+        }
+      };
+      const enrollment = await repos.enrollments.findByMember(ctx, id);
+      if (enrollment) {
+        await repos.enrollments.save(ctx, {
+          ...enrollment,
+          identityReview: { ...enrollment.identityReview, status: status === 'reviewed' ? 'REVIEWED' : 'REVIEW_REQUIRED', reviewedAt: reviewed.duplicateReview!.reviewedAt, reviewedBy: req.authUser!.id }
+        });
       }
-    };
-    await members.save(ctx, updated);
-    const enrollment = await enrollments.findByMember(ctx, id);
-    if (enrollment) {
-      await enrollments.save(ctx, {
-        ...enrollment,
-        identityReview: { ...enrollment.identityReview, status: status === 'reviewed' ? 'REVIEWED' : 'REVIEW_REQUIRED', reviewedAt: updated.duplicateReview!.reviewedAt, reviewedBy: req.authUser!.id }
-      });
-    }
+      return reviewed;
+    });
     return res.json({ success: true, data: updated });
   } catch (error) {
     respondToError(req, res, error, 'Identity review could not be saved');
@@ -556,8 +547,14 @@ function selfServiceEdit(req: Request, current: Member): Member {
   return { ...current, phone, emergencyContact: { ...current.emergencyContact, ...emergencyContact } };
 }
 
-/** The record after a staff edit. Only the fields memberEditSchema lists can change. */
-function staffEdit(req: Request, current: Member): Member {
+const STATUS_ACTION = 'Change that status with its own action: pause, resume, cancel, activate, or renew';
+
+/**
+ * The record after a staff edit. Only the fields memberEditSchema lists can change. Staff may suspend a current
+ * membership and lift a suspension; every other status, the end date, the tier, the price, and payment have actions
+ * of their own, because each writes more than one field.
+ */
+function staffEdit(req: Request, current: Member, today: string): Member {
   const { email, emergencyContact, membership, ...profile } = readBody(req, memberEditSchema);
   if (email !== undefined && email !== current.email) {
     throw new HttpError(409, 'Member account email cannot be changed from the profile editor');
@@ -572,7 +569,6 @@ function staffEdit(req: Request, current: Member): Member {
 
   const { status, paymentStatus, startDate, endDate, tier, pricePerMonth } = current.membership;
   const next = updated.membership;
-  const today = new Date().toISOString().slice(0, 10);
   if (
     (next.status === 'active' && status !== 'active' && (paymentStatus !== 'paid' || endDate < today)) ||
     (next.paymentStatus === 'paid' && paymentStatus !== 'paid') ||
@@ -580,10 +576,16 @@ function staffEdit(req: Request, current: Member): Member {
   ) {
     throw new HttpError(409, 'Membership activation, renewal, and plan changes require payment setup');
   }
+  const suspends = next.status === 'suspended' && (status === 'active' || status === 'frozen');
+  const liftsSuspension = next.status === 'active' && status === 'suspended';
+  if (next.status !== status && !suspends && !liftsSuspension) {
+    throw new HttpError(409, STATUS_ACTION);
+  }
   if (next.startDate !== startDate && next.startDate > endDate) {
     throw new HttpError(400, 'The membership must start on or before its end date');
   }
-  return updated;
+  if (next.status === status) return updated;
+  return { ...updated, membership: { ...next, activity: logged(current, suspends ? 'Membership suspended by staff.' : 'Suspension lifted by staff.') } };
 }
 
 // PUT /api/members/:id - Update member details
@@ -594,19 +596,9 @@ router.put('/:id', requireAuth, async (req: Request, res: Response) => {
     if (!canAccessMember(req, id)) {
       return res.status(403).json({ success: false, error: 'You are not authorized to update this member' });
     }
-    const ctx = tenantContext(req);
-    const { members } = repositories();
-    const current = await members.findById(ctx, id);
-
-    if (!current) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-
-    const updatedDocument = actor.role === 'member' ? selfServiceEdit(req, current) : staffEdit(req, current);
-    await members.save(ctx, updatedDocument);
-    const refreshed = (await members.findById(ctx, id))!;
-
-    res.json({ success: true, data: memberForViewer(actor.role, refreshed) });
+    const updated = await changeMember(req, id, (current, { today }) =>
+      actor.role === 'member' ? selfServiceEdit(req, current) : staffEdit(req, current, today));
+    res.json({ success: true, data: memberForViewer(actor.role, updated) });
   } catch (error) {
     respondToError(req, res, error, 'Member could not be updated');
   }
@@ -658,36 +650,39 @@ router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async 
     const id = pathId(req);
     readBody(req, activateSchema);
     const ctx = tenantContext(req);
-    const current = await repositories().members.findById(ctx, id);
-    if (!current) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    if (hasStudioAccess(current)) {
-      return res.status(409).json({ success: false, error: 'Membership is already active and paid' });
-    }
-    if (current.duplicateReview?.status === 'review_required') {
-      return res.status(409).json({ success: false, error: 'Complete the possible-duplicate review before activating this member' });
-    }
-    const confirmedAt = new Date().toISOString();
-    const today = confirmedAt.slice(0, 10);
-    const endDate = current.membership.endDate >= today
-      ? current.membership.endDate
-      : addMembershipMonths(today, 1);
-    const updated: Member = {
-      ...current,
-      membership: {
-        ...current.membership,
-        status: 'active',
-        paymentStatus: 'paid',
-        endDate,
-        autoRenew: false,
-        lastOfflinePaymentConfirmation: { confirmedAt, confirmedBy: req.authUser!.id }
+    const updated = await changeMember(req, id, async (current, { repos, today }) => {
+      if (hasStudioAccess(current, today)) {
+        throw new HttpError(409, 'Membership is already active and paid');
       }
-    };
-    await repositories().members.save(ctx, updated);
-    // A referral converts when the member it brought is first activated.
-    await settleReferral(ctx, repositories(), id);
-    await updateEnrollmentPayment(ctx, id, req.authUser!.id, confirmedAt, 'ACTIVE');
+      if (current.duplicateReview?.status === 'review_required') {
+        throw new HttpError(409, 'Complete the possible-duplicate review before activating this member');
+      }
+      const confirmedAt = new Date().toISOString();
+      // A pending enrollment whose start date has passed starts today, so the member gets the whole first month they
+      // paid for. Any other membership keeps its term while it lasts, and gets a month from today once it has ended.
+      const isPending = current.membership.status === 'pending';
+      const startDate = isPending && current.membership.startDate < today ? today : current.membership.startDate;
+      const endDate = isPending && startDate !== current.membership.startDate
+        ? addMembershipMonths(startDate, 1)
+        : current.membership.endDate >= today ? current.membership.endDate : addMembershipMonths(today, 1);
+      const activated: Member = {
+        ...current,
+        membership: {
+          ...current.membership,
+          status: 'active',
+          paymentStatus: 'paid',
+          startDate,
+          endDate,
+          autoRenew: false,
+          lastOfflinePaymentConfirmation: { confirmedAt, confirmedBy: req.authUser!.id },
+          activity: logged(current, `Activated after payment was collected outside the app. The term runs ${startDate} to ${endDate}.`, confirmedAt)
+        }
+      };
+      // A referral converts when the member it brought is first activated.
+      await settleReferral(ctx, repos, id);
+      await updateEnrollmentPayment(ctx, repos, id, req.authUser!.id, confirmedAt, 'ACTIVE');
+      return activated;
+    });
     return res.json({ success: true, data: updated });
   } catch (error) {
     respondToError(req, res, error, 'Membership could not be activated');
@@ -700,30 +695,32 @@ router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (re
     const id = pathId(req);
     const { months } = readBody(req, renewSchema);
     const ctx = tenantContext(req);
-    const current = await repositories().members.findById(ctx, id);
-    if (!current) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    if (current.membership.status === 'pending') {
-      return res.status(409).json({ success: false, error: 'Activate the pending enrollment before renewing it' });
-    }
-    const today = new Date().toISOString().slice(0, 10);
-    const baseDate = current.membership.endDate > today ? current.membership.endDate : today;
-    const endDate = addMembershipMonths(baseDate, months);
-    const confirmedAt = new Date().toISOString();
-    const updated: Member = {
-      ...current,
-      membership: {
-        ...current.membership,
-        status: 'active',
-        paymentStatus: 'paid',
-        endDate,
-        autoRenew: false,
-        lastOfflinePaymentConfirmation: { confirmedAt, confirmedBy: req.authUser!.id, renewalMonths: months }
+    const updated = await changeMember(req, id, async (current, { repos, today }) => {
+      if (current.membership.status === 'pending') {
+        throw new HttpError(409, 'Activate the pending enrollment before renewing it');
       }
-    };
-    await repositories().members.save(ctx, updated);
-    await updateEnrollmentPayment(ctx, id, req.authUser!.id, confirmedAt, 'RENEWED', months);
+      const baseDate = current.membership.endDate > today ? current.membership.endDate : today;
+      const endDate = addMembershipMonths(baseDate, months);
+      const confirmedAt = new Date().toISOString();
+      const withdrawn = current.membership.cancellation ? ' The cancellation was withdrawn.' : '';
+      // Renewing takes the membership back from a cancellation, requested or completed, which would otherwise end the
+      // renewed term at the old end date. Reconciling afterwards keeps a pause that covers today.
+      const renewed = reconcileMemberLifecycle({
+        ...current,
+        membership: {
+          ...current.membership,
+          status: 'active',
+          paymentStatus: 'paid',
+          endDate,
+          autoRenew: false,
+          cancellation: undefined,
+          lastOfflinePaymentConfirmation: { confirmedAt, confirmedBy: req.authUser!.id, renewalMonths: months },
+          activity: logged(current, `Renewed for ${months} month${months === 1 ? '' : 's'} after payment was collected outside the app, to ${endDate}.${withdrawn}`, confirmedAt)
+        }
+      }, today);
+      await updateEnrollmentPayment(ctx, repos, id, req.authUser!.id, confirmedAt, 'RENEWED', months);
+      return renewed;
+    });
     return res.json({ success: true, data: updated });
   } catch (error) {
     respondToError(req, res, error, 'Renewal request could not be processed');
@@ -741,26 +738,20 @@ router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async 
     }
     /* c8 ignore stop */
     const ctx = tenantContext(req);
-    const { members } = repositories();
-    const current = await members.findById(ctx, id);
-
-    if (!current) {
-      return res.status(404).json({ success: false, error: `Member ${id} not found` });
-    }
-    if (!hasStudioAccess(current)) {
-      return res.status(403).json({ success: false, error: 'Membership must be active and paid before studio access is granted' });
-    }
-
-    const updatedDocument = recordCheckIn(current, readBody(req, checkInSchema).activity || 'Staff-recorded studio access');
-
-    await members.save(ctx, updatedDocument);
-    await awardCheckIn(ctx, repositories(), id);
-    const refreshed = await members.findById(ctx, id);
+    const { activity } = readBody(req, checkInSchema);
+    const updated = await changeMember(req, id, async (current, { repos, today }) => {
+      if (!hasStudioAccess(current, today)) {
+        throw new HttpError(403, 'Membership must be active and paid before studio access is granted');
+      }
+      const checkedIn = recordCheckIn(current, activity || 'Staff-recorded studio access', await studioTimeZone(ctx, repos));
+      await awardCheckIn(ctx, repos, id);
+      return checkedIn;
+    });
 
     res.json({
       success: true,
-      message: `Access recorded! Streak is now ${updatedDocument.attendanceStreak} days`,
-      data: refreshed
+      message: `Access recorded! Streak is now ${updated.attendanceStreak} days`,
+      data: updated
     });
   } catch (error) {
     respondToError(req, res, error, 'Check-in could not be recorded');
