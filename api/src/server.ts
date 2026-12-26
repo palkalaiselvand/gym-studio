@@ -1,5 +1,6 @@
 import express from 'express';
 import cors from 'cors';
+import { randomUUID } from 'node:crypto';
 import 'dotenv/config';
 import { initializeData } from './application/data-setup.js';
 import { getPersistence, setPersistence, type Persistence } from './application/persistence.js';
@@ -17,6 +18,7 @@ import facilityRouter from './routes/facility.js';
 import supportRouter from './routes/support.js';
 import orientationsRouter from './routes/orientations.js';
 import publicRouter from './routes/public.js';
+import { errorHandler } from './routes/errors.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
 // Composition root: this module chooses the persistence adapter and registers it before startup.
@@ -53,6 +55,12 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 // Middleware
+// Every request gets its own id, never one the client sends, so log lines cannot be forged or mixed up.
+app.use((req, res, next) => {
+  req.requestId = randomUUID();
+  res.setHeader('X-Request-Id', req.requestId);
+  next();
+});
 const allowedOrigins = new Set(
   (process.env.UI_ORIGINS || 'http://localhost:5173,http://127.0.0.1:5173')
     .split(',')
@@ -60,9 +68,10 @@ const allowedOrigins = new Set(
     .filter(Boolean)
 );
 app.use(cors({
+  // A disallowed origin gets a normal response without CORS headers, so the browser blocks it;
+  // passing an error here would answer 500.
   origin(origin, callback) {
-    if (!origin || allowedOrigins.has(origin)) return callback(null, origin || false);
-    return callback(new Error('Origin is not allowed by CORS'));
+    callback(null, origin !== undefined && allowedOrigins.has(origin) ? origin : false);
   },
   credentials: true
 }));
@@ -97,6 +106,7 @@ app.use('/api/public/t/:slug', publicRouter);
 app.use((_req, res) => {
   res.status(404).json({ success: false, error: 'Endpoint not found' });
 });
+app.use(errorHandler);
 
 // Initialize Database & Start Server
 async function startServer() {

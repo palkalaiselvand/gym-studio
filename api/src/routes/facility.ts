@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { repositories } from '../application/persistence.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import type { FacilityAssetStatus, MaintenanceTicket } from '../types.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 
@@ -27,7 +28,7 @@ export async function listAssets(req: Request, res: Response) {
     assets.sort((left, right) => left.locationZone.localeCompare(right.locationZone) || left.tagCode.localeCompare(right.tagCode));
     res.json({ success: true, data: assets });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message || 'Facility assets could not be loaded' });
+    serverError(req, res, error, 'Facility assets could not be loaded');
   }
 }
 
@@ -45,7 +46,7 @@ router.get('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-ow
     });
     res.json({ success: true, data: tickets });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message || 'Maintenance tickets could not be loaded' });
+    serverError(req, res, error, 'Maintenance tickets could not be loaded');
   }
 });
 
@@ -71,7 +72,7 @@ router.get('/summary', requireAuth, requireRoles('admin', 'staff', 'franchise-ow
 
     res.json({ success: true, data: summary });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message || 'Maintenance summary could not be generated' });
+    serverError(req, res, error, 'Maintenance summary could not be generated');
   }
 });
 
@@ -115,11 +116,11 @@ router.post('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-o
 
     res.status(201).json({ success: true, data: ticket });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message || 'Maintenance ticket could not be created' });
+    serverError(req, res, error, 'Maintenance ticket could not be created');
   }
 });
 
-router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
+router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const { status, eta } = req.body ?? {};
@@ -147,11 +148,11 @@ router.patch('/tickets/:id/status', requireAuth, requireRoles('admin', 'staff', 
     const refreshed = await maintenanceTickets.findById(ctx, id);
     res.json({ success: true, data: refreshed });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message || 'Maintenance ticket could not be updated' });
+    serverError(req, res, error, 'Maintenance ticket could not be updated');
   }
 });
 
-router.post('/assets/:id/report', requireAuth, async (req: Request, res: Response) => {
+router.post('/assets/:id/report', requireAuth, async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const { issueType, description, reporterName, severity = 'P2' } = req.body ?? {};
@@ -192,7 +193,7 @@ router.post('/assets/:id/report', requireAuth, async (req: Request, res: Respons
 
     res.status(201).json({ success: true, data: ticket, message: 'Issue report submitted to the maintenance team' });
   } catch (error: any) {
-    res.status(500).json({ success: false, error: error.message || 'Issue report could not be created' });
+    serverError(req, res, error, 'Issue report could not be created');
   }
 });
 

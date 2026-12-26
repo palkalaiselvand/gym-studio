@@ -102,7 +102,7 @@ describe('signing in to a tenant', () => {
     failWhen(repos.tenants, 'findBySlug');
     const response = await new ApiClient(server.baseUrl).post('/api/public/t/tenant-b/auth/login', TENANT_B_ADMIN);
     expect(response.status).toBe(500);
-    expect(response.body).toEqual({ success: false, error: 'Studio could not be loaded' });
+    expect(response.body).toEqual({ success: false, error: 'Studio could not be loaded', requestId: response.headers.get('x-request-id') });
   });
 });
 

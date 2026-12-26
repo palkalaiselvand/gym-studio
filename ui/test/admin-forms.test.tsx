@@ -106,21 +106,21 @@ describe('MemberModal', () => {
     expect(onSave.mock.calls[0][0].membership.id).toMatch(/^MS-/);
   });
 
-  // KNOWN DEFECT (recorded in PROGRESS.md): the duration presets parse the start date as UTC midnight
-  // and add months in local time, so across a daylight-saving change in a US time zone the end date
-  // lands a day early. `it.fails` passes while the defect exists; when it is fixed, make it a plain `it`.
-  it.fails('KNOWN DEFECT: "+3 Months" from Jan 15 should end on Apr 15 in a US time zone', async () => {
-    const savedTz = process.env.TZ;
-    process.env.TZ = 'America/New_York';
-    try {
-      render(<MemberModal isOpen memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
-      fireEvent.change(dateInputs()[0], { target: { value: '2027-01-15' } });
-      await userEvent.click(screen.getByRole('button', { name: '+3 Months' }));
-      expect(dateInputs()[1]).toHaveValue('2027-04-15');
-    } finally {
-      process.env.TZ = savedTz;
-    }
-  });
+  it.each(['America/New_York', 'America/Los_Angeles', 'Asia/Tokyo', 'Australia/Sydney'])(
+    'ends "+3 Months" from Jan 15 on Apr 15 in %s, across daylight saving',
+    async (tz) => {
+      const savedTz = process.env.TZ;
+      process.env.TZ = tz;
+      try {
+        render(<MemberModal isOpen memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
+        fireEvent.change(dateInputs()[0], { target: { value: '2027-01-15' } });
+        await userEvent.click(screen.getByRole('button', { name: '+3 Months' }));
+        expect(dateInputs()[1]).toHaveValue('2027-04-15');
+      } finally {
+        process.env.TZ = savedTz;
+      }
+    },
+  );
 
   it('keeps automatic renewal off, closes from cancel, the icon, and the backdrop', async () => {
     const onClose = vi.fn();

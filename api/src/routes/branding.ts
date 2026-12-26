@@ -2,6 +2,7 @@ import { Router, Request, Response } from 'express';
 import { repositories } from '../application/persistence.js';
 import { requireAuth, requireLicenseFeature, requireRoles, tenantContext } from '../auth.js';
 import { getBranding, validateBranding } from '../branding.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 
@@ -9,8 +10,8 @@ const router = Router();
 export async function getPublicBranding(req: Request, res: Response) {
   try {
     res.json({ success: true, data: await getBranding(tenantContext(req)) });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Branding could not be loaded');
   }
 }
 
@@ -22,8 +23,8 @@ router.put('/', requireAuth, requireRoles('admin'), requireLicenseFeature('brand
     if (!value) return res.status(400).json({ success: false, error });
     await repositories().settings.saveBranding(tenantContext(req), value);
     res.json({ success: true, data: value });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Branding could not be saved');
   }
 });
 

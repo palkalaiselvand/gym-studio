@@ -5,6 +5,7 @@ import { hasStudioAccess } from '../membership.js';
 import { repositories } from '../application/persistence.js';
 import type { TenantContext } from '../application/tenancy.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 const PASS_LIFETIME_MS = 30_000;
@@ -72,8 +73,7 @@ router.get('/pass', requireAuth, requireRoles('member'), async (req: Request, re
       }
     });
   } catch (error) {
-    console.error('Failed to issue access pass', error);
-    return res.status(500).json({ success: false, error: 'Access pass could not be issued' });
+    return serverError(req, res, error, 'Access pass could not be issued');
   }
 });
 
@@ -133,8 +133,7 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
       data: { accessGranted: true, memberId: member.id, memberName: member.name }
     });
   } catch (error) {
-    console.error('Failed to verify studio access', error);
-    return res.status(500).json({ success: false, error: 'Studio access could not be verified' });
+    return serverError(req, res, error, 'Studio access could not be verified');
   }
 });
 

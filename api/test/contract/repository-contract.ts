@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
+  DuplicateKeyError,
   reservationKey,
   type ClassBooking,
   type EnrollmentRecord,
@@ -209,9 +210,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect((await repos.tenants.list()).map((row) => row.slug).sort()).toEqual(['tenant-a', 'tenant-b', 'tenant-c']);
     });
 
-    it('rejects a tenant whose id or slug is taken', async () => {
-      await expect(repos.tenants.insert(tenant(ctx.tenantId, 'other-slug'))).rejects.toThrow();
-      await expect(repos.tenants.insert(tenant(TENANT_C, 'tenant-a'))).rejects.toThrow();
+    it('rejects a tenant whose id or slug is taken, with a DuplicateKeyError', async () => {
+      await expect(repos.tenants.insert(tenant(ctx.tenantId, 'other-slug'))).rejects.toBeInstanceOf(DuplicateKeyError);
+      await expect(repos.tenants.insert(tenant(TENANT_C, 'tenant-a'))).rejects.toBeInstanceOf(DuplicateKeyError);
       expect(await repos.tenants.list()).toHaveLength(2);
     });
 
@@ -260,6 +261,13 @@ export function repositoryContract(adapter: ContractAdapter): void {
       const [first, second] = seedMembers;
       expect(byId(await repos.members.findByIds(ctx, [second.id, 'MEM-MISSING', first.id]))).toEqual(byId([first, second]));
       expect(await repos.members.findByIds(ctx, [])).toEqual([]);
+    });
+
+    it('rejects a second member with the same id with a DuplicateKeyError, also inside a unit of work', async () => {
+      await repos.members.insert(ctx, seedMembers[0]);
+      await expect(repos.members.insert(ctx, seedMembers[0])).rejects.toBeInstanceOf(DuplicateKeyError);
+      await expect(persistence.unitOfWork.run(ctx, (tx) => tx.members.insert(ctx, seedMembers[0]))).rejects.toBeInstanceOf(DuplicateKeyError);
+      expect(await repos.members.count(ctx)).toBe(1);
     });
 
     it('stores copies: changing a record afterwards does not change what is stored', async () => {
@@ -510,20 +518,36 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.classWaitlist.count(ctx)).toBe(0);
     });
 
-    it('records cancellation, promotion, and position, and finds an entry whatever its status', async () => {
+    it('records cancellation, promotion, and position, and finds only a waiting entry', async () => {
       const entry = waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:00:00.000Z', { position: 2 });
       await repos.classWaitlist.insert(ctx, entry);
       await repos.classWaitlist.setPosition(ctx, entry.id, 1);
       expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A')).toEqual({ ...entry, position: 1 });
 
       await repos.classWaitlist.markPromoted(ctx, entry.id, '2026-12-02T00:00:00.000Z');
-      expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A'))
-        .toEqual({ ...entry, status: 'promoted', position: 0, promotedAt: '2026-12-02T00:00:00.000Z' });
+      expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A')).toBeNull();
+      expect(await repos.classWaitlist.list(ctx))
+        .toEqual([{ ...entry, status: 'promoted', position: 0, promotedAt: '2026-12-02T00:00:00.000Z' }]);
 
       await repos.classWaitlist.markCancelled(ctx, entry.id, '2026-12-03T00:00:00.000Z');
-      expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A')).toMatchObject({ status: 'cancelled', cancelledAt: '2026-12-03T00:00:00.000Z' });
+      expect((await repos.classWaitlist.list(ctx))[0]).toMatchObject({ status: 'cancelled', cancelledAt: '2026-12-03T00:00:00.000Z' });
+      expect(await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A')).toBeNull();
       expect(await repos.classWaitlist.listWaiting(ctx, 'CLS-A')).toEqual([]);
       expect(await repos.classWaitlist.findForMember(ctx, 'MEM-2', 'CLS-A')).toBeNull();
+    });
+
+    it('lets a member wait again after leaving or being promoted, one waiting entry at a time', async () => {
+      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T10:00:00.000Z', { id: 'WL-1' }));
+      await repos.classWaitlist.markCancelled(ctx, 'WL-1', '2026-12-01T11:00:00.000Z');
+      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T12:00:00.000Z', { id: 'WL-2' }));
+      await repos.classWaitlist.markPromoted(ctx, 'WL-2', '2026-12-01T13:00:00.000Z');
+      await repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T14:00:00.000Z', { id: 'WL-3' }));
+      expect((await repos.classWaitlist.findForMember(ctx, 'MEM-1', 'CLS-A'))!.id).toBe('WL-3');
+      expect(await repos.classWaitlist.count(ctx)).toBe(3);
+
+      await expect(repos.classWaitlist.insert(ctx, waitlistEntry('MEM-1', 'CLS-A', '2026-12-01T15:00:00.000Z', { id: 'WL-4' })))
+        .rejects.toBeInstanceOf(DuplicateKeyError);
+      expect(await repos.classWaitlist.count(ctx)).toBe(3);
     });
 
     it('accepts exactly one of several concurrent waitlist entries for the same member and class', async () => {

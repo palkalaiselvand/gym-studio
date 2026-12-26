@@ -43,6 +43,13 @@ describe('studio details', () => {
     expect((await staff.put('/api/studio', { tagline: 'Staff edit' })).status).toBe(403);
   });
 
+  it('treats an edit with no body as no change', async () => {
+    const before = (await admin.get('/api/studio')).body.data;
+    const updated = await admin.put('/api/studio');
+    expect(updated.status, updated.text).toBe(200);
+    expect(updated.body.data.tagline).toBe(before.tagline);
+  });
+
   it('gates partner-network edits on the network-roaming entitlement, ignoring unchanged network data', async () => {
     const current = (await admin.get('/api/studio')).body.data;
     const blocked = await admin.put('/api/studio', { partnerGyms: [] });
@@ -137,5 +144,15 @@ describe('demo data reset', () => {
     expect((await new ApiClient(server.baseUrl).login(member.email, MEMBER_PASSWORD)).status).toBe(401);
     expect((await staff.get('/api/members')).status).toBe(200);
     expect((await new ApiClient(server.baseUrl).get('/api/branding')).body.data.name).toBe('Suite Studio');
+  });
+
+  it('keeps the seeded facility assets and maintenance tickets', async () => {
+    expect((await admin.post('/api/seed/reset')).status).toBe(200);
+    const assets = await new ApiClient(server.baseUrl).get('/api/facility/assets');
+    expect(assets.status).toBe(200);
+    expect(assets.body.data.length).toBeGreaterThan(0);
+    const tickets = await staff.get('/api/facility/tickets');
+    expect(tickets.status).toBe(200);
+    expect(tickets.body.data.length).toBeGreaterThan(0);
   });
 });

@@ -11,6 +11,7 @@ import { listClasses } from './classes.js';
 import { enroll, getWaiver, listPlans } from './enrollments.js';
 import { listAssets } from './facility.js';
 import { getStudioDetails } from './studio.js';
+import { serverError } from './errors.js';
 
 const router = Router({ mergeParams: true });
 
@@ -25,8 +26,7 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
     req.tenantId = tenant.id;
     next();
   } catch (error) {
-    console.error('Failed to resolve the studio from its address', error);
-    res.status(500).json({ success: false, error: 'Studio could not be loaded' });
+    serverError(req, res, error, 'Studio could not be loaded');
   }
 });
 

@@ -6,6 +6,7 @@ import { renumberWaitlist } from '../application/waitlist.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type { ClassWaitlistEntry } from '../types.js';
 import { requireAuth, requireLicenseFeature, requireRoles, tenantContext } from '../auth.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 
@@ -66,8 +67,8 @@ export async function listClasses(req: Request, res: Response) {
 
     const classes = await repositories().classes.list(tenantContext(req), filter);
     res.json({ success: true, count: classes.length, data: classes });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+  } catch (error) {
+    serverError(req, res, error, 'Classes could not be loaded');
   }
 }
 
@@ -78,8 +79,7 @@ router.get('/bookings/me', requireAuth, requireRoles('member'), async (req: Requ
     const bookings = await repositories().classBookings.listForMember(tenantContext(req), req.authUser!.memberId!);
     res.json({ success: true, data: bookings.map((booking) => booking.classId) });
   } catch (error) {
-    console.error('Failed to load class bookings', error);
-    res.status(500).json({ success: false, error: 'Class bookings could not be loaded' });
+    serverError(req, res, error, 'Class bookings could not be loaded');
   }
 });
 
@@ -88,13 +88,12 @@ router.get('/waitlist/me', requireAuth, requireRoles('member'), async (req: Requ
     const waitlist = await repositories().classWaitlist.listWaitingForMember(tenantContext(req), req.authUser!.memberId!);
     res.json({ success: true, data: waitlist.map((entry) => entry.classId) });
   } catch (error) {
-    console.error('Failed to load class waitlist', error);
-    res.status(500).json({ success: false, error: 'Class waitlist could not be loaded' });
+    serverError(req, res, error, 'Class waitlist could not be loaded');
   }
 });
 
 // Staff only: it names the waiting members. Members read their own entries from /waitlist/me.
-router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {
+router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);
@@ -117,12 +116,11 @@ router.get('/:id/waitlist', requireAuth, requireRoles('admin', 'staff', 'franchi
         }))
     });
   } catch (error) {
-    console.error('Failed to load class waitlist', error);
-    res.status(500).json({ success: false, error: 'Class waitlist could not be loaded' });
+    serverError(req, res, error, 'Class waitlist could not be loaded');
   }
 });
 
-router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request, res: Response) => {
+router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);
@@ -176,12 +174,11 @@ router.post('/:id/waitlist', requireAuth, requireRoles('member'), requireLicense
     });
   } catch (error) {
     if (refuse(res, error)) return;
-    console.error('Failed to add class waitlist entry', error);
-    res.status(500).json({ success: false, error: 'Class waitlist could not be updated' });
+    serverError(req, res, error, 'Class waitlist could not be updated');
   }
 });
 
-router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
+router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const memberId = req.authUser!.memberId;
@@ -203,13 +200,12 @@ router.delete('/:id/waitlist', requireAuth, requireRoles('member'), async (req: 
     res.json({ success: true, message: 'You left the class waitlist' });
   } catch (error) {
     if (refuse(res, error)) return;
-    console.error('Failed to remove class waitlist entry', error);
-    res.status(500).json({ success: false, error: 'Class waitlist could not be updated' });
+    serverError(req, res, error, 'Class waitlist could not be updated');
   }
 });
 
 // POST /api/classes/:id/book - Reserve spot in a class
-router.post('/:id/book', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request, res: Response) => {
+router.post('/:id/book', requireAuth, requireRoles('member'), requireLicenseFeature('class-booking'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);
@@ -254,13 +250,12 @@ router.post('/:id/book', requireAuth, requireRoles('member'), requireLicenseFeat
     });
   } catch (error) {
     if (refuse(res, error)) return;
-    console.error('Failed to reserve class spot', error);
-    res.status(500).json({ success: false, error: 'Class reservation could not be saved' });
+    serverError(req, res, error, 'Class reservation could not be saved');
   }
 });
 
 // POST /api/classes/:id/cancel - Cancel reservation in a class
-router.post('/:id/cancel', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
+router.post('/:id/cancel', requireAuth, requireRoles('member'), async (req: Request<{ id: string }>, res: Response) => {
   try {
     const { id } = req.params;
     const ctx = tenantContext(req);
@@ -298,8 +293,7 @@ router.post('/:id/cancel', requireAuth, requireRoles('member'), async (req: Requ
     });
   } catch (error) {
     if (refuse(res, error)) return;
-    console.error('Failed to cancel class reservation', error);
-    res.status(500).json({ success: false, error: 'Class reservation could not be cancelled' });
+    serverError(req, res, error, 'Class reservation could not be cancelled');
   }
 });
 

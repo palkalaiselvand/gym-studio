@@ -216,10 +216,7 @@ describe('resetDemoData', () => {
     expect(await repos.sessions.findByTokenHash(ctx, 'h1')).toBeNull();
   });
 
-  // KNOWN DEFECT (recorded in PROGRESS.md): resetDemoData() seeds the facility assets and tickets through
-  // seedDefaultData() and then deletes them, so a demo reset leaves the facility module empty.
-  // `it.fails` passes while the defect exists; when it is fixed, turn this into a plain `it`.
-  it.fails('KNOWN DEFECT: a reset should keep the seeded facility assets and tickets', async () => {
+  it('restores the seeded facility assets and tickets', async () => {
     await setup.resetDemoData(ctx);
     expect(await repos.facilityAssets.count(ctx)).toBe(3);
     expect(await repos.maintenanceTickets.count(ctx)).toBe(2);

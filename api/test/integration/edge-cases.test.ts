@@ -263,3 +263,25 @@ describe('export after branding is saved', () => {
     expect((await admin.get('/api/support/export')).body.data.branding).toMatchObject({ name: 'Export Studio' });
   });
 });
+
+describe('request bodies the API cannot read', () => {
+  it('answers a body that is not JSON with 400 and the error envelope', async () => {
+    const response = await fetch(`${server.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{"email": "a@b.test",'
+    });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ success: false, error: 'The request body is not valid JSON' });
+  });
+
+  it('answers a body over the size limit with 413 and the error envelope', async () => {
+    const response = await fetch(`${server.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'a@b.test', padding: 'x'.repeat(300 * 1024) })
+    });
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({ success: false, error: 'The request body is too large' });
+  });
+});

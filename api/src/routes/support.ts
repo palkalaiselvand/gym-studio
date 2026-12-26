@@ -3,6 +3,7 @@ import { getPersistence, repositories } from '../application/persistence.js';
 import { getStudio } from '../application/studio.js';
 import { getLicense } from '../license.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
+import { serverError } from './errors.js';
 
 const router = Router();
 
@@ -60,11 +61,8 @@ router.get('/diagnostics', requireAuth, requireRoles('admin'), async (req: Reque
         logAvailability: 'Application logs are written to the deployment runtime; use the documented container log command.'
       }
     });
-  } catch (error: unknown) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Support diagnostics could not be generated'
-    });
+  } catch (error) {
+    serverError(req, res, error, 'Support diagnostics could not be generated');
   }
 });
 
@@ -120,11 +118,8 @@ router.get('/export', requireAuth, requireRoles('admin'), async (req: Request, r
       },
       excluded: ['password hashes', 'sessions', 'access-pass tokens', 'license signing material']
     });
-  } catch (error: unknown) {
-    res.status(500).json({
-      success: false,
-      error: error instanceof Error ? error.message : 'Customer data export could not be generated'
-    });
+  } catch (error) {
+    serverError(req, res, error, 'Customer data export could not be generated');
   }
 });
 

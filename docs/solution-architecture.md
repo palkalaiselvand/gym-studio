@@ -251,7 +251,7 @@ The following is the recommended stack; versions must be pinned in lockfiles and
 | Area | Recommendation | Notes |
 |---|---|---|
 | Runtime | Node.js 24 LTS, TypeScript strict mode | Align API, worker, and shared packages on one runtime/compiler policy. |
-| API | Express 5, REST/JSON, OpenAPI 3.1 | Existing API uses Express 4; upgrade in a controlled API foundation change. |
+| API | Express 5, REST/JSON, OpenAPI 3.1 | The API runs on Express 5 (since 2026-12-24). |
 | Validation | Zod (or equivalent schema library) | Validate all external input and environment configuration at boundaries. |
 | Database | PostgreSQL 17+ (shared, multi-tenant) | Open-source. A compatible managed PostgreSQL service is acceptable for the vendor-operated platform; the local development profile uses the open-source container image. Pin a tested major version. |
 | Database access | `pg` + SQL-first repositories **inside the PostgreSQL adapter only**; versioned SQL migrations with `node-pg-migrate` or equivalent | Keep locking, exclusion constraints, RLS policies, indexes, and transaction semantics explicit. No driver or SQL usage outside `infrastructure/persistence/postgres`. |

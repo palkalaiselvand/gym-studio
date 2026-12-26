@@ -156,17 +156,16 @@ describe('capacity, waitlist, and promotion', () => {
     expect((await admin.get(`/api/classes/${SMALL_CLASS}/waitlist`)).body.data).toEqual([]);
   });
 
-  // KNOWN DEFECTS (found by this suite, recorded in PROGRESS.md). Waitlist rows keep their unique
-  // `waitlistKey` after they are cancelled or promoted, and both routes look the key up regardless of
-  // status. `it.fails` passes while the defect exists; when it is fixed, turn these into plain `it`.
-  it.fails('KNOWN DEFECT: leaving a waitlist you already left should return 404', async () => {
+  it('answers 404 when a member leaves a waitlist they already left', async () => {
     expect((await fourth.client.delete(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(404);
   });
 
-  it.fails('KNOWN DEFECT: a member who left a waitlist should be able to rejoin it', async () => {
+  it('lets a member who left a waitlist rejoin it at the back', async () => {
     const rejoin = await fourth.client.post(`/api/classes/${SMALL_CLASS}/waitlist`);
     expect(rejoin.status, rejoin.text).toBe(200);
-    await fourth.client.delete(`/api/classes/${SMALL_CLASS}/waitlist`);
+    expect(rejoin.body.data.position).toBe(1);
+    expect((await fourth.client.post(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(409);
+    expect((await fourth.client.delete(`/api/classes/${SMALL_CLASS}/waitlist`)).status).toBe(200);
   });
 
   it('frees the spot without promotion when the waitlist is empty', async () => {

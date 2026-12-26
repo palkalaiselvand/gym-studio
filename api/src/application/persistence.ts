@@ -108,6 +108,19 @@ export interface TenantRecord {
   createdAt: string;
 }
 
+/**
+ * A write refused because another record already holds one of its unique keys (an id, an email, a booking
+ * key). Every adapter throws this, so callers need not know the driver's errors.
+ */
+export class DuplicateKeyError extends Error {
+  override readonly name = 'DuplicateKeyError';
+
+  /** `key` names the unique key or constraint, for the logs; it is never shown to API clients. */
+  constructor(message: string, readonly key: string, options?: { cause?: unknown }) {
+    super(message, options);
+  }
+}
+
 /** The key that makes a member's booking, or waitlist entry, unique per class. */
 export function reservationKey(memberId: string, classId: string): string {
   return `${memberId}:${classId}`;
@@ -191,10 +204,10 @@ export interface ClassWaitlistRepository {
   /** Entries still waiting for the class, oldest first. */
   listWaiting(ctx: TenantContext, classId: string): Promise<ClassWaitlistEntry[]>;
   listWaitingForMember(ctx: TenantContext, memberId: string): Promise<ClassWaitlistEntry[]>;
-  /** The member's entry for the class, whatever its status. */
+  /** The member's waiting entry for the class; cancelled and promoted entries are history. */
   findForMember(ctx: TenantContext, memberId: string, classId: string): Promise<ClassWaitlistEntry | null>;
   count(ctx: TenantContext): Promise<number>;
-  /** Rejects a second entry with the same waitlistKey. */
+  /** Rejects a second waiting entry with the same waitlistKey; cancelled and promoted entries do not count. */
   insert(ctx: TenantContext, entry: ClassWaitlistEntry): Promise<void>;
   markCancelled(ctx: TenantContext, id: string, cancelledAt: string): Promise<void>;
   markPromoted(ctx: TenantContext, id: string, promotedAt: string): Promise<void>;
