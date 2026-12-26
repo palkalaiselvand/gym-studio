@@ -38,6 +38,10 @@ import type {
   OrientationRequest,
   Perk,
   PerkCoupon,
+  PtCreditEntry,
+  PtSession,
+  RecoveryBooking,
+  RecoveryService,
   Referral,
   Room,
   StudioClass,
@@ -124,6 +128,31 @@ function coupon(id: string, memberId: string, perkId: string, overrides: Partial
 
 function referral(id: string, referrerId: string, referredId: string, overrides: Partial<Referral> = {}): Referral {
   return { id, referrerId, referredId, status: 'pending', createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
+}
+
+function recoveryService(id: string, overrides: Partial<RecoveryService> = {}): RecoveryService {
+  return {
+    id, locationId: MAIN, name: 'Sauna', description: '', slotMinutes: 30, units: 2, opensAt: '06:00', closesAt: '22:00',
+    monthlyCaps: { Basic: 0, Silver: 2, Gold: 4, Platinum: null, VIP: null }, active: true, createdAt: '2026-12-01T00:00:00.000Z', ...overrides
+  };
+}
+
+function recoveryBooking(id: string, memberId: string, overrides: Partial<RecoveryBooking> = {}): RecoveryBooking {
+  return {
+    id, serviceId: 'RCV-1', locationId: MAIN, memberId, date: '2026-12-10', startTime: '07:00', unit: 1, status: 'booked',
+    createdAt: '2026-12-01T00:00:00.000Z', ...overrides
+  };
+}
+
+function creditEntry(id: string, memberId: string, overrides: Partial<PtCreditEntry> = {}): PtCreditEntry {
+  return { id, memberId, credits: 10, reason: 'package', expiresOn: '2027-03-01', at: '2026-12-01T00:00:00.000Z', by: 'staff@example.test', note: '10 pack', ...overrides };
+}
+
+function ptSession(id: string, memberId: string, overrides: Partial<PtSession> = {}): PtSession {
+  return {
+    id, memberId, instructorId: 'INS-1', locationId: MAIN, date: '2026-12-10', startTime: '09:00', durationMinutes: 60, status: 'booked',
+    creditExpiresOn: '2027-03-01', createdAt: '2026-12-01T00:00:00.000Z', ...overrides
+  };
 }
 
 function room(id: string, overrides: Partial<Room> = {}): Room {
@@ -1204,6 +1233,56 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
+  describe('recovery bookings and personal training', () => {
+    beforeEach(async () => {
+      await repos.members.insertMany(ctx, seedMembers);
+      await repos.instructors.insertMany(ctx, [instructor('INS-1')]);
+      await repos.recoveryServices.insert(ctx, recoveryService('RCV-1'));
+    });
+    const [first, second] = seedMembers;
+
+    it('keeps a unit of a slot to one booking that is not cancelled', async () => {
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-1', first.id));
+      await expect(repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-2', second.id))).rejects.toThrow(DuplicateKeyError);
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-2', second.id, { unit: 2 }));
+      await repos.recoveryBookings.save(ctx, recoveryBooking('RCB-1', first.id, { status: 'cancelled', lateCancellation: true }));
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-3', second.id, { startTime: '07:30' }));
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-4', second.id, { date: '2026-12-11' }));
+      // The cancelled booking freed its unit.
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-5', first.id));
+      expect((await repos.recoveryBookings.listForMember(ctx, first.id)).map((booking) => booking.id).sort()).toEqual(['RCB-1', 'RCB-5']);
+      await expect(repos.recoveryBookings.save(ctx, recoveryBooking('RCB-1', first.id))).rejects.toThrow(DuplicateKeyError);
+    });
+
+    it('refuses a booking or session that names a service, member, instructor, or location that does not exist', async () => {
+      await expect(repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-1', first.id, { serviceId: 'RCV-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-1', 'MEM-UNKNOWN'))).rejects.toThrow();
+      await expect(repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-1', first.id, { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.recoveryServices.insert(ctx, recoveryService('RCV-2', { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.ptSessions.insert(ctx, ptSession('PTS-1', first.id, { instructorId: 'INS-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.ptSessions.insert(ctx, ptSession('PTS-1', first.id, { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.ptCreditEntries.insert(ctx, creditEntry('PTC-1', 'MEM-UNKNOWN'))).rejects.toThrow();
+      await repos.ptSessions.insert(ctx, ptSession('PTS-1', first.id));
+      await repos.ptCreditEntries.insert(ctx, creditEntry('PTC-1', first.id));
+      await repos.ptCreditEntries.insert(ctx, creditEntry('PTC-2', first.id, { credits: -1, reason: 'session' }));
+      expect(byId(await repos.ptCreditEntries.listForMember(ctx, first.id))).toEqual([
+        creditEntry('PTC-1', first.id), creditEntry('PTC-2', first.id, { credits: -1, reason: 'session' })
+      ]);
+      await repos.ptSessions.save(ctx, ptSession('PTS-1', first.id, { status: 'attended' }));
+      expect((await repos.ptSessions.findById(ctx, 'PTS-1'))!.status).toBe('attended');
+      await expect(repos.instructors.deleteAll(ctx)).rejects.toThrow();
+    });
+
+    it('keeps the no-show policy per tenant', async () => {
+      expect(await repos.settings.getOfferingPolicy(ctx)).toBeNull();
+      const policy = { cancelCutoffHours: 12, noShowLimit: 2, windowDays: 60, blockDays: 14 };
+      await repos.settings.saveOfferingPolicy(ctx, policy);
+      await repos.settings.saveOfferingPolicy(ctx, { ...policy, blockDays: 3 });
+      expect(await repos.settings.getOfferingPolicy(ctx)).toEqual({ ...policy, blockDays: 3 });
+      expect(await repos.settings.getOfferingPolicy(tenantB)).toBeNull();
+    });
+  });
+
   describe('orientation requests', () => {
     beforeEach(async () => {
       await parents(ctx);
@@ -1451,6 +1530,11 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.perkCoupons.insert(tenant, coupon('CPN-1', 'MEM-1', 'PRK-1'));
       await repos.referralCodes.insert(tenant, { id: 'REF-1', memberId: 'MEM-1', createdAt: '2026-12-01T00:00:00.000Z' });
       await repos.referrals.insert(tenant, referral('RFL-1', 'MEM-1', seedMembers[0].id));
+      await repos.recoveryServices.insert(tenant, recoveryService('RCV-1'));
+      await repos.recoveryBookings.insert(tenant, recoveryBooking('RCB-1', 'MEM-1'));
+      await repos.ptCreditEntries.insert(tenant, creditEntry('PTC-1', 'MEM-1'));
+      await repos.ptSessions.insert(tenant, ptSession('PTS-1', 'MEM-1'));
+      await repos.settings.saveOfferingPolicy(tenant, { cancelCutoffHours: 4, noShowLimit: 3, windowDays: 30, blockDays: 7 });
     }
 
     async function expectEmpty(tenant: TenantContext): Promise<void> {
@@ -1482,6 +1566,11 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.perkCoupons.list(tenant)).toEqual([]);
       expect(await repos.referralCodes.findById(tenant, 'REF-1')).toBeNull();
       expect(await repos.referrals.list(tenant)).toEqual([]);
+      expect(await repos.recoveryServices.list(tenant)).toEqual([]);
+      expect(await repos.recoveryBookings.listForMember(tenant, 'MEM-1')).toEqual([]);
+      expect(await repos.ptCreditEntries.listForMember(tenant, 'MEM-1')).toEqual([]);
+      expect(await repos.ptSessions.list(tenant)).toEqual([]);
+      expect(await repos.settings.getOfferingPolicy(tenant)).toBeNull();
     }
 
     it('removes all of one tenant\'s records, and then the tenant, leaving other tenants as they were', async () => {
@@ -1567,6 +1656,10 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.perks.deleteAll(tenantB);
       await repos.referralCodes.deleteAll(tenantB);
       await repos.referrals.deleteAll(tenantB);
+      await repos.recoveryBookings.deleteForMember(tenantB, 'MEM-1');
+      await repos.recoveryServices.deleteAll(tenantB);
+      await repos.ptCreditEntries.deleteAll(tenantB);
+      await repos.ptSessions.deleteForMember(tenantB, 'MEM-1');
       await repos.members.deleteAll(tenantB);
       await repos.classes.save(tenantB, { ...seedClasses[0], name: 'Tenant B' });
       await repos.classSubstitutions.deleteAll(tenantB);

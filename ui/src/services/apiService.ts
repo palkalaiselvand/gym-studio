@@ -12,6 +12,15 @@ import type {
   FacilityAsset,
   FacilityAssetDetails,
   MemberLoyalty,
+  MemberOfferings,
+  OfferingPolicy,
+  PtCreditGrant,
+  PtSessionRequest,
+  PtSessionView,
+  RecoveryBookingView,
+  RecoveryService,
+  RecoveryServiceDetails,
+  RecoverySlot,
   Perk,
   PerkCoupon,
   PerkDetails,
@@ -489,6 +498,31 @@ export const apiService = {
   getMemberLoyalty: (memberId: string): Promise<MemberLoyalty> => getJson(`/loyalty/members/${encodeURIComponent(memberId)}`),
   adjustPoints: (memberId: string, adjustment: PointsAdjustment): Promise<MemberLoyalty> =>
     sendJson('POST', `/loyalty/members/${encodeURIComponent(memberId)}/adjust`, adjustment),
+
+  // Recovery slots, personal training, and the no-show policy (#72).
+  getMyOfferings: (): Promise<MemberOfferings> => getJson('/offerings/me'),
+  getMemberOfferings: (memberId: string): Promise<MemberOfferings> => getJson(`/offerings/members/${encodeURIComponent(memberId)}`),
+  getOfferingPolicy: (): Promise<OfferingPolicy> => getJson('/offerings/policy'),
+  saveOfferingPolicy: (policy: OfferingPolicy): Promise<OfferingPolicy> => sendJson('PUT', '/offerings/policy', policy),
+  getRecoveryServices: (): Promise<RecoveryService[]> => getJson('/offerings/recovery'),
+  createRecoveryService: (details: RecoveryServiceDetails): Promise<RecoveryService> => sendJson('POST', '/offerings/recovery', details),
+  updateRecoveryService: (id: string, details: RecoveryServiceDetails): Promise<RecoveryService> =>
+    sendJson('PUT', `/offerings/recovery/${encodeURIComponent(id)}`, details),
+  getRecoverySlots: (serviceId: string, date: string): Promise<RecoverySlot[]> =>
+    getJson(`/offerings/recovery/${encodeURIComponent(serviceId)}/slots?date=${encodeURIComponent(date)}`),
+  bookRecoverySlot: (serviceId: string, date: string, startTime: string): Promise<RecoveryBookingView> =>
+    sendJson('POST', `/offerings/recovery/${encodeURIComponent(serviceId)}/book`, { date, startTime }),
+  getRecoveryBookings: (date: string): Promise<RecoveryBookingView[]> => getJson(`/offerings/recovery/bookings?date=${encodeURIComponent(date)}`),
+  cancelRecoveryBooking: (id: string): Promise<RecoveryBookingView> => sendJson('POST', `/offerings/recovery/bookings/${encodeURIComponent(id)}/cancel`, {}),
+  markRecoveryBooking: (id: string, status: 'attended' | 'no-show'): Promise<RecoveryBookingView> =>
+    sendJson('PATCH', `/offerings/recovery/bookings/${encodeURIComponent(id)}`, { status }),
+  grantPtCredits: (grant: PtCreditGrant): Promise<MemberOfferings> => sendJson('POST', '/offerings/pt/credits', grant),
+  /** Sessions from today on. */
+  getPtSessions: (): Promise<PtSessionView[]> => getJson('/offerings/pt/sessions'),
+  bookPtSession: (request: PtSessionRequest): Promise<PtSessionView> => sendJson('POST', '/offerings/pt/sessions', request),
+  cancelPtSession: (id: string): Promise<PtSessionView> => sendJson('POST', `/offerings/pt/sessions/${encodeURIComponent(id)}/cancel`, {}),
+  markPtSession: (id: string, status: 'attended' | 'no-show'): Promise<PtSessionView> =>
+    sendJson('PATCH', `/offerings/pt/sessions/${encodeURIComponent(id)}`, { status }),
 
   async downloadCustomerExport(): Promise<Blob> {
     return this.downloadAdminFile('/support/export');

@@ -57,6 +57,7 @@ import type {
   ClassWaitlistEntry,
   FacilityAsset,
   MaintenanceTicket,
+  OfferingPolicy,
   OrientationRequest,
   SetupProgress
 } from '../../../types.js';
@@ -131,7 +132,7 @@ function tenantRepository(db: Queryable): TenantRepository {
 
 /** Every tenant-owned table, each before the tables it references, so deleting in this order never breaks a reference. */
 export const TENANT_TABLES_IN_DELETE_ORDER = [
-  'tenant_sessions', 'tenant_invites', 'access_passes', 'loyalty_entries', 'perk_coupons', 'perks', 'referral_codes', 'referrals', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
+  'tenant_sessions', 'tenant_invites', 'access_passes', 'recovery_bookings', 'recovery_services', 'pt_credit_entries', 'pt_sessions', 'loyalty_entries', 'perk_coupons', 'perks', 'referral_codes', 'referrals', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
   'orientation_requests', 'maintenance_tickets', 'maintenance_schedules', 'facility_assets', 'hygiene_logs', 'hygiene_areas', 'classes', 'rooms', 'instructors', 'tenant_users', 'members',
   'locations', 'tenant_settings'
 ];
@@ -143,7 +144,8 @@ export const COLLECTION_TABLES: Record<TenantCollection, string> = {
   sessions: 'tenant_sessions', invites: 'tenant_invites', settings: 'tenant_settings', accessPasses: 'access_passes',
   facilityAssets: 'facility_assets', maintenanceTickets: 'maintenance_tickets', orientationRequests: 'orientation_requests',
   maintenanceSchedules: 'maintenance_schedules', hygieneAreas: 'hygiene_areas', hygieneLogs: 'hygiene_logs', perks: 'perks',
-  loyaltyEntries: 'loyalty_entries', perkCoupons: 'perk_coupons', referralCodes: 'referral_codes', referrals: 'referrals'
+  loyaltyEntries: 'loyalty_entries', perkCoupons: 'perk_coupons', referralCodes: 'referral_codes', referrals: 'referrals',
+  recoveryServices: 'recovery_services', recoveryBookings: 'recovery_bookings', ptCreditEntries: 'pt_credit_entries', ptSessions: 'pt_sessions'
 };
 
 function tenantDataRepository(on: TenantScope): TenantDataRepository {
@@ -355,6 +357,7 @@ const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
 const SETUP_PROGRESS_KEY = 'setup-progress';
+const OFFERING_POLICY_KEY = 'offering-policy';
 
 async function value(db: Queryable, sql: string, params: unknown[]): Promise<any> {
   const result = await db.query<{ value: unknown }>(sql, params);
@@ -378,7 +381,9 @@ function settingsRepository(on: TenantScope): TenantSettingsRepository {
     getStudioProfile: (ctx) => value(on(ctx), get, [STUDIO_PROFILE_KEY]) as Promise<StudioProfile | null>,
     async saveStudioProfile(ctx, profile) { await on(ctx).query(upsert, [STUDIO_PROFILE_KEY, json(profile)]); },
     getSetupProgress: (ctx) => value(on(ctx), get, [SETUP_PROGRESS_KEY]) as Promise<SetupProgress | null>,
-    async saveSetupProgress(ctx, progress) { await on(ctx).query(upsert, [SETUP_PROGRESS_KEY, json(progress)]); }
+    async saveSetupProgress(ctx, progress) { await on(ctx).query(upsert, [SETUP_PROGRESS_KEY, json(progress)]); },
+    getOfferingPolicy: (ctx) => value(on(ctx), get, [OFFERING_POLICY_KEY]) as Promise<OfferingPolicy | null>,
+    async saveOfferingPolicy(ctx, policy) { await on(ctx).query(upsert, [OFFERING_POLICY_KEY, json(policy)]); }
   };
 }
 
@@ -624,7 +629,11 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     loyaltyEntries: memberRecordRepository(on, 'loyalty_entries'),
     perkCoupons: memberRecordRepository(on, 'perk_coupons'),
     referralCodes: memberRecordRepository(on, 'referral_codes'),
-    referrals: recordRepository(on, 'referrals')
+    referrals: recordRepository(on, 'referrals'),
+    recoveryServices: recordRepository(on, 'recovery_services'),
+    recoveryBookings: memberRecordRepository(on, 'recovery_bookings'),
+    ptCreditEntries: memberRecordRepository(on, 'pt_credit_entries'),
+    ptSessions: memberRecordRepository(on, 'pt_sessions')
   };
 }
 

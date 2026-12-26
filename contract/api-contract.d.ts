@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.0';
+export type ApiContractVersion = '3.1';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -735,6 +735,163 @@ export interface HygieneAreaDetails {
 export interface HygieneLogRequest {
   areaId: string;
   notes?: string;
+}
+
+/**
+ * A recovery amenity booked in time slices (#72, Pillar 2 Epic 2.4), such as a sauna with two pods: each slot of
+ * `slotMinutes` can be booked once per unit, between `opensAt` and `closesAt` every day.
+ */
+export interface RecoveryService {
+  id: string;
+  locationId: string;
+  name: string;
+  description: string;
+  slotMinutes: 15 | 30 | 45 | 60;
+  /** Pods, chairs, or chambers: how many members a slot takes. */
+  units: number;
+  /** "HH:MM", the location's local time. */
+  opensAt: string;
+  closesAt: string;
+  /** Bookings a member of each tier may make a calendar month; null for no limit, 0 for none. */
+  monthlyCaps: Record<MembershipTier, number | null>;
+  active: boolean;
+  createdAt: string;
+}
+
+/** POST /api/offerings/recovery and PUT /api/offerings/recovery/{id}. */
+export interface RecoveryServiceDetails {
+  /** The main location when missing; only on a new service. */
+  locationId?: string;
+  name: string;
+  description: string;
+  slotMinutes: RecoveryService['slotMinutes'];
+  units: number;
+  opensAt: string;
+  closesAt: string;
+  monthlyCaps: Record<MembershipTier, number | null>;
+  /** Only on an edit. */
+  active?: boolean;
+}
+
+/** One slot of a day: when it starts and how many units are still free. */
+export interface RecoverySlot {
+  startTime: string;
+  free: number;
+}
+
+export type AttendanceStatus = 'booked' | 'cancelled' | 'attended' | 'no-show';
+
+export interface RecoveryBooking {
+  id: string;
+  serviceId: string;
+  locationId: string;
+  memberId: string;
+  /** YYYY-MM-DD */
+  date: string;
+  startTime: string;
+  /** Which pod, from 1. */
+  unit: number;
+  status: AttendanceStatus;
+  /** True when it was cancelled inside the cancellation cutoff, which counts against the member like a no-show. */
+  lateCancellation?: boolean;
+  createdAt: string;
+}
+
+/** A booking as staff and the member read it. */
+export interface RecoveryBookingView extends RecoveryBooking {
+  serviceName: string;
+  memberName: string;
+}
+
+/** POST /api/offerings/recovery/{id}/book */
+export interface RecoveryBookingRequest {
+  date: string;
+  startTime: string;
+}
+
+export type PtCreditReason = 'package' | 'session' | 'refund' | 'adjustment';
+
+/**
+ * One change to a member's personal-training credits (#72, Epic 2.5 item 3). Credits come in lots that end on a
+ * day: every entry names its lot's last day, so a session uses up, and a refund gives back, credits of one lot.
+ */
+export interface PtCreditEntry {
+  id: string;
+  memberId: string;
+  credits: number;
+  reason: PtCreditReason;
+  /** YYYY-MM-DD, the last day the lot's credits can be used; null for credits that do not end. */
+  expiresOn: string | null;
+  at: string;
+  /** The account that made the change. */
+  by: string;
+  note: string;
+}
+
+/** POST /api/offerings/pt/credits: credits for a package the member paid for at the desk. */
+export interface PtCreditGrant {
+  memberId: string;
+  credits: number;
+  /** Null for credits that do not end. */
+  expiresInDays: number | null;
+  note: string;
+}
+
+export interface PtSession {
+  id: string;
+  memberId: string;
+  instructorId: string;
+  locationId: string;
+  date: string;
+  startTime: string;
+  durationMinutes: number;
+  status: AttendanceStatus;
+  lateCancellation?: boolean;
+  /** The last day of the lot the session's credit came from. */
+  creditExpiresOn: string | null;
+  createdAt: string;
+}
+
+export interface PtSessionView extends PtSession {
+  memberName: string;
+  instructorName: string;
+}
+
+/** POST /api/offerings/pt/sessions */
+export interface PtSessionRequest {
+  memberId: string;
+  instructorId: string;
+  /** The main location when missing. */
+  locationId?: string;
+  date: string;
+  startTime: string;
+  durationMinutes: number;
+}
+
+/**
+ * The studio's no-show and late-cancellation policy (Epic 2.2 item 3): cancelling inside the cutoff, or not coming,
+ * counts as a strike; a member with `noShowLimit` strikes in `windowDays` cannot book recovery slots for `blockDays`
+ * after the latest one. A session cancelled inside the cutoff, or missed, keeps its credit used.
+ */
+export interface OfferingPolicy {
+  cancelCutoffHours: number;
+  noShowLimit: number;
+  windowDays: number;
+  blockDays: number;
+}
+
+/** GET /api/offerings/me, and GET /api/offerings/members/{id} for staff. */
+export interface MemberOfferings {
+  memberId: string;
+  ptCredits: number;
+  /** The credit lots still to use, the soonest to end first. */
+  ptCreditLots: Array<{ expiresOn: string | null; credits: number }>;
+  ptSessions: PtSessionView[];
+  recoveryBookings: RecoveryBookingView[];
+  /** Strikes in the policy's window. */
+  strikes: number;
+  /** When the member may book recovery slots again, or null when they may now. */
+  blockedUntil: string | null;
 }
 
 export interface StudioDetails {

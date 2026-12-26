@@ -14,12 +14,14 @@ import {
   Shield,
   Sparkles,
   Phone,
-  Mail
+  Mail,
+  Snowflake
 } from 'lucide-react';
 import type { Member, StudioDetails } from '../../types';
 import { DigitalPassCard } from './DigitalPassCard';
 import { StudioDetailsView } from './StudioDetailsView';
 import { LoyaltyPanel } from './LoyaltyPanel';
+import { RecoveryPanel } from './RecoveryPanel';
 import { LiveClassSchedule } from './LiveClassSchedule';
 import { EditProfileModal } from './EditProfileModal';
 import { MembershipLifecyclePanel } from './MembershipLifecyclePanel';
@@ -44,7 +46,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
   onToast
 }) => {
   const { money } = useBranding();
-  const [activeTab, setActiveTab] = useState<'profile' | 'studio' | 'classes' | 'points' | 'orientation' | 'rules'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'studio' | 'classes' | 'recovery' | 'points' | 'orientation' | 'rules'>('profile');
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [bookedClassIds, setBookedClassIds] = useState<string[]>([]);
   const [waitlistedClassIds, setWaitlistedClassIds] = useState<string[]>([]);
@@ -170,6 +172,14 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
         >
           <Calendar size={18} />
           <span>Class Schedule & Booking</span>
+        </button>
+
+        <button
+          className={`tab-btn ${activeTab === 'recovery' ? 'active' : ''}`}
+          onClick={() => setActiveTab('recovery')}
+        >
+          <Snowflake size={18} />
+          <span>Recovery & Training</span>
         </button>
 
         <button
@@ -482,6 +492,8 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
           />
         </div>
       )}
+
+      {activeTab === 'recovery' && <RecoveryPanel onToast={onToast} />}
 
       {activeTab === 'points' && <LoyaltyPanel onToast={onToast} />}
 

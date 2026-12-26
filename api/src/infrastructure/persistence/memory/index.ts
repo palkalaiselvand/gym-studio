@@ -65,9 +65,14 @@ import type {
   MaintenanceSchedule,
   MaintenanceTicket,
   Member,
+  OfferingPolicy,
   OrientationRequest,
   Perk,
   PerkCoupon,
+  PtCreditEntry,
+  PtSession,
+  RecoveryBooking,
+  RecoveryService,
   Referral,
   Plan,
   PlatformAuditEvent,
@@ -261,7 +266,13 @@ function tenantTables(refusal?: string) {
     loyaltyEntries: new Table<LoyaltyEntry>('loyalty entry', 'id', [], refusal),
     perkCoupons: new Table<PerkCoupon>('perk coupon', 'id', [['code', (row) => row.code]], refusal),
     referralCodes: new Table<ReferralCodeRecord>('referral code', 'id', [['memberId', (row) => row.memberId]], refusal),
-    referrals: new Table<Referral>('referral', 'id', [['referredId', (row) => row.referredId]], refusal)
+    referrals: new Table<Referral>('referral', 'id', [['referredId', (row) => row.referredId]], refusal),
+    recoveryServices: new Table<RecoveryService>('recovery service', 'id', [], refusal),
+    recoveryBookings: new Table<RecoveryBooking>('recovery booking', 'id', [
+      ['slot', (row) => (row.status === 'cancelled' ? undefined : `${row.serviceId}:${row.date}:${row.startTime}:${row.unit}`)]
+    ], refusal),
+    ptCreditEntries: new Table<PtCreditEntry>('personal-training credit', 'id', [], refusal),
+    ptSessions: new Table<PtSession>('personal-training session', 'id', [], refusal)
   };
 }
 
@@ -390,7 +401,10 @@ function locationRepository(tables: TablesFor, journal: Journal): LocationReposi
 }
 
 /** The tables whose records belong to one location. */
-const LOCATED = ['classes', 'rooms', 'facilityAssets', 'maintenanceTickets', 'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs'] as const;
+const LOCATED = [
+  'classes', 'rooms', 'facilityAssets', 'maintenanceTickets', 'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'recoveryServices',
+  'recoveryBookings', 'ptSessions'
+] as const;
 
 /** What PostgreSQL checks on every class written: its location, that its room is there, and that the room is free. */
 function checkClass(tables: TenantTables, cls: StudioClass): void {
@@ -615,6 +629,7 @@ const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
 const SETUP_PROGRESS_KEY = 'setup-progress';
+const OFFERING_POLICY_KEY = 'offering-policy';
 
 function settingValue(table: Table<Setting>, key: string): any {
   return table.get(key)?.value ?? null;
@@ -631,7 +646,9 @@ function settingsRepository(tables: TablesFor, journal: Journal): TenantSettings
     async getStudioProfile(ctx) { return settingValue(t(ctx), STUDIO_PROFILE_KEY) as StudioProfile | null; },
     async saveStudioProfile(ctx, value) { t(ctx).upsert(STUDIO_PROFILE_KEY, { value }, journal); },
     async getSetupProgress(ctx) { return settingValue(t(ctx), SETUP_PROGRESS_KEY) as SetupProgress | null; },
-    async saveSetupProgress(ctx, value) { t(ctx).upsert(SETUP_PROGRESS_KEY, { value }, journal); }
+    async saveSetupProgress(ctx, value) { t(ctx).upsert(SETUP_PROGRESS_KEY, { value }, journal); },
+    async getOfferingPolicy(ctx) { return settingValue(t(ctx), OFFERING_POLICY_KEY) as OfferingPolicy | null; },
+    async saveOfferingPolicy(ctx, value) { t(ctx).upsert(OFFERING_POLICY_KEY, { value }, journal); }
   };
 }
 
@@ -814,10 +831,10 @@ const atLocation = (label: string) => <T extends { locationId?: string }>(all: T
 const unchecked = (): void => undefined;
 
 function memberRecordRepository<T extends { id: string; memberId: string }>(
-  tables: TablesFor, journal: Journal, pick: (all: TenantTables) => Table<T>
+  tables: TablesFor, journal: Journal, pick: (all: TenantTables) => Table<T>, check: (all: TenantTables, record: T) => void = unchecked
 ): MemberRecordRepository<T> {
   return {
-    ...recordRepository(tables, journal, pick, unchecked),
+    ...recordRepository(tables, journal, pick, check),
     async listForMember(ctx, memberId) { return pick(tables(ctx)).find((row) => row.memberId === memberId); },
     async deleteForMember(ctx, memberId) { pick(tables(ctx)).deleteWhere((row) => row.memberId === memberId, journal); }
   };
@@ -846,7 +863,12 @@ const REFERENCES = [
   ['perkCoupons', 'perkId', 'perks'],
   ['referralCodes', 'memberId', 'members'],
   ['referrals', 'referrerId', 'members'],
-  ['referrals', 'referredId', 'members']
+  ['referrals', 'referredId', 'members'],
+  ['recoveryBookings', 'memberId', 'members'],
+  ['recoveryBookings', 'serviceId', 'recoveryServices'],
+  ['ptCreditEntries', 'memberId', 'members'],
+  ['ptSessions', 'memberId', 'members'],
+  ['ptSessions', 'instructorId', 'instructors']
 ] as const;
 
 /** The tenant's broken references, one "<table>.<field> <value>" per referring row. A missing value refers to nothing. */
@@ -959,7 +981,11 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     loyaltyEntries: memberRecordRepository(tables, journal, (all) => all.loyaltyEntries),
     perkCoupons: memberRecordRepository(tables, journal, (all) => all.perkCoupons),
     referralCodes: memberRecordRepository(tables, journal, (all) => all.referralCodes),
-    referrals: recordRepository(tables, journal, (all) => all.referrals, unchecked)
+    referrals: recordRepository(tables, journal, (all) => all.referrals, unchecked),
+    recoveryServices: recordRepository(tables, journal, (all) => all.recoveryServices, atLocation('recovery service')),
+    recoveryBookings: memberRecordRepository(tables, journal, (all) => all.recoveryBookings, atLocation('recovery booking')),
+    ptCreditEntries: memberRecordRepository(tables, journal, (all) => all.ptCreditEntries),
+    ptSessions: memberRecordRepository(tables, journal, (all) => all.ptSessions, atLocation('personal-training session'))
   };
 }
 

@@ -249,3 +249,15 @@ describe('points tab', () => {
     expect(await screen.findByText('40 points')).toBeInTheDocument();
   });
 });
+
+describe('recovery and training tab', () => {
+  it('shows the member\'s bookings and credits', async () => {
+    vi.spyOn(apiService, 'getMyOfferings').mockResolvedValue({
+      memberId: 'M', ptCredits: 3, ptCreditLots: [{ expiresOn: null, credits: 3 }], ptSessions: [], recoveryBookings: [], strikes: 0, blockedUntil: null
+    });
+    vi.spyOn(apiService, 'getRecoveryServices').mockResolvedValue([]);
+    renderPortal();
+    await userEvent.click(tab(/recovery & training/i));
+    expect(await screen.findByText('3 credits')).toBeInTheDocument();
+  });
+});

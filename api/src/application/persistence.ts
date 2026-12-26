@@ -38,11 +38,16 @@ import type {
   MaintenanceSchedule,
   MaintenanceTicket,
   Member,
+  OfferingPolicy,
   OrientationRequest,
   Perk,
   PerkCoupon,
   PlanCode,
   PlanOverrides,
+  PtCreditEntry,
+  PtSession,
+  RecoveryBooking,
+  RecoveryService,
   Referral,
   Room,
   SetupProgress,
@@ -201,7 +206,8 @@ export interface TenantRepository {
 export const TENANT_COLLECTIONS = [
   'members', 'locations', 'classes', 'classBookings', 'classWaitlist', 'rooms', 'instructors', 'classSubstitutions', 'enrollments',
   'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests',
-  'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'perks', 'loyaltyEntries', 'perkCoupons', 'referralCodes', 'referrals'
+  'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'perks', 'loyaltyEntries', 'perkCoupons', 'referralCodes', 'referrals',
+  'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions'
 ] as const;
 export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
 
@@ -439,6 +445,9 @@ export interface TenantSettingsRepository {
   /** The first-run checklist's state, or null when the admin has not touched it. */
   getSetupProgress(ctx: TenantContext): Promise<SetupProgress | null>;
   saveSetupProgress(ctx: TenantContext, progress: SetupProgress): Promise<void>;
+  /** The no-show policy (#72), or null when the studio keeps the default. */
+  getOfferingPolicy(ctx: TenantContext): Promise<OfferingPolicy | null>;
+  saveOfferingPolicy(ctx: TenantContext, policy: OfferingPolicy): Promise<void>;
 }
 
 export interface AccessPassRepository {
@@ -568,6 +577,14 @@ export interface Repositories extends PlatformRepositories {
   referralCodes: MemberRecordRepository<ReferralCodeRecord>;
   /** At most one per referred member; each names both members. */
   referrals: RecordRepository<Referral>;
+  /** Recovery amenities, each at one location (#72). */
+  recoveryServices: RecordRepository<RecoveryService>;
+  /** A unit of a slot is held by at most one booking that is not cancelled. Each names its member and its service. */
+  recoveryBookings: MemberRecordRepository<RecoveryBooking>;
+  /** Each member's personal-training credits, one entry per change. */
+  ptCreditEntries: MemberRecordRepository<PtCreditEntry>;
+  /** Each names its member and instructor, at one location. */
+  ptSessions: MemberRecordRepository<PtSession>;
 }
 
 // ---------------------------------------------------------------------------------------------------

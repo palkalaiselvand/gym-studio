@@ -311,3 +311,22 @@ describe('loyalty and perks', () => {
     expect(screen.queryByText('There are no perks yet.')).not.toBeInTheDocument();
   });
 });
+
+describe('recovery and training', () => {
+  it('opens for every staff role and closes again', async () => {
+    vi.spyOn(apiService, 'getRecoveryServices').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getRecoveryBookings').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getPtSessions').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getOfferingPolicy').mockResolvedValue({ cancelCutoffHours: 4, noShowLimit: 3, windowDays: 30, blockDays: 7 });
+    vi.spyOn(apiService, 'getClassPlan').mockResolvedValue({ instructors: [] } as never);
+    vi.spyOn(apiService, 'getLocations').mockResolvedValue([]);
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Recovery & training' }));
+    expect(await screen.findByText('There are no recovery services yet.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide recovery & training' }));
+    expect(screen.queryByText('There are no recovery services yet.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Recovery & training' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByText('There are no recovery services yet.')).not.toBeInTheDocument();
+  });
+});

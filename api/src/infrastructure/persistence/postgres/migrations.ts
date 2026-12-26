@@ -751,6 +751,48 @@ ALTER TABLE perks FORCE ROW LEVEL SECURITY;
 ALTER TABLE tenant_settings FORCE ROW LEVEL SECURITY;
 `;
 
+// Version 20 (#72): recovery amenities booked in time slices, and personal-training credits and sessions. The
+// database keeps a unit of a slot to one booking that is not cancelled, so two members booking the last pod at once
+// cannot both get it.
+const OFFERINGS = `
+CREATE TABLE recovery_services (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,${located('recovery_services')}
+);
+
+CREATE TABLE recovery_bookings (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  service_id text GENERATED ALWAYS AS (data->>'serviceId') STORED NOT NULL,${located('recovery_bookings')},${memberOwned('recovery_bookings')},
+  CONSTRAINT recovery_bookings_service_fk FOREIGN KEY (tenant_id, service_id)
+    REFERENCES recovery_services (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE UNIQUE INDEX recovery_bookings_slot_key ON recovery_bookings
+  (tenant_id, service_id, (data->>'date'), (data->>'startTime'), (data->>'unit')) WHERE data->>'status' <> 'cancelled';
+CREATE INDEX recovery_bookings_member_idx ON recovery_bookings (tenant_id, member_id);
+
+CREATE TABLE pt_credit_entries (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id),${memberOwned('pt_credit_entries')}
+);
+CREATE INDEX pt_credit_entries_member_idx ON pt_credit_entries (tenant_id, member_id);
+
+CREATE TABLE pt_sessions (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  instructor_id text GENERATED ALWAYS AS (data->>'instructorId') STORED NOT NULL,${located('pt_sessions')},${memberOwned('pt_sessions')},
+  CONSTRAINT pt_sessions_instructor_fk FOREIGN KEY (tenant_id, instructor_id) REFERENCES instructors (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX pt_sessions_member_idx ON pt_sessions (tenant_id, member_id);
+${['recovery_services', 'recovery_bookings', 'pt_credit_entries', 'pt_sessions'].map((table) => `${tenantOwned(table)}
+ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -771,5 +813,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 16, name: 'job runs', sql: JOB_RUNS },
   { version: 17, name: 'rate limits and request metrics', sql: RATE_LIMITS_AND_METRICS },
   { version: 18, name: 'maintenance schedules and cleaning logs', sql: FACILITY_DEPTH },
-  { version: 19, name: 'loyalty points, perk coupons, and referrals', sql: LOYALTY }
+  { version: 19, name: 'loyalty points, perk coupons, and referrals', sql: LOYALTY },
+  { version: 20, name: 'recovery bookings and personal-training credits', sql: OFFERINGS }
 ];
