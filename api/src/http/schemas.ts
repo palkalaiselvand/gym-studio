@@ -54,7 +54,8 @@ export const updateAccountSchema = object({
 });
 
 export const verifyPassSchema = object({
-  token: z.string('A valid access token is required').max(2048, 'A valid access token is required')
+  token: z.string('A valid access token is required').max(2048, 'A valid access token is required'),
+  locationId: text(1, 100, 'Choose one of the studio\'s locations').optional()
 });
 
 // ---------------------------------------------------------------------------------------------------

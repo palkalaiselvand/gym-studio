@@ -65,6 +65,8 @@ import type {
   MaintenanceSchedule,
   MaintenanceTicket,
   Member,
+  NetworkAgreement,
+  NetworkVisit,
   OfferingPolicy,
   OrientationRequest,
   Perk,
@@ -73,6 +75,7 @@ import type {
   PtSession,
   RecoveryBooking,
   RecoveryService,
+  RoamingRule,
   Referral,
   Plan,
   PlatformAuditEvent,
@@ -272,7 +275,12 @@ function tenantTables(refusal?: string) {
       ['slot', (row) => (row.status === 'cancelled' ? undefined : `${row.serviceId}:${row.date}:${row.startTime}:${row.unit}`)]
     ], refusal),
     ptCreditEntries: new Table<PtCreditEntry>('personal-training credit', 'id', [], refusal),
-    ptSessions: new Table<PtSession>('personal-training session', 'id', [], refusal)
+    ptSessions: new Table<PtSession>('personal-training session', 'id', [], refusal),
+    roamingRules: new Table<RoamingRule>('roaming rule', 'id', [['route', (row) => `${row.fromLocationId}:${row.toLocationId}`]], refusal),
+    networkVisits: new Table<NetworkVisit>('network visit', 'id', [], refusal),
+    networkAgreements: new Table<NetworkAgreement>('network agreement', 'id', [
+      ['partner', (row) => (row.status === 'ended' ? undefined : row.partnerTenantId)]
+    ], refusal)
   };
 }
 
@@ -868,7 +876,9 @@ const REFERENCES = [
   ['recoveryBookings', 'serviceId', 'recoveryServices'],
   ['ptCreditEntries', 'memberId', 'members'],
   ['ptSessions', 'memberId', 'members'],
-  ['ptSessions', 'instructorId', 'instructors']
+  ['ptSessions', 'instructorId', 'instructors'],
+  ['roamingRules', 'fromLocationId', 'locations'],
+  ['roamingRules', 'toLocationId', 'locations']
 ] as const;
 
 /** The tenant's broken references, one "<table>.<field> <value>" per referring row. A missing value refers to nothing. */
@@ -985,7 +995,10 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     recoveryServices: recordRepository(tables, journal, (all) => all.recoveryServices, atLocation('recovery service')),
     recoveryBookings: memberRecordRepository(tables, journal, (all) => all.recoveryBookings, atLocation('recovery booking')),
     ptCreditEntries: memberRecordRepository(tables, journal, (all) => all.ptCreditEntries),
-    ptSessions: memberRecordRepository(tables, journal, (all) => all.ptSessions, atLocation('personal-training session'))
+    ptSessions: memberRecordRepository(tables, journal, (all) => all.ptSessions, atLocation('personal-training session')),
+    roamingRules: recordRepository(tables, journal, (all) => all.roamingRules, unchecked),
+    networkVisits: recordRepository(tables, journal, (all) => all.networkVisits, unchecked),
+    networkAgreements: recordRepository(tables, journal, (all) => all.networkAgreements, unchecked)
   };
 }
 

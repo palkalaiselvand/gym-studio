@@ -36,6 +36,9 @@ const IN_EXPORT: Record<TenantCollection, { key: string } | { excluded: string }
   recoveryBookings: { key: 'recoveryBookings' },
   ptCreditEntries: { key: 'ptCreditEntries' },
   ptSessions: { key: 'ptSessions' },
+  roamingRules: { key: 'roamingRules' },
+  networkVisits: { key: 'networkVisits' },
+  networkAgreements: { key: 'networkAgreements' },
   // Settings become the studio profile, branding, and setup progress; the access-pass signing key stays out.
   settings: { key: 'settings' },
   sessions: { excluded: 'sessions' },

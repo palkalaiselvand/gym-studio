@@ -13,7 +13,8 @@ import {
   Palette,
   Wrench,
   Gift,
-  Snowflake
+  Snowflake,
+  Network
 } from 'lucide-react';
 import type { FacilityAsset, MaintenanceTicket, Member, MembershipStatus } from '../../types';
 import { apiService } from '../../services/apiService';
@@ -26,6 +27,7 @@ import { LocationsPanel } from './LocationsPanel';
 import { FacilityOperationsPanel } from './FacilityOperationsPanel';
 import { FacilityWorkPanel } from './FacilityWorkPanel';
 import { LoyaltyAdminPanel } from './LoyaltyAdminPanel';
+import { NetworkPanel } from './NetworkPanel';
 import { OfferingsPanel } from './OfferingsPanel';
 import { OrientationRequestsPanel } from './OrientationRequestsPanel';
 import { ClassSchedulePanel } from './ClassSchedulePanel';
@@ -86,6 +88,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [isFacilityWorkOpen, setIsFacilityWorkOpen] = useState(false);
   const [isLoyaltyOpen, setIsLoyaltyOpen] = useState(false);
   const [isOfferingsOpen, setIsOfferingsOpen] = useState(false);
+  const [isNetworkOpen, setIsNetworkOpen] = useState(false);
   // Null until loaded, and after a failed load.
   const [facility, setFacility] = useState<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[] } | null>(null);
   const [facilityError, setFacilityError] = useState('');
@@ -251,6 +254,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <button className="btn-secondary" aria-expanded={isOfferingsOpen} onClick={() => setIsOfferingsOpen((open) => !open)}>
           <Snowflake size={16} /><span>{isOfferingsOpen ? 'Hide recovery & training' : 'Recovery & training'}</span>
         </button>
+        <button className="btn-secondary" aria-expanded={isNetworkOpen} onClick={() => setIsNetworkOpen((open) => !open)}>
+          <Network size={16} /><span>{isNetworkOpen ? 'Hide network' : 'Network'}</span>
+        </button>
         {canManageTeam && (
           <button className="btn-secondary" onClick={() => setIsTeamAccessOpen((open) => !open)}>
             <Users size={16} /><span>{isTeamAccessOpen ? 'Hide team access' : 'Manage team access'}</span>
@@ -278,6 +284,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {isScheduleOpen && <ClassSchedulePanel canEdit={canManageMembers} onBack={() => setIsScheduleOpen(false)} onToast={onToast} />}
       {isFacilityWorkOpen && (
         <FacilityWorkPanel canEdit={canManageMembers} onBack={() => { setIsFacilityWorkOpen(false); loadFacility(); }} onToast={onToast} />
+      )}
+      {isNetworkOpen && (
+        <NetworkPanel members={members} canEdit={canManageMembers} isAdmin={canManageTeam} onBack={() => setIsNetworkOpen(false)} onToast={onToast} />
       )}
       {isOfferingsOpen && (
         <OfferingsPanel members={members} canEdit={canManageMembers} canSetPolicy={canManageTeam} onBack={() => setIsOfferingsOpen(false)} onToast={onToast} />

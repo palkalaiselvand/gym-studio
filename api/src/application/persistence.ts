@@ -38,6 +38,8 @@ import type {
   MaintenanceSchedule,
   MaintenanceTicket,
   Member,
+  NetworkAgreement,
+  NetworkVisit,
   OfferingPolicy,
   OrientationRequest,
   Perk,
@@ -48,6 +50,7 @@ import type {
   PtSession,
   RecoveryBooking,
   RecoveryService,
+  RoamingRule,
   Referral,
   Room,
   SetupProgress,
@@ -207,7 +210,7 @@ export const TENANT_COLLECTIONS = [
   'members', 'locations', 'classes', 'classBookings', 'classWaitlist', 'rooms', 'instructors', 'classSubstitutions', 'enrollments',
   'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests',
   'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'perks', 'loyaltyEntries', 'perkCoupons', 'referralCodes', 'referrals',
-  'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions'
+  'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions', 'roamingRules', 'networkVisits', 'networkAgreements'
 ] as const;
 export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
 
@@ -585,6 +588,12 @@ export interface Repositories extends PlatformRepositories {
   ptCreditEntries: MemberRecordRepository<PtCreditEntry>;
   /** Each names its member and instructor, at one location. */
   ptSessions: MemberRecordRepository<PtSession>;
+  /** At most one rule from one location to another (#75). Each names both locations. */
+  roamingRules: RecordRepository<RoamingRule>;
+  /** The usage ledger. Entries are only added, and removed with their member. */
+  networkVisits: RecordRepository<NetworkVisit>;
+  /** This tenant's copies of its agreements with other tenants; at most one with a partner that has not ended. */
+  networkAgreements: RecordRepository<NetworkAgreement>;
 }
 
 // ---------------------------------------------------------------------------------------------------

@@ -22,6 +22,7 @@ import { DigitalPassCard } from './DigitalPassCard';
 import { StudioDetailsView } from './StudioDetailsView';
 import { LoyaltyPanel } from './LoyaltyPanel';
 import { RecoveryPanel } from './RecoveryPanel';
+import { NetworkCard } from './NetworkCard';
 import { LiveClassSchedule } from './LiveClassSchedule';
 import { EditProfileModal } from './EditProfileModal';
 import { MembershipLifecyclePanel } from './MembershipLifecyclePanel';
@@ -452,7 +453,12 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
       )}
 
       {/* Tab 2: Studio Details */}
-      {activeTab === 'studio' && <StudioDetailsView studio={studio} />}
+      {activeTab === 'studio' && (
+        <>
+          <StudioDetailsView studio={studio} />
+          <NetworkCard />
+        </>
+      )}
 
       {/* Tab 3: Class Schedule */}
       {activeTab === 'classes' && (

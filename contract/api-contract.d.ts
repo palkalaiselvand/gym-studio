@@ -156,6 +156,8 @@ export interface Member {
   attendanceStreak: number;
   totalCheckIns: number;
   membership: MembershipInfo;
+  /** The location the member belongs to, for roaming rules (#75); the main location when missing. */
+  homeLocationId?: string;
   recentVisits: VisitHistory[];
   healthScreening?: {
     flagged: boolean;
@@ -892,6 +894,160 @@ export interface MemberOfferings {
   strikes: number;
   /** When the member may book recovery slots again, or null when they may now. */
   blockedUntil: string | null;
+}
+
+/**
+ * What a studio lets visiting members do (#75, Pillar 5 Epic 5.1 item 3): some free visits a calendar month, and a fee
+ * for each visit past them, or no visits past them.
+ */
+export interface RoamingTerms {
+  /** Free visits a member may make in a calendar month; null for no limit. */
+  monthlyFreeVisits: number | null;
+  /** The fee, in the studio's smallest currency unit, for each visit past the free ones; null for no visits past them. */
+  overQuotaFeeCents: number | null;
+  /** The tiers that may visit; empty for every tier. */
+  tiers: MembershipTier[];
+}
+
+/**
+ * A directional rule between two of a tenant's locations: members whose home is `fromLocationId` visiting
+ * `toLocationId`. Without a rule, members visit every location of their studio freely.
+ */
+export interface RoamingRule extends RoamingTerms {
+  id: string;
+  fromLocationId: string;
+  toLocationId: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface RoamingRuleDetails extends RoamingTerms {
+  /** Only on a new rule. */
+  fromLocationId?: string;
+  toLocationId?: string;
+  /** Only on an edit. */
+  active?: boolean;
+}
+
+/**
+ * One entry of a tenant's usage ledger (Epic 5.3 item 1). Entries are only added. `location`: a member visited another of
+ * the tenant's locations; `partner-in`: a partner studio's member visited here, known only by `memberRef`; `partner-out`:
+ * one of this studio's members visited a partner studio.
+ */
+export type NetworkVisitKind = 'location' | 'partner-in' | 'partner-out';
+
+export interface NetworkVisit {
+  id: string;
+  kind: NetworkVisitKind;
+  /** This studio's member, for `location` and `partner-out`. */
+  memberId: string | null;
+  /** The reference both studios of an agreement know the member by; null within one studio. */
+  memberRef: string | null;
+  /** The member's home location here, for `location` and `partner-out`. */
+  homeLocationId: string | null;
+  /** The location here that was visited, for `location` and `partner-in`. */
+  visitedLocationId: string | null;
+  /** The agreement and partner, for `partner-in` and `partner-out`. */
+  agreementId: string | null;
+  partnerName: string | null;
+  feeCents: number;
+  /** YYYY-MM, the calendar month the visit counts in. */
+  month: string;
+  at: string;
+}
+
+/** A visit as staff read it, with names. */
+export interface NetworkVisitView extends NetworkVisit {
+  memberName: string | null;
+  homeLocationName: string | null;
+  visitedLocationName: string | null;
+}
+
+/** One line of a month's statement: visits and fees from one home to one place visited. */
+export interface NetworkStatementLine {
+  /** A location name here, or a partner studio's name. */
+  from: string;
+  to: string;
+  visits: number;
+  feeCents: number;
+}
+
+/** GET /api/network/visits?month=YYYY-MM */
+export interface NetworkLedger {
+  month: string;
+  visits: NetworkVisitView[];
+  statement: NetworkStatementLine[];
+}
+
+/**
+ * One studio's copy of a network agreement with another studio on the platform (#75; Pillar 8 §7). Both studios keep a
+ * copy; it is active once both have agreed. Each studio sets the terms it gives the other's members, and a visit
+ * exchanges only whether the member may enter and how many free visits are left, never either studio's member list.
+ */
+export type NetworkAgreementStatus = 'awaiting-partner' | 'awaiting-us' | 'active' | 'ended';
+
+export interface NetworkAgreement {
+  id: string;
+  /** The same on both copies. */
+  pairId: string;
+  partnerTenantId: string;
+  partnerName: string;
+  status: NetworkAgreementStatus;
+  /** What this studio gives the partner's members; null until this studio has agreed. */
+  ourTerms: RoamingTerms | null;
+  /** What the partner gives this studio's members; null until the partner has agreed. */
+  partnerTerms: RoamingTerms | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** POST /api/network/agreements */
+export interface NetworkAgreementProposal {
+  /** The partner studio's web address name, as in /t/{slug}. */
+  partnerSlug: string;
+  terms: RoamingTerms;
+}
+
+/** Where a member may visit, and what is left this month: GET /api/network/me. */
+export interface MemberNetworkPlace {
+  /** A location id here, or an agreement id. */
+  id: string;
+  name: string;
+  kind: 'location' | 'partner';
+  /** False when the member's tier may not visit. */
+  allowed: boolean;
+  /** Free visits left this month; null for no limit. */
+  freeVisitsLeft: number | null;
+  /** The fee for a visit past the free ones; null for none past them. */
+  overQuotaFeeCents: number | null;
+}
+
+export interface MemberNetwork {
+  homeLocationId: string;
+  homeLocationName: string;
+  places: MemberNetworkPlace[];
+}
+
+/** POST /api/access/verify */
+export interface AccessCheck {
+  token: string;
+  /** Where the member is entering; the account's first location when missing. */
+  locationId?: string;
+}
+
+export interface AccessVerification {
+  accessGranted: true;
+  /** This studio's member id, or a partner member's reference. */
+  memberId: string;
+  /** The member's name, or "Member of" and the partner's name for a partner's member. */
+  memberName: string;
+  locationId: string;
+  /** Set when the member is visiting from another location or a partner studio. */
+  roaming?: {
+    from: string;
+    feeCents: number;
+    freeVisitsLeft: number | null;
+  };
 }
 
 export interface StudioDetails {

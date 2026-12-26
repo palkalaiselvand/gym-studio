@@ -793,6 +793,40 @@ ${['recovery_services', 'recovery_bookings', 'pt_credit_entries', 'pt_sessions']
 ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
 `;
 
+// Network (#75): roaming rules between a tenant's locations, the usage ledger, and each tenant's copy of its agreements with
+// other tenants. Ledger entries name no other row, so they outlast a rule or an agreement.
+const NETWORK = `
+CREATE TABLE roaming_rules (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  from_location_id text GENERATED ALWAYS AS (data->>'fromLocationId') STORED NOT NULL,
+  to_location_id text GENERATED ALWAYS AS (data->>'toLocationId') STORED NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  CONSTRAINT roaming_rules_from_fk FOREIGN KEY (tenant_id, from_location_id) REFERENCES locations (tenant_id, id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT roaming_rules_to_fk FOREIGN KEY (tenant_id, to_location_id) REFERENCES locations (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE UNIQUE INDEX roaming_rules_route_key ON roaming_rules (tenant_id, from_location_id, to_location_id);
+
+CREATE TABLE network_visits (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX network_visits_month_idx ON network_visits (tenant_id, (data->>'month'));
+
+CREATE TABLE network_agreements (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX network_agreements_partner_key ON network_agreements (tenant_id, (data->>'partnerTenantId')) WHERE data->>'status' <> 'ended';
+${['roaming_rules', 'network_visits', 'network_agreements'].map((table) => `${tenantOwned(table)}
+ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -814,5 +848,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 17, name: 'rate limits and request metrics', sql: RATE_LIMITS_AND_METRICS },
   { version: 18, name: 'maintenance schedules and cleaning logs', sql: FACILITY_DEPTH },
   { version: 19, name: 'loyalty points, perk coupons, and referrals', sql: LOYALTY },
-  { version: 20, name: 'recovery bookings and personal-training credits', sql: OFFERINGS }
+  { version: 20, name: 'recovery bookings and personal-training credits', sql: OFFERINGS },
+  { version: 21, name: 'roaming rules, usage ledger, and network agreements', sql: NETWORK }
 ];

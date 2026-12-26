@@ -9,6 +9,7 @@ import {
   reconcileMemberLifecycle
 } from '../membership.js';
 import { awardCheckIn, deleteMemberLoyalty, settleReferral } from '../application/loyalty.js';
+import { deleteMemberNetwork } from '../application/network.js';
 import { deleteMemberOfferings } from '../application/offerings.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { memberForViewer } from '../application/member-view.js';
@@ -617,6 +618,7 @@ router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, r
       await repos.accessPasses.deleteForMember(ctx, id);
       await deleteMemberLoyalty(ctx, repos, id);
       await deleteMemberOfferings(ctx, repos, id);
+      await deleteMemberNetwork(ctx, repos, id);
       return true;
     });
 

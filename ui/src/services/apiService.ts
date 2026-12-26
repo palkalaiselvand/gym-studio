@@ -12,7 +12,14 @@ import type {
   FacilityAsset,
   FacilityAssetDetails,
   MemberLoyalty,
+  MemberNetwork,
   MemberOfferings,
+  NetworkAgreement,
+  NetworkLedger,
+  RoamingRule,
+  RoamingRuleDetails,
+  RoamingTerms,
+  AccessVerification,
   OfferingPolicy,
   PtCreditGrant,
   PtSessionRequest,
@@ -440,14 +447,14 @@ export const apiService = {
     return readResponse<{ token: string; expiresAt: string }>(response);
   },
 
-  async verifyAccessPass(token: string): Promise<{ accessGranted: boolean; memberId: string; memberName: string }> {
+  async verifyAccessPass(token: string, locationId?: string): Promise<AccessVerification> {
     const response = await apiFetch('/access/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
+      body: JSON.stringify(locationId ? { token, locationId } : { token }),
       signal: AbortSignal.timeout(4000)
     });
-    return readResponse<{ accessGranted: boolean; memberId: string; memberName: string }>(response);
+    return readResponse<AccessVerification>(response);
   },
 
   // The reads below never substitute sample or cached data for a missing answer: they throw, and the caller shows it.
@@ -523,6 +530,22 @@ export const apiService = {
   cancelPtSession: (id: string): Promise<PtSessionView> => sendJson('POST', `/offerings/pt/sessions/${encodeURIComponent(id)}/cancel`, {}),
   markPtSession: (id: string, status: 'attended' | 'no-show'): Promise<PtSessionView> =>
     sendJson('PATCH', `/offerings/pt/sessions/${encodeURIComponent(id)}`, { status }),
+
+  // Network: roaming rules, the usage ledger, and agreements with other studios (#75).
+  getMyNetwork: (): Promise<MemberNetwork> => getJson('/network/me'),
+  getRoamingRules: (): Promise<RoamingRule[]> => getJson('/network/rules'),
+  createRoamingRule: (details: RoamingRuleDetails): Promise<RoamingRule> => sendJson('POST', '/network/rules', details),
+  updateRoamingRule: (id: string, details: RoamingRuleDetails): Promise<RoamingRule> => sendJson('PUT', `/network/rules/${encodeURIComponent(id)}`, details),
+  setHomeLocation: (memberId: string, locationId: string): Promise<Member> =>
+    sendJson('PUT', `/network/members/${encodeURIComponent(memberId)}/home`, { locationId }),
+  getNetworkLedger: (month: string): Promise<NetworkLedger> => getJson(`/network/visits?month=${encodeURIComponent(month)}`),
+  getAgreements: (): Promise<NetworkAgreement[]> => getJson('/network/agreements'),
+  proposeAgreement: (partnerSlug: string, terms: RoamingTerms): Promise<NetworkAgreement> => sendJson('POST', '/network/agreements', { partnerSlug, terms }),
+  acceptAgreement: (id: string, terms: RoamingTerms): Promise<NetworkAgreement> =>
+    sendJson('POST', `/network/agreements/${encodeURIComponent(id)}/accept`, { terms }),
+  setAgreementTerms: (id: string, terms: RoamingTerms): Promise<NetworkAgreement> =>
+    sendJson('PUT', `/network/agreements/${encodeURIComponent(id)}/terms`, { terms }),
+  endAgreement: (id: string): Promise<NetworkAgreement> => sendJson('POST', `/network/agreements/${encodeURIComponent(id)}/end`, {}),
 
   async downloadCustomerExport(): Promise<Blob> {
     return this.downloadAdminFile('/support/export');

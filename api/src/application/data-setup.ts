@@ -137,6 +137,7 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
     await repos.recoveryBookings.deleteAll(ctx);
     await repos.ptSessions.deleteAll(ctx);
     await repos.ptCreditEntries.deleteAll(ctx);
+    await repos.networkVisits.deleteAll(ctx);
     await repos.members.deleteAll(ctx);
     await repos.members.insertMany(ctx, membersList);
     log.info('Seeded the members', { count: membersList.length });
@@ -147,6 +148,7 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
 
     // Records that name a location go before the locations, and come back after the main location.
     await repos.classSubstitutions.deleteAll(ctx);
+    await repos.roamingRules.deleteAll(ctx);
     await repos.recoveryBookings.deleteAll(ctx);
     await repos.recoveryServices.deleteAll(ctx);
     await repos.ptSessions.deleteAll(ctx);

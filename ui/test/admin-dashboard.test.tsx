@@ -330,3 +330,20 @@ describe('recovery and training', () => {
     expect(screen.queryByText('There are no recovery services yet.')).not.toBeInTheDocument();
   });
 });
+
+describe('network', () => {
+  it('opens for every staff role and closes again', async () => {
+    vi.spyOn(apiService, 'getRoamingRules').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getAgreements').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getLocations').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getNetworkLedger').mockResolvedValue({ month: '2026-12', visits: [], statement: [] });
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Network' }));
+    expect(await screen.findByText('You have no partner studios yet.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide network' }));
+    expect(screen.queryByText('You have no partner studios yet.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Network' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByText('You have no partner studios yet.')).not.toBeInTheDocument();
+  });
+});

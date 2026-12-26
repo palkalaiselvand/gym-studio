@@ -38,11 +38,14 @@ import type {
   OrientationRequest,
   Perk,
   PerkCoupon,
+  NetworkAgreement,
+  NetworkVisit,
   PtCreditEntry,
   PtSession,
   RecoveryBooking,
   RecoveryService,
   Referral,
+  RoamingRule,
   Room,
   StudioClass,
   StudioDetails
@@ -152,6 +155,26 @@ function ptSession(id: string, memberId: string, overrides: Partial<PtSession> =
   return {
     id, memberId, instructorId: 'INS-1', locationId: MAIN, date: '2026-12-10', startTime: '09:00', durationMinutes: 60, status: 'booked',
     creditExpiresOn: '2027-03-01', createdAt: '2026-12-01T00:00:00.000Z', ...overrides
+  };
+}
+
+const OPEN_TERMS = { monthlyFreeVisits: null, overQuotaFeeCents: null, tiers: [] };
+
+function roamingRule(id: string, overrides: Partial<RoamingRule> = {}): RoamingRule {
+  return { id, fromLocationId: MAIN, toLocationId: 'LOC-2', ...OPEN_TERMS, monthlyFreeVisits: 4, active: true, createdAt: '2026-12-01T00:00:00.000Z', ...overrides };
+}
+
+function networkVisit(id: string, overrides: Partial<NetworkVisit> = {}): NetworkVisit {
+  return {
+    id, kind: 'location', memberId: 'MEM-1', memberRef: null, homeLocationId: MAIN, visitedLocationId: 'LOC-2', agreementId: null, partnerName: null,
+    feeCents: 0, month: '2026-12', at: '2026-12-02T00:00:00.000Z', ...overrides
+  };
+}
+
+function agreement(id: string, overrides: Partial<NetworkAgreement> = {}): NetworkAgreement {
+  return {
+    id, pairId: 'PAIR-1', partnerTenantId: TENANT_C, partnerName: 'Partner', status: 'awaiting-partner', ourTerms: OPEN_TERMS, partnerTerms: null,
+    createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', ...overrides
   };
 }
 
@@ -1233,6 +1256,40 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
+  describe('roaming rules, the usage ledger, and network agreements', () => {
+    beforeEach(async () => {
+      await repos.locations.insert(ctx, location('LOC-2', ctx.tenantId));
+    });
+
+    it('keeps one rule from a location to another, each naming locations that exist', async () => {
+      await repos.roamingRules.insert(ctx, roamingRule('RMR-1'));
+      await expect(repos.roamingRules.insert(ctx, roamingRule('RMR-2'))).rejects.toThrow(DuplicateKeyError);
+      await repos.roamingRules.insert(ctx, roamingRule('RMR-2', { fromLocationId: 'LOC-2', toLocationId: MAIN }));
+      await expect(repos.roamingRules.insert(ctx, roamingRule('RMR-3', { toLocationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.roamingRules.insert(ctx, roamingRule('RMR-3', { fromLocationId: 'LOC-UNKNOWN', toLocationId: MAIN }))).rejects.toThrow();
+      await repos.roamingRules.save(ctx, roamingRule('RMR-1', { monthlyFreeVisits: 2, overQuotaFeeCents: 500, tiers: ['Gold'] }));
+      expect(await repos.roamingRules.findById(ctx, 'RMR-1')).toEqual(roamingRule('RMR-1', { monthlyFreeVisits: 2, overQuotaFeeCents: 500, tiers: ['Gold'] }));
+      expect(await repos.roamingRules.list(tenantB)).toEqual([]);
+    });
+
+    it('keeps ledger entries that name no other record', async () => {
+      await repos.networkVisits.insert(ctx, networkVisit('NVS-1'));
+      await repos.networkVisits.insert(ctx, networkVisit('NVS-2', { kind: 'partner-in', memberId: null, memberRef: 'NET-ABC', homeLocationId: null, agreementId: 'AGR-GONE', partnerName: 'Partner' }));
+      expect(byId(await repos.networkVisits.list(ctx)).map((visit) => visit.kind)).toEqual(['location', 'partner-in']);
+      expect(await repos.networkVisits.delete(ctx, 'NVS-1')).toBe(true);
+      expect(await repos.networkVisits.delete(ctx, 'NVS-1')).toBe(false);
+    });
+
+    it('keeps one agreement with a partner that has not ended', async () => {
+      await repos.networkAgreements.insert(ctx, agreement('AGR-1'));
+      await expect(repos.networkAgreements.insert(ctx, agreement('AGR-2', { status: 'active' }))).rejects.toThrow(DuplicateKeyError);
+      await repos.networkAgreements.save(ctx, agreement('AGR-1', { status: 'ended' }));
+      await repos.networkAgreements.insert(ctx, agreement('AGR-2', { status: 'awaiting-us', ourTerms: null, partnerTerms: OPEN_TERMS }));
+      await repos.networkAgreements.insert(tenantB, agreement('AGR-3'));
+      expect(byId(await repos.networkAgreements.list(ctx)).map((one) => one.status)).toEqual(['ended', 'awaiting-us']);
+    });
+  });
+
   describe('recovery bookings and personal training', () => {
     beforeEach(async () => {
       await repos.members.insertMany(ctx, seedMembers);
@@ -1534,6 +1591,10 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.recoveryBookings.insert(tenant, recoveryBooking('RCB-1', 'MEM-1'));
       await repos.ptCreditEntries.insert(tenant, creditEntry('PTC-1', 'MEM-1'));
       await repos.ptSessions.insert(tenant, ptSession('PTS-1', 'MEM-1'));
+      await repos.locations.insert(tenant, location('LOC-2', tenant.tenantId));
+      await repos.roamingRules.insert(tenant, roamingRule('RMR-1'));
+      await repos.networkVisits.insert(tenant, networkVisit('NVS-1'));
+      await repos.networkAgreements.insert(tenant, agreement('AGR-1'));
       await repos.settings.saveOfferingPolicy(tenant, { cancelCutoffHours: 4, noShowLimit: 3, windowDays: 30, blockDays: 7 });
     }
 
@@ -1570,6 +1631,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.recoveryBookings.listForMember(tenant, 'MEM-1')).toEqual([]);
       expect(await repos.ptCreditEntries.listForMember(tenant, 'MEM-1')).toEqual([]);
       expect(await repos.ptSessions.list(tenant)).toEqual([]);
+      expect(await repos.roamingRules.list(tenant)).toEqual([]);
+      expect(await repos.networkVisits.list(tenant)).toEqual([]);
+      expect(await repos.networkAgreements.list(tenant)).toEqual([]);
       expect(await repos.settings.getOfferingPolicy(tenant)).toBeNull();
     }
 
@@ -1660,6 +1724,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.recoveryServices.deleteAll(tenantB);
       await repos.ptCreditEntries.deleteAll(tenantB);
       await repos.ptSessions.deleteForMember(tenantB, 'MEM-1');
+      await repos.roamingRules.deleteAll(tenantB);
+      await repos.networkVisits.deleteAll(tenantB);
+      await repos.networkAgreements.deleteAll(tenantB);
       await repos.members.deleteAll(tenantB);
       await repos.classes.save(tenantB, { ...seedClasses[0], name: 'Tenant B' });
       await repos.classSubstitutions.deleteAll(tenantB);
@@ -1675,7 +1742,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
       expect(byId(await repos.members.list(ctx))).toEqual(byId([...seedMembers, { ...seedMembers[0], id: 'MEM-1' }]));
       expect(await repos.classBookings.findForMember(ctx, 'MEM-1', seedClasses[0].id)).toMatchObject({ cancellationStarted: false });
-      expect(await repos.locations.count(ctx)).toBe(2);
+      expect(await repos.locations.count(ctx)).toBe(3);
       expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: `Studio ${ctx.tenantId}` });
       expect(byId(await repos.classes.list(ctx))).toEqual(byId(seedClasses));
       expect(await repos.rooms.list(ctx)).toHaveLength(1);

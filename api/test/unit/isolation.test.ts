@@ -19,7 +19,7 @@ import { systemContext, type TenantContext } from '../../src/application/tenancy
 import { hashPassword } from '../../src/auth.js';
 import type { FacilityAsset, StudioDetails } from '../../src/types.js';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, createStaff, enrollmentBody, signInAdmin, STAFF_PASSWORD, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
+import { activeMember, createStaff, enrollmentBody, setPlan, signInAdmin, STAFF_PASSWORD, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { tenantRecord } from '../helpers/tenants.js';
 
@@ -112,6 +112,17 @@ const ROUTES: Record<string, string> = {
   'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)',
   'GET /api/public/t/:slug/referrals/:code': 'loyalty: A\'s code is not valid at B',
   'GET /api/loyalty/me': 'loyalty: B\'s member sees only their own points',
+  'GET /api/network/me': 'network: B\'s member sees only B\'s locations and agreements',
+  'GET /api/network/rules': 'network: B sees none of A\'s rules',
+  'POST /api/network/rules': 'network: 400 for A\'s locations',
+  'PUT /api/network/rules/:id': 'network: 404 for A\'s rule',
+  'PUT /api/network/members/:id/home': 'network: 404 for A\'s member',
+  'GET /api/network/visits': 'network: B sees none of A\'s ledger',
+  'GET /api/network/agreements': 'network: B sees none of A\'s agreements with others',
+  'POST /api/network/agreements': 'network: an agreement is between two studios by design; both must agree (network.test.ts)',
+  'POST /api/network/agreements/:id/accept': 'network: 404 for A\'s agreement',
+  'PUT /api/network/agreements/:id/terms': 'network: 404 for A\'s agreement',
+  'POST /api/network/agreements/:id/end': 'network: 404 for A\'s agreement',
   'GET /api/offerings/me': 'offerings: B\'s member sees only their own',
   'GET /api/offerings/members/:id': 'offerings: 404 for A\'s member',
   'GET /api/offerings/policy': 'offerings: each tenant keeps its own policy',
@@ -364,6 +375,56 @@ function isolationCases(): void {
     expect((await repos.maintenanceTickets.findById(server.ctx, aTicketId))!.status).toBe('Open');
     expect((await repos.orientationRequests.findPending(server.ctx, aOrientationId))).not.toBeNull();
     expect(await repos.classBookings.findForMember(server.ctx, aMember.memberId, A_CLASS)).not.toBeNull();
+  });
+
+  it('keeps the network apart: B neither sees nor changes A\'s rules, ledger, agreements, and home locations', async () => {
+    const [aMain] = await repos.locations.list(server.ctx);
+    const aSecond = `LOC-ISO-${Math.random().toString(36).slice(2, 8)}`;
+    await repos.locations.insert(server.ctx, { ...aMain, id: aSecond, name: 'A second', createdAt: '2999-01-01T00:00:00.000Z' });
+    // B can change rules and agreements on its plan, so what stops it is only that the records are A's.
+    await setPlan(server, { planCode: 'GROWTH', slug: 'tenant-b' });
+    const open = { monthlyFreeVisits: null, overQuotaFeeCents: null, tiers: [] };
+    const rule = { id: `RMR-ISO-${Math.random()}`, fromLocationId: aMain.id, toLocationId: aSecond, ...open, active: true, createdAt: new Date().toISOString() };
+    await repos.roamingRules.insert(server.ctx, rule);
+    const visit = {
+      id: `NVS-ISO-${Math.random()}`, kind: 'location' as const, memberId: aMember.memberId, memberRef: null, homeLocationId: aMain.id, visitedLocationId: aSecond,
+      agreementId: null, partnerName: null, feeCents: 0, month: new Date().toISOString().slice(0, 7), at: new Date().toISOString()
+    };
+    await repos.networkVisits.insert(server.ctx, visit);
+    const agreement = {
+      id: `AGR-ISO-${Math.random()}`, pairId: 'PAIR-ISO', partnerTenantId: `00000000-0000-4000-8000-${Date.now().toString().padStart(12, '0').slice(-12)}`,
+      partnerName: 'Elsewhere',
+      status: 'awaiting-us' as const, ourTerms: null, partnerTerms: open, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    };
+    await repos.networkAgreements.insert(server.ctx, agreement);
+
+    expect(noneOf((await bStaff.get('/api/network/rules')).body.data, new Set([rule.id]))).toEqual([]);
+    expect(noneOf((await bStaff.get('/api/network/visits')).body.data.visits, new Set([visit.id]))).toEqual([]);
+    expect(noneOf((await bStaff.get('/api/network/agreements')).body.data, new Set([agreement.id]))).toEqual([]);
+    const mine = (await bMember.get('/api/network/me')).body.data;
+    expect(mine.places.map((place: { id: string }) => place.id)).not.toContain(aSecond);
+    expect(mine.homeLocationId).not.toBe(aMain.id);
+
+    const cases: Array<[ApiClient, number, string, string, unknown?]> = [
+      [bAdmin, 400, 'POST', '/rules', { fromLocationId: aMain.id, toLocationId: aSecond, ...open }],
+      [bAdmin, 404, 'PUT', `/rules/${rule.id}`, open],
+      [bStaff, 404, 'PUT', `/members/${aMember.memberId}/home`, { locationId: aSecond }],
+      [bAdmin, 404, 'POST', `/agreements/${agreement.id}/accept`, { terms: open }],
+      [bAdmin, 404, 'PUT', `/agreements/${agreement.id}/terms`, { terms: open }],
+      [bAdmin, 404, 'POST', `/agreements/${agreement.id}/end`]
+    ];
+    for (const [client, status, method, route, body] of cases) {
+      const response = await client.request(method, `/api/network${route}`, body);
+      expect(response.status, `${method} ${route}: ${response.text}`).toBe(status);
+    }
+    expect(await repos.roamingRules.findById(server.ctx, rule.id)).toEqual(rule);
+    expect((await repos.networkAgreements.findById(server.ctx, agreement.id))!.status).toBe('awaiting-us');
+    expect((await repos.members.findById(server.ctx, aMember.memberId))!.homeLocationId).toBeUndefined();
+    await repos.networkAgreements.delete(server.ctx, agreement.id);
+    await repos.networkVisits.delete(server.ctx, visit.id);
+    await repos.roamingRules.delete(server.ctx, rule.id);
+    await server.sql('DELETE FROM locations WHERE id = $1', [aSecond]);
+    await setPlan(server, { planCode: 'STARTER', slug: 'tenant-b' });
   });
 
   it('keeps offerings apart: B neither sees nor changes A\'s recovery services, bookings, credits, and sessions', async () => {
