@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '2.0';
+export type ApiContractVersion = '3.1';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -21,6 +21,12 @@ export interface AuthenticatedUser {
   role: UserRole;
   memberId: string | null;
   studioId: string;
+  /**
+   * The locations a staff or franchise-owner account works at (#76). Null means all of the tenant's locations, which
+   * is always so for admins and members. Staff see and change only their locations' classes, rooms, facility assets,
+   * and maintenance tickets.
+   */
+  locationIds: string[] | null;
 }
 
 /** What a sign-in, an accepted invitation, and GET /api/auth/me answer with. */
@@ -41,6 +47,24 @@ export interface StaffAccount {
   studioId: string;
   active: boolean;
   createdAt: string;
+  /** Null: all of the tenant's locations. */
+  locationIds: string[] | null;
+}
+
+/** POST /api/auth/users. Without locationIds the account works at all locations. */
+export interface StaffAccountCreate {
+  email: string;
+  password: string;
+  role: StaffAccount['role'];
+  locationIds?: string[] | null;
+}
+
+/** PATCH /api/auth/users/{id}. locationIds null gives the account all locations again. */
+export interface StaffAccountUpdate {
+  active?: boolean;
+  role?: StaffAccount['role'];
+  password?: string;
+  locationIds?: string[] | null;
 }
 
 export type MembershipTier = 'Basic' | 'Silver' | 'Gold' | 'Platinum' | 'VIP';
@@ -132,6 +156,8 @@ export interface Member {
   attendanceStreak: number;
   totalCheckIns: number;
   membership: MembershipInfo;
+  /** The location the member belongs to, for roaming rules (#75); the main location when missing. */
+  homeLocationId?: string;
   recentVisits: VisitHistory[];
   healthScreening?: {
     flagged: boolean;
@@ -213,6 +239,8 @@ export interface EnrollmentSubmission {
   password: string;
   guardianName?: string;
   guardianSignature?: string;
+  /** Another member's referral code (#74). */
+  referralCode?: string;
 }
 
 export interface EnrollmentResult {
@@ -414,23 +442,108 @@ export interface PartnerGym {
   accessHours: string;
 }
 
-export interface MerchantPerk {
+export type PerkCategory = 'Coffee' | 'Recovery' | 'Retail' | 'Nutrition';
+
+/**
+ * A perk members buy with loyalty points (#74, Pillar 6 Epics 6.2 and 6.3): an offer of a local merchant or of the
+ * studio. Staff keep the catalog; it is no longer part of the studio record.
+ */
+export interface Perk {
   id: string;
   merchantName: string;
-  category: 'Coffee' | 'Recovery' | 'Retail' | 'Nutrition';
+  category: PerkCategory;
   offer: string;
   benefit: string;
   pointsCost: number;
-  validFor: string;
+  /** How long a coupon is good for after it is issued, in days. */
+  validDays: number;
+  /** How many coupons one member may take; null for no limit. */
+  limitPerMember: number | null;
+  active: boolean;
+  createdAt: string;
 }
 
-export interface LoyaltySummary {
-  currentPoints: number;
-  streakDays: number;
-  activeChallenges: number;
-  challengeTitle: string;
+/** POST /api/loyalty/perks and PUT /api/loyalty/perks/{id}. */
+export interface PerkDetails {
+  merchantName: string;
+  category: PerkCategory;
+  offer: string;
+  benefit: string;
+  pointsCost: number;
+  validDays: number;
+  limitPerMember: number | null;
+  /** Only on an edit; a new perk is active. */
+  active?: boolean;
+}
+
+export type LoyaltyActivity = 'check-in' | 'referral' | 'redemption' | 'adjustment';
+
+/** One change to a member's points. A member's balance is the sum of their entries. */
+export interface LoyaltyEntry {
+  id: string;
+  memberId: string;
+  activity: LoyaltyActivity;
+  /** Positive when earned, negative when spent or taken off. */
+  points: number;
+  at: string;
+  note: string;
+}
+
+/** A single-use coupon a member bought with points; the merchant or front desk checks its code once. */
+export interface PerkCoupon {
+  id: string;
+  memberId: string;
+  perkId: string;
+  /** The perk as it was when the coupon was issued. */
+  merchantName: string;
+  offer: string;
+  pointsCost: number;
+  code: string;
+  issuedAt: string;
+  expiresAt: string;
+  usedAt: string | null;
+}
+
+/**
+ * A member who joined with another member's referral code (Epic 6.4). It converts, and both members get points,
+ * when the new member's membership is activated within 30 days of joining.
+ */
+export interface Referral {
+  id: string;
+  referrerId: string;
+  referredId: string;
+  status: 'pending' | 'converted' | 'expired';
+  createdAt: string;
+  convertedAt?: string;
+}
+
+/** GET /api/loyalty/me, and GET /api/loyalty/members/{id} for staff. */
+export interface MemberLoyalty {
+  memberId: string;
+  points: number;
+  /** Weeks in a row, Monday to Sunday, with at least one check-in, up to this week or the last. */
+  streakWeeks: number;
+  /** The streak ends unless the member checks in this week. */
+  streakAtRisk: boolean;
   referralCode: string;
-  referralsThisMonth: number;
+  referralsConverted: number;
+  referralsPending: number;
+  /** The latest first, at most 50. */
+  entries: LoyaltyEntry[];
+  /** The latest first. */
+  coupons: PerkCoupon[];
+}
+
+/** POST /api/loyalty/coupons/check: a coupon that was good, now used. */
+export interface CouponCheck {
+  coupon: PerkCoupon;
+  memberName: string;
+}
+
+/** POST /api/loyalty/members/{id}/adjust */
+export interface PointsAdjustment {
+  points: number;
+  note: string;
 }
 
 export type FacilityAssetCategory = 'Cardio' | 'Strength' | 'Recovery' | 'Infrastructure' | 'Access Control';
@@ -479,6 +592,464 @@ export interface MaintenanceTicket {
   resolvedAt?: string;
 }
 
+/**
+ * A ticket as staff read it (#73): when the team should have answered by, from its severity (P1 four hours, P2 a
+ * day, P3 a week after it was reported), and whether it is still open after that.
+ */
+export interface MaintenanceTicketView extends MaintenanceTicket {
+  respondBy: string;
+  escalated: boolean;
+}
+
+/** GET /api/facility/summary */
+export interface FacilitySummary {
+  totalAssets: number;
+  operational: number;
+  inMaintenance: number;
+  openTickets: number;
+  criticalTickets: number;
+  /** Open tickets past their response time. */
+  escalatedTickets: number;
+  /** Active maintenance schedules whose next date has passed. */
+  overdueMaintenance: number;
+  /** Active cleaning areas past their interval. */
+  overdueCleaning: number;
+  /** The open ticket to deal with first: escalated ones, then by severity, then the oldest. */
+  nextEscalation: MaintenanceTicketView | null;
+}
+
+/** POST /api/facility/assets and PUT /api/facility/assets/{id}. A new asset is Operational. */
+export interface FacilityAssetDetails {
+  /** The main location when missing. */
+  locationId?: string;
+  tagCode: string;
+  category: FacilityAssetCategory;
+  make: string;
+  model: string;
+  serialNumber: string;
+  commissionDate: string;
+  warrantyExpiration: string;
+  locationZone: string;
+  locationFloor: string;
+  hasIoT: boolean;
+  /** Only on an edit. */
+  status?: FacilityAssetStatus;
+}
+
+/** One time a maintenance schedule's checklist was worked through. */
+export interface MaintenanceCompletion {
+  /** The day it was done, YYYY-MM-DD. */
+  completedOn: string;
+  at: string;
+  /** The account that did it. */
+  by: string;
+  notes: string;
+  photoUrls: string[];
+}
+
+/** A preventive maintenance schedule for one asset (#73, Pillar 1 Epic 1.2): a checklist worked through every so many days. */
+export interface MaintenanceSchedule {
+  id: string;
+  /** The asset's location. */
+  locationId: string;
+  assetId: string;
+  title: string;
+  intervalDays: number;
+  checklist: string[];
+  /** YYYY-MM-DD. Moves on by intervalDays from the day it is done. */
+  nextDueOn: string;
+  active: boolean;
+  createdAt: string;
+  /** The latest first, at most 20. */
+  completions: MaintenanceCompletion[];
+}
+
+/** A schedule as staff read it. */
+export interface MaintenanceScheduleView extends MaintenanceSchedule {
+  assetTag: string;
+  overdue: boolean;
+}
+
+/** POST /api/facility/schedules and PUT /api/facility/schedules/{id}. */
+export interface MaintenanceScheduleDetails {
+  assetId: string;
+  title: string;
+  intervalDays: number;
+  checklist: string[];
+  nextDueOn: string;
+  /** Only on an edit. */
+  active?: boolean;
+}
+
+/** POST /api/facility/schedules/{id}/complete: every checklist item must be ticked. */
+export interface MaintenanceCompletionRequest {
+  checkedItems: string[];
+  notes?: string;
+  photoUrls?: string[];
+}
+
+/** A place staff clean on a round (#73, Pillar 1 Epic 1.4), such as a locker room, every so many minutes. */
+export interface HygieneArea {
+  id: string;
+  locationId: string;
+  /** Unique within its location, ignoring case. */
+  name: string;
+  intervalMinutes: number;
+  active: boolean;
+  createdAt: string;
+}
+
+/** One clean of an area. */
+export interface HygieneLog {
+  id: string;
+  locationId: string;
+  areaId: string;
+  at: string;
+  /** The account that logged it. */
+  by: string;
+  notes: string;
+}
+
+export interface HygieneAreaStatus extends HygieneArea {
+  lastCleanedAt: string | null;
+  /** When it should next be cleaned: an interval after the last clean, or now when it has never been cleaned. */
+  dueAt: string;
+  overdue: boolean;
+}
+
+/** GET /api/facility/hygiene: the areas, and the cleans of the last 24 hours, the latest first. */
+export interface HygieneBoard {
+  areas: HygieneAreaStatus[];
+  recent: HygieneLog[];
+}
+
+/** POST /api/facility/hygiene/areas and PUT /api/facility/hygiene/areas/{id}. */
+export interface HygieneAreaDetails {
+  /** The main location when missing; only on a new area. */
+  locationId?: string;
+  name: string;
+  intervalMinutes: number;
+  /** Only on an edit. */
+  active?: boolean;
+}
+
+/** POST /api/facility/hygiene/logs */
+export interface HygieneLogRequest {
+  areaId: string;
+  notes?: string;
+}
+
+/**
+ * A recovery amenity booked in time slices (#72, Pillar 2 Epic 2.4), such as a sauna with two pods: each slot of
+ * `slotMinutes` can be booked once per unit, between `opensAt` and `closesAt` every day.
+ */
+export interface RecoveryService {
+  id: string;
+  locationId: string;
+  name: string;
+  description: string;
+  slotMinutes: 15 | 30 | 45 | 60;
+  /** Pods, chairs, or chambers: how many members a slot takes. */
+  units: number;
+  /** "HH:MM", the location's local time. */
+  opensAt: string;
+  closesAt: string;
+  /** Bookings a member of each tier may make a calendar month; null for no limit, 0 for none. */
+  monthlyCaps: Record<MembershipTier, number | null>;
+  active: boolean;
+  createdAt: string;
+}
+
+/** POST /api/offerings/recovery and PUT /api/offerings/recovery/{id}. */
+export interface RecoveryServiceDetails {
+  /** The main location when missing; only on a new service. */
+  locationId?: string;
+  name: string;
+  description: string;
+  slotMinutes: RecoveryService['slotMinutes'];
+  units: number;
+  opensAt: string;
+  closesAt: string;
+  monthlyCaps: Record<MembershipTier, number | null>;
+  /** Only on an edit. */
+  active?: boolean;
+}
+
+/** One slot of a day: when it starts and how many units are still free. */
+export interface RecoverySlot {
+  startTime: string;
+  free: number;
+}
+
+export type AttendanceStatus = 'booked' | 'cancelled' | 'attended' | 'no-show';
+
+export interface RecoveryBooking {
+  id: string;
+  serviceId: string;
+  locationId: string;
+  memberId: string;
+  /** YYYY-MM-DD */
+  date: string;
+  startTime: string;
+  /** Which pod, from 1. */
+  unit: number;
+  status: AttendanceStatus;
+  /** True when it was cancelled inside the cancellation cutoff, which counts against the member like a no-show. */
+  lateCancellation?: boolean;
+  createdAt: string;
+}
+
+/** A booking as staff and the member read it. */
+export interface RecoveryBookingView extends RecoveryBooking {
+  serviceName: string;
+  memberName: string;
+}
+
+/** POST /api/offerings/recovery/{id}/book */
+export interface RecoveryBookingRequest {
+  date: string;
+  startTime: string;
+}
+
+export type PtCreditReason = 'package' | 'session' | 'refund' | 'adjustment';
+
+/**
+ * One change to a member's personal-training credits (#72, Epic 2.5 item 3). Credits come in lots that end on a
+ * day: every entry names its lot's last day, so a session uses up, and a refund gives back, credits of one lot.
+ */
+export interface PtCreditEntry {
+  id: string;
+  memberId: string;
+  credits: number;
+  reason: PtCreditReason;
+  /** YYYY-MM-DD, the last day the lot's credits can be used; null for credits that do not end. */
+  expiresOn: string | null;
+  at: string;
+  /** The account that made the change. */
+  by: string;
+  note: string;
+}
+
+/** POST /api/offerings/pt/credits: credits for a package the member paid for at the desk. */
+export interface PtCreditGrant {
+  memberId: string;
+  credits: number;
+  /** Null for credits that do not end. */
+  expiresInDays: number | null;
+  note: string;
+}
+
+export interface PtSession {
+  id: string;
+  memberId: string;
+  instructorId: string;
+  locationId: string;
+  date: string;
+  startTime: string;
+  durationMinutes: number;
+  status: AttendanceStatus;
+  lateCancellation?: boolean;
+  /** The last day of the lot the session's credit came from. */
+  creditExpiresOn: string | null;
+  createdAt: string;
+}
+
+export interface PtSessionView extends PtSession {
+  memberName: string;
+  instructorName: string;
+}
+
+/** POST /api/offerings/pt/sessions */
+export interface PtSessionRequest {
+  memberId: string;
+  instructorId: string;
+  /** The main location when missing. */
+  locationId?: string;
+  date: string;
+  startTime: string;
+  durationMinutes: number;
+}
+
+/**
+ * The studio's no-show and late-cancellation policy (Epic 2.2 item 3): cancelling inside the cutoff, or not coming,
+ * counts as a strike; a member with `noShowLimit` strikes in `windowDays` cannot book recovery slots for `blockDays`
+ * after the latest one. A session cancelled inside the cutoff, or missed, keeps its credit used.
+ */
+export interface OfferingPolicy {
+  cancelCutoffHours: number;
+  noShowLimit: number;
+  windowDays: number;
+  blockDays: number;
+}
+
+/** GET /api/offerings/me, and GET /api/offerings/members/{id} for staff. */
+export interface MemberOfferings {
+  memberId: string;
+  ptCredits: number;
+  /** The credit lots still to use, the soonest to end first. */
+  ptCreditLots: Array<{ expiresOn: string | null; credits: number }>;
+  ptSessions: PtSessionView[];
+  recoveryBookings: RecoveryBookingView[];
+  /** Strikes in the policy's window. */
+  strikes: number;
+  /** When the member may book recovery slots again, or null when they may now. */
+  blockedUntil: string | null;
+}
+
+/**
+ * What a studio lets visiting members do (#75, Pillar 5 Epic 5.1 item 3): some free visits a calendar month, and a fee
+ * for each visit past them, or no visits past them.
+ */
+export interface RoamingTerms {
+  /** Free visits a member may make in a calendar month; null for no limit. */
+  monthlyFreeVisits: number | null;
+  /** The fee, in the studio's smallest currency unit, for each visit past the free ones; null for no visits past them. */
+  overQuotaFeeCents: number | null;
+  /** The tiers that may visit; empty for every tier. */
+  tiers: MembershipTier[];
+}
+
+/**
+ * A directional rule between two of a tenant's locations: members whose home is `fromLocationId` visiting
+ * `toLocationId`. Without a rule, members visit every location of their studio freely.
+ */
+export interface RoamingRule extends RoamingTerms {
+  id: string;
+  fromLocationId: string;
+  toLocationId: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface RoamingRuleDetails extends RoamingTerms {
+  /** Only on a new rule. */
+  fromLocationId?: string;
+  toLocationId?: string;
+  /** Only on an edit. */
+  active?: boolean;
+}
+
+/**
+ * One entry of a tenant's usage ledger (Epic 5.3 item 1). Entries are only added. `location`: a member visited another of
+ * the tenant's locations; `partner-in`: a partner studio's member visited here, known only by `memberRef`; `partner-out`:
+ * one of this studio's members visited a partner studio.
+ */
+export type NetworkVisitKind = 'location' | 'partner-in' | 'partner-out';
+
+export interface NetworkVisit {
+  id: string;
+  kind: NetworkVisitKind;
+  /** This studio's member, for `location` and `partner-out`. */
+  memberId: string | null;
+  /** The reference both studios of an agreement know the member by; null within one studio. */
+  memberRef: string | null;
+  /** The member's home location here, for `location` and `partner-out`. */
+  homeLocationId: string | null;
+  /** The location here that was visited, for `location` and `partner-in`. */
+  visitedLocationId: string | null;
+  /** The agreement and partner, for `partner-in` and `partner-out`. */
+  agreementId: string | null;
+  partnerName: string | null;
+  feeCents: number;
+  /** YYYY-MM, the calendar month the visit counts in. */
+  month: string;
+  at: string;
+}
+
+/** A visit as staff read it, with names. */
+export interface NetworkVisitView extends NetworkVisit {
+  memberName: string | null;
+  homeLocationName: string | null;
+  visitedLocationName: string | null;
+}
+
+/** One line of a month's statement: visits and fees from one home to one place visited. */
+export interface NetworkStatementLine {
+  /** A location name here, or a partner studio's name. */
+  from: string;
+  to: string;
+  visits: number;
+  feeCents: number;
+}
+
+/** GET /api/network/visits?month=YYYY-MM */
+export interface NetworkLedger {
+  month: string;
+  visits: NetworkVisitView[];
+  statement: NetworkStatementLine[];
+}
+
+/**
+ * One studio's copy of a network agreement with another studio on the platform (#75; Pillar 8 §7). Both studios keep a
+ * copy; it is active once both have agreed. Each studio sets the terms it gives the other's members, and a visit
+ * exchanges only whether the member may enter and how many free visits are left, never either studio's member list.
+ */
+export type NetworkAgreementStatus = 'awaiting-partner' | 'awaiting-us' | 'active' | 'ended';
+
+export interface NetworkAgreement {
+  id: string;
+  /** The same on both copies. */
+  pairId: string;
+  partnerTenantId: string;
+  partnerName: string;
+  status: NetworkAgreementStatus;
+  /** What this studio gives the partner's members; null until this studio has agreed. */
+  ourTerms: RoamingTerms | null;
+  /** What the partner gives this studio's members; null until the partner has agreed. */
+  partnerTerms: RoamingTerms | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** POST /api/network/agreements */
+export interface NetworkAgreementProposal {
+  /** The partner studio's web address name, as in /t/{slug}. */
+  partnerSlug: string;
+  terms: RoamingTerms;
+}
+
+/** Where a member may visit, and what is left this month: GET /api/network/me. */
+export interface MemberNetworkPlace {
+  /** A location id here, or an agreement id. */
+  id: string;
+  name: string;
+  kind: 'location' | 'partner';
+  /** False when the member's tier may not visit. */
+  allowed: boolean;
+  /** Free visits left this month; null for no limit. */
+  freeVisitsLeft: number | null;
+  /** The fee for a visit past the free ones; null for none past them. */
+  overQuotaFeeCents: number | null;
+}
+
+export interface MemberNetwork {
+  homeLocationId: string;
+  homeLocationName: string;
+  places: MemberNetworkPlace[];
+}
+
+/** POST /api/access/verify */
+export interface AccessCheck {
+  token: string;
+  /** Where the member is entering; the account's first location when missing. */
+  locationId?: string;
+}
+
+export interface AccessVerification {
+  accessGranted: true;
+  /** This studio's member id, or a partner member's reference. */
+  memberId: string;
+  /** The member's name, or "Member of" and the partner's name for a partner's member. */
+  memberName: string;
+  locationId: string;
+  /** Set when the member is visiting from another location or a partner studio. */
+  roaming?: {
+    from: string;
+    feeCents: number;
+    freeVisitsLeft: number | null;
+  };
+}
+
 export interface StudioDetails {
   name: string;
   tagline: string;
@@ -502,8 +1073,6 @@ export interface StudioDetails {
   announcements: StudioAnnouncement[];
   rules: string[];
   partnerGyms?: PartnerGym[];
-  merchantPerks?: MerchantPerk[];
-  loyaltySummary?: LoyaltySummary;
   facilityAssets?: FacilityAsset[];
   maintenanceTickets?: MaintenanceTicket[];
 }

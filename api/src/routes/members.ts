@@ -8,6 +8,9 @@ import {
   hasStudioAccess,
   reconcileMemberLifecycle
 } from '../membership.js';
+import { awardCheckIn, deleteMemberLoyalty, settleReferral } from '../application/loyalty.js';
+import { deleteMemberNetwork } from '../application/network.js';
+import { deleteMemberOfferings } from '../application/offerings.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { memberForViewer } from '../application/member-view.js';
 import { renumberWaitlist } from '../application/waitlist.js';
@@ -613,6 +616,9 @@ router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, r
         await renumberWaitlist(ctx, repos, classId);
       }
       await repos.accessPasses.deleteForMember(ctx, id);
+      await deleteMemberLoyalty(ctx, repos, id);
+      await deleteMemberOfferings(ctx, repos, id);
+      await deleteMemberNetwork(ctx, repos, id);
       return true;
     });
 
@@ -658,6 +664,8 @@ router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async 
       }
     };
     await repositories().members.save(ctx, updated);
+    // A referral converts when the member it brought is first activated.
+    await settleReferral(ctx, repositories(), id);
     await updateEnrollmentPayment(ctx, id, req.authUser!.id, confirmedAt, 'ACTIVE');
     return res.json({ success: true, data: updated });
   } catch (error) {
@@ -725,6 +733,7 @@ router.post('/:id/check-in', requireAuth, requireRoles('admin', 'staff'), async 
     const updatedDocument = recordCheckIn(current, readBody(req, checkInSchema).activity || 'Staff-recorded studio access');
 
     await members.save(ctx, updatedDocument);
+    await awardCheckIn(ctx, repositories(), id);
     const refreshed = await members.findById(ctx, id);
 
     res.json({

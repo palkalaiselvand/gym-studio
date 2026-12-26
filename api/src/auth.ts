@@ -13,6 +13,7 @@ import { clearCookie, hasCsrfToken, isExpired, isWrite, newSession, readCookie, 
 import { SUSPENDED, UNAVAILABLE, unavailableBecause } from './application/lifecycle.js';
 import type { AuthenticatedUser, TenantStatus } from './types.js';
 import { setLogField } from './logger.js';
+import { assignedLocations } from './application/location-scope.js';
 import { tenantLimit } from './http/rate-limit.js';
 
 export type { UserRole } from './application/tenancy.js';
@@ -171,7 +172,8 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       email: user.email,
       role: user.role,
       memberId: user.memberId || null,
-      studioId: user.studioId
+      studioId: user.studioId,
+      locationIds: assignedLocations(user)
     };
     req.authSession = session;
     req.tenantId = tenantId;

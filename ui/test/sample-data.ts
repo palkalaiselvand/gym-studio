@@ -530,51 +530,5 @@ export const INITIAL_STUDIO_DETAILS: StudioDetails = {
       guestAccessPerMonth: 1,
       accessHours: 'Tue–Sun · 7:00 AM–8:00 PM'
     }
-  ],
-  merchantPerks: [
-    {
-      id: 'PERK-101',
-      merchantName: 'Ridge & Root Coffee',
-      category: 'Coffee',
-      offer: 'Free oat milk upgrade',
-      benefit: 'One complimentary beverage add-on with any purchase',
-      pointsCost: 75,
-      validFor: '30 days'
-    },
-    {
-      id: 'PERK-102',
-      merchantName: 'Pulse Recovery Studio',
-      category: 'Recovery',
-      offer: 'Infrared sauna pass',
-      benefit: '30-minute recovery session for members with a training streak',
-      pointsCost: 120,
-      validFor: '60 days'
-    },
-    {
-      id: 'PERK-103',
-      merchantName: 'Field & Form',
-      category: 'Retail',
-      offer: '10% off high-performance apparel',
-      benefit: 'Discount applies to base-tech layers and performance socks',
-      pointsCost: 150,
-      validFor: '90 days'
-    },
-    {
-      id: 'PERK-104',
-      merchantName: 'Good Fuel Market',
-      category: 'Nutrition',
-      offer: 'Protein bundle discount',
-      benefit: 'Buy 2 protein packs and receive 1 free shaker',
-      pointsCost: 200,
-      validFor: '45 days'
-    }
-  ],
-  loyaltySummary: {
-    currentPoints: 1480,
-    streakDays: 18,
-    activeChallenges: 2,
-    challengeTitle: 'Strongest Week',
-    referralCode: 'GYM-ROAM',
-    referralsThisMonth: 3
-  }
+  ]
 };

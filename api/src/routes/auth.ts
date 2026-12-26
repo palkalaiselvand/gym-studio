@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
+import { assignedLocations, checkedAssignment } from '../application/location-scope.js';
 import { issuedInvite, newInvite, pendingInvite } from '../application/invites.js';
 import { repositories, unitOfWork, type UserAccount } from '../application/persistence.js';
 import { claimSeat } from '../application/plans.js';
@@ -36,7 +37,8 @@ function publicAccount(user: UserAccount) {
     role: user.role,
     studioId: user.studioId,
     active: user.active,
-    createdAt: user.createdAt
+    createdAt: user.createdAt,
+    locationIds: assignedLocations(user)
   };
 }
 
@@ -51,7 +53,7 @@ router.get('/users', requireAuth, requireRoles('admin'), async (req: Request, re
 
 router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
-    const { email, password, role } = readBody(req, createAccountSchema);
+    const { email, password, role, locationIds } = readBody(req, createAccountSchema);
     const ctx = tenantContext(req);
     const user: UserAccount = {
       id: `USR-${randomUUID()}`,
@@ -65,6 +67,8 @@ router.post('/users', requireAuth, requireRoles('admin'), async (req: Request, r
     };
     await unitOfWork().run(ctx, async (repos) => {
       if (await repos.users.findByEmail(ctx, email)) throw new HttpError(409, EMAIL_TAKEN);
+      const assigned = await checkedAssignment(ctx, repos, locationIds ?? null);
+      if (assigned) user.locationIds = assigned;
       await claimSeat(ctx, repos);
       await repos.users.insert(ctx, user);
     });
@@ -78,7 +82,7 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
   try {
     const ctx = tenantContext(req);
     const id = pathId(req);
-    const { active, role, password } = readBody(req, updateAccountSchema);
+    const { active, role, password, locationIds } = readBody(req, updateAccountSchema);
     const changes: Partial<UserAccount> = {
       ...(active !== undefined ? { active } : {}),
       ...(role !== undefined ? { role } : {}),
@@ -92,6 +96,11 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
       // A disabled account takes no seat, so enabling it needs a free one.
       if (active && !user.active) await claimSeat(ctx, repos);
       const changed = { ...user, ...changes };
+      if (locationIds !== undefined) {
+        const assigned = await checkedAssignment(ctx, repos, locationIds);
+        if (assigned) changed.locationIds = assigned;
+        else delete changed.locationIds;
+      }
       await repos.users.save(ctx, changed);
       if (active === false || password !== undefined) await repos.sessions.deleteForUser(ctx, id);
       return changed;
@@ -136,7 +145,9 @@ export async function signIn(ctx: TenantContext, user: UserAccount, res: Respons
     tenantSlug: tenant.slug,
     tenantStatus: tenant.status,
     isDemo: tenant.isDemo,
-    user: { id: user.id, email: user.email, role: user.role, memberId: user.memberId || null, studioId: user.studioId }
+    user: {
+      id: user.id, email: user.email, role: user.role, memberId: user.memberId || null, studioId: user.studioId, locationIds: assignedLocations(user)
+    }
   };
 }
 

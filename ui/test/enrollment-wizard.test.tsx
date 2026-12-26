@@ -178,6 +178,7 @@ describe('the four steps', () => {
     render(<EnrollmentWizard onClose={vi.fn()} onCompleted={vi.fn()} />);
     await userEvent.click(await screen.findByRole('button', { name: /continue/i }));
     await fillDetails({ dob: dobForAge(15) });
+    await userEvent.type(field(/referral code/i), ' ref-abc123 ');
     expect(screen.getByText('Parent / guardian co-signature required')).toBeInTheDocument();
     expect(next()).toBeEnabled();
     await userEvent.click(next());
@@ -207,7 +208,7 @@ describe('the four steps', () => {
     await sign();
     await userEvent.click(screen.getByRole('button', { name: /save enrollment/i }));
     expect(submit).toHaveBeenCalledWith(expect.objectContaining({
-      guardianName: 'Pat Guardian', guardianSignature: 'pat guardian',
+      guardianName: 'Pat Guardian', guardianSignature: 'pat guardian', referralCode: 'ref-abc123',
       parqResponses: { heartCondition: true, chestPain: false, medicalAdvice: false, boneOrJointCondition: false }
     }));
     expect(await screen.findByText(/possible duplicate/i)).toBeInTheDocument();

@@ -7,7 +7,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { DEFAULT_BRANDING } from '../branding.js';
-import type { DemoTemplateId, DemoTemplateSummary, FacilityAsset, MaintenanceTicket, Member, StudioDetails } from '../types.js';
+import type { DemoTemplateId, DemoTemplateSummary, FacilityAsset, MaintenanceTicket, Member } from '../types.js';
+import { seededPerk, type StudioSeed } from './loyalty.js';
 import type { LocationRecord, Repositories, StudioProfile } from './persistence.js';
 import { rosterFromClasses } from './schedule.js';
 import type { TenantContext } from './tenancy.js';
@@ -33,7 +34,7 @@ interface TemplateManifest {
 
 export interface DemoTemplate extends TemplateManifest {
   members: Member[];
-  studio: StudioDetails;
+  studio: StudioSeed;
 }
 
 const readJson = <T>(...parts: string[]): T => JSON.parse(fs.readFileSync(path.join(SEEDS_ROOT, ...parts), 'utf-8')) as T;
@@ -79,7 +80,7 @@ export function daysSinceAnchor(anchorDate: string, now: Date): number {
 export async function loadTemplate(ctx: TenantContext, repos: Repositories, template: DemoTemplate, now = new Date()): Promise<string[]> {
   const days = daysSinceAnchor(template.anchorDate, now);
   const members = shiftDates(template.members, days);
-  const { classes, facilityAssets = [], maintenanceTickets = [], ...seed } = shiftDates(template.studio, days);
+  const { classes, facilityAssets = [], maintenanceTickets = [], perks = [], ...seed } = shiftDates(template.studio, days);
   const studioName = template.studioName ?? seed.name;
 
   const { address, cityStateZip, phone, email, hours } = seed;
@@ -111,5 +112,6 @@ export async function loadTemplate(ctx: TenantContext, repos: Repositories, temp
     ...ticket, locationId: assets.find((asset) => asset.id === ticket.assetId)!.locationId
   }));
   await repos.maintenanceTickets.insertMany(ctx, tickets);
+  for (const perk of perks) await repos.perks.insert(ctx, seededPerk(perk, now.toISOString()));
   return members.map((member) => member.id);
 }

@@ -39,11 +39,26 @@ describe('admin data export', () => {
       'classes',
       'enrollments',
       'facilityAssets',
+      'hygieneAreas',
+      'hygieneLogs',
       'instructors',
       'locations',
+      'loyaltyEntries',
+      'maintenanceSchedules',
       'maintenanceTickets',
       'members',
+      'networkAgreements',
+      'networkVisits',
       'orientationRequests',
+      'perkCoupons',
+      'perks',
+      'ptCreditEntries',
+      'ptSessions',
+      'recoveryBookings',
+      'recoveryServices',
+      'referralCodes',
+      'referrals',
+      'roamingRules',
       'rooms',
       'setupProgress',
       'studioProfile',
@@ -75,7 +90,7 @@ describe('admin data export', () => {
       'password hashes', 'the access-pass signing key', 'sessions', 'open invitations and their links', 'access-pass tokens'
     ]);
     for (const user of response.body.data.userAccounts) {
-      expect(Object.keys(user).sort()).toEqual(['active', 'createdAt', 'email', 'id', 'memberId', 'role', 'studioId']);
+      expect(Object.keys(user).sort()).toEqual(['active', 'createdAt', 'email', 'id', 'locationIds', 'memberId', 'role', 'studioId']);
     }
   });
 

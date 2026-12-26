@@ -1,13 +1,17 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { recordCheckIn } from '../attendance.js';
+import { chosenLocation, locationView } from '../application/location-scope.js';
+import { awardCheckIn } from '../application/loyalty.js';
+import { decide, homeOf, memberRefFor, monthAt, partnerCopy, refusal } from '../application/network.js';
 import { hasStudioAccess } from '../membership.js';
 import { repositories } from '../application/persistence.js';
-import type { TenantContext } from '../application/tenancy.js';
+import { systemContext, type TenantContext } from '../application/tenancy.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
-import { respondToError } from '../http/errors.js';
+import { HttpError, respondToError } from '../http/errors.js';
 import { readBody } from '../http/request.js';
 import { verifyPassSchema } from '../http/schemas.js';
+import type { AccessVerification, NetworkVisit } from '../types.js';
 
 const router = Router();
 const PASS_LIFETIME_MS = 30_000;
@@ -15,6 +19,8 @@ const PASS_LIFETIME_MS = 30_000;
 interface PassPayload {
   memberId: string;
   studioId: string;
+  /** The member's studio, so a partner studio's desk can tell which studio's key signed it (#75). */
+  tenantId?: string;
   expiresAt: number;
   nonce: string;
 }
@@ -57,6 +63,7 @@ router.get('/pass', requireAuth, requireRoles('member'), async (req: Request, re
     const payload = encode({
       memberId: member.id,
       studioId: req.authUser!.studioId,
+      tenantId: ctx.tenantId,
       expiresAt,
       nonce: randomBytes(16).toString('base64url')
     });
@@ -79,25 +86,48 @@ router.get('/pass', requireAuth, requireRoles('member'), async (req: Request, re
   }
 });
 
+/** A pass's parts and claims, or null for one that is not even shaped like a pass. */
+function readPass(token: string): { payloadPart: string; signaturePart: string; payload: PassPayload } | null {
+  const [payloadPart, signaturePart, extra] = token.split('.');
+  if (!payloadPart || !signaturePart || extra !== undefined) return null;
+  try {
+    return { payloadPart, signaturePart, payload: JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as PassPayload };
+  } catch {
+    return null;
+  }
+}
+
+const INVALID = 'Access pass is invalid';
+
+/**
+ * Checks a pass at the desk, and records the visit (#75): a member visiting another of the studio's locations is
+ * checked against the studio's roaming rules, and a partner studio's member against the agreement with that studio.
+ * The visit is refused before the pass is used, so a member can try again where the visit is allowed.
+ */
 router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
-    const { token } = readBody(req, verifyPassSchema);
-    const [payloadPart, signaturePart, extra] = token.split('.');
-    if (!payloadPart || !signaturePart || extra !== undefined) {
-      return res.status(403).json({ success: false, error: 'Access pass is invalid' });
-    }
-    let payload: PassPayload;
-    try {
-      payload = JSON.parse(Buffer.from(payloadPart, 'base64url').toString('utf8')) as PassPayload;
-    } catch {
-      return res.status(403).json({ success: false, error: 'Access pass is invalid' });
-    }
+    const { token, locationId } = readBody(req, verifyPassSchema);
+    const pass = readPass(token);
+    if (!pass) throw new HttpError(403, INVALID);
+    const { payloadPart, signaturePart, payload } = pass;
     const ctx = tenantContext(req);
-    const { accessPasses, members } = repositories();
+    const repos = repositories();
+    const visitedId = await chosenLocation(ctx, repos, await locationView(ctx, repos, req.authUser!), locationId);
+    const visited = (await repos.locations.list(ctx)).find((location) => location.id === visitedId)!;
+
+    // A partner studio's member: only with an agreement both studios still hold.
+    const homeTenantId = payload.tenantId === undefined ? ctx.tenantId : payload.tenantId;
+    const partnerAgreement = homeTenantId === ctx.tenantId || typeof homeTenantId !== 'string'
+      ? null
+      : (await repos.networkAgreements.list(ctx)).find((one) => one.partnerTenantId === homeTenantId && one.status === 'active') ?? null;
+    if (homeTenantId !== ctx.tenantId && !partnerAgreement) throw new HttpError(403, INVALID);
+    const homeCtx = partnerAgreement ? systemContext('network-visit', partnerAgreement.partnerTenantId) : ctx;
+
+    const secret = partnerAgreement ? await repos.settings.getAccessPassKey(homeCtx) : (await signingSecret(ctx)).toString('hex');
     const suppliedSignature = Buffer.from(signaturePart, 'base64url');
-    const expectedSignature = signature(payloadPart, await signingSecret(ctx));
-    if (suppliedSignature.length !== expectedSignature.length || !timingSafeEqual(suppliedSignature, expectedSignature)) {
-      return res.status(403).json({ success: false, error: 'Access pass is invalid' });
+    const expectedSignature = secret === null ? Buffer.alloc(0) : signature(payloadPart, Buffer.from(secret, 'hex'));
+    if (secret === null || suppliedSignature.length !== expectedSignature.length || !timingSafeEqual(suppliedSignature, expectedSignature)) {
+      throw new HttpError(403, INVALID);
     }
     if (
       typeof payload.memberId !== 'string' ||
@@ -108,29 +138,74 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
       payload.expiresAt <= Date.now() ||
       payload.expiresAt > Date.now() + PASS_LIFETIME_MS + 5_000
     ) {
-      return res.status(403).json({ success: false, error: 'Access pass is expired or belongs to another studio' });
+      throw new HttpError(403, 'Access pass is expired or belongs to another studio');
     }
 
-    const member = await members.findById(ctx, payload.memberId);
-    if (!member || !hasStudioAccess(member)) {
-      return res.status(403).json({ success: false, error: 'Membership is inactive or unpaid' });
+    const member = await repos.members.findById(homeCtx, payload.memberId);
+    if (!member || !hasStudioAccess(member)) throw new HttpError(403, 'Membership is inactive or unpaid');
+
+    const now = new Date();
+    const month = monthAt(now, visited.timezone);
+    const tier = member.membership.tier;
+    let visit: { record: NetworkVisit; homeRecord?: NetworkVisit; from: string; freeVisitsLeft: number | null } | null = null;
+    if (partnerAgreement) {
+      const theirs = await partnerCopy(homeCtx, repos, partnerAgreement.pairId);
+      if (theirs?.status !== 'active') throw new HttpError(403, INVALID);
+      const memberRef = memberRefFor(partnerAgreement.pairId, member.id);
+      const used = (await repos.networkVisits.list(ctx))
+        .filter((one) => one.kind === 'partner-in' && one.memberRef === memberRef && one.month === month).length;
+      const terms = partnerAgreement.ourTerms!;
+      const decision = decide(terms, tier, used);
+      if (!decision.allowed) throw refusal(decision, terms, visited.name);
+      const homeLocation = homeOf(member, await repos.locations.list(homeCtx));
+      const shared = { memberRef, agreementId: null, feeCents: decision.feeCents, month, at: now.toISOString() };
+      visit = {
+        record: { ...shared, id: `NVS-${randomUUID()}`, kind: 'partner-in', memberId: null, homeLocationId: null, visitedLocationId: visited.id, agreementId: partnerAgreement.id, partnerName: partnerAgreement.partnerName },
+        homeRecord: { ...shared, id: `NVS-${randomUUID()}`, kind: 'partner-out', memberId: member.id, homeLocationId: homeLocation.id, visitedLocationId: null, agreementId: theirs.id, partnerName: theirs.partnerName },
+        from: partnerAgreement.partnerName,
+        freeVisitsLeft: decision.freeVisitsLeft
+      };
+    } else {
+      const home = homeOf(member, await repos.locations.list(ctx));
+      if (home.id !== visited.id) {
+        const rule = (await repos.roamingRules.list(ctx)).find((one) => one.active && one.fromLocationId === home.id && one.toLocationId === visited.id);
+        const used = (await repos.networkVisits.list(ctx))
+          .filter((one) => one.kind === 'location' && one.memberId === member.id && one.visitedLocationId === visited.id && one.month === month).length;
+        const terms = rule ?? { monthlyFreeVisits: null, overQuotaFeeCents: null, tiers: [] };
+        const decision = decide(terms, tier, used);
+        if (!decision.allowed) throw refusal(decision, terms, visited.name);
+        visit = {
+          record: {
+            id: `NVS-${randomUUID()}`, kind: 'location', memberId: member.id, memberRef: null, homeLocationId: home.id, visitedLocationId: visited.id,
+            agreementId: null, partnerName: null, feeCents: decision.feeCents, month, at: now.toISOString()
+          },
+          from: home.name,
+          freeVisitsLeft: decision.freeVisitsLeft
+        };
+      }
     }
 
     const tokenHash = createHash('sha256').update(token).digest('hex');
-    const passRecord = await accessPasses.findUnconsumed(ctx, payload.memberId, tokenHash);
-    if (!passRecord || Date.parse(passRecord.expiresAt) <= Date.now()) {
-      return res.status(409).json({ success: false, error: 'This access pass has already been used' });
-    }
-    if (!await accessPasses.consume(ctx, payload.memberId, tokenHash)) {
-      return res.status(409).json({ success: false, error: 'This access pass has already been used' });
+    const passRecord = await repos.accessPasses.findUnconsumed(homeCtx, payload.memberId, tokenHash);
+    if (!passRecord || Date.parse(passRecord.expiresAt) <= Date.now() || !await repos.accessPasses.consume(homeCtx, payload.memberId, tokenHash)) {
+      throw new HttpError(409, 'This access pass has already been used');
     }
 
-    const updated = recordCheckIn(member, 'Verified QR studio access');
-    await members.save(ctx, updated);
-    return res.json({
-      success: true,
-      data: { accessGranted: true, memberId: member.id, memberName: member.name }
-    });
+    if (visit) {
+      await repos.networkVisits.insert(ctx, visit.record);
+      if (visit.homeRecord) await repos.networkVisits.insert(homeCtx, visit.homeRecord);
+    }
+    const roaming = visit && { from: visit.from, feeCents: visit.record.feeCents, freeVisitsLeft: visit.freeVisitsLeft };
+    if (partnerAgreement) {
+      const data: AccessVerification = {
+        accessGranted: true, memberId: visit!.record.memberRef!, memberName: `Member of ${partnerAgreement.partnerName}`, locationId: visited.id, roaming: roaming!
+      };
+      return res.json({ success: true, data });
+    }
+    await repos.members.save(ctx, recordCheckIn(member, 'Verified QR studio access'));
+    await awardCheckIn(ctx, repos, member.id);
+    const data: AccessVerification = { accessGranted: true, memberId: member.id, memberName: member.name, locationId: visited.id, ...(roaming && { roaming }) };
+    return res.json({ success: true, data });
   } catch (error) {
     respondToError(req, res, error, 'Studio access could not be verified');
   }

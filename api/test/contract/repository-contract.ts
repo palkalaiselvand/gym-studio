@@ -28,10 +28,24 @@ import type {
   ClassSubstitution,
   ClassWaitlistEntry,
   FacilityAsset,
+  HygieneArea,
+  HygieneLog,
   Instructor,
+  LoyaltyEntry,
+  MaintenanceSchedule,
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  Perk,
+  PerkCoupon,
+  NetworkAgreement,
+  NetworkVisit,
+  PtCreditEntry,
+  PtSession,
+  RecoveryBooking,
+  RecoveryService,
+  Referral,
+  RoamingRule,
   Room,
   StudioClass,
   StudioDetails
@@ -78,6 +92,90 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 function studioClass(id: string, overrides: Partial<StudioClass> = {}): StudioClass {
   return { ...seedClasses[0], id, ...overrides };
+}
+
+function maintenanceSchedule(id: string, overrides: Partial<MaintenanceSchedule> = {}): MaintenanceSchedule {
+  return {
+    id, locationId: MAIN, assetId: seedAssets[0].id, title: 'Belt check', intervalDays: 30, checklist: ['Check the belt', 'Lubricate the deck'],
+    nextDueOn: '2026-12-10', active: true, createdAt: '2026-12-01T00:00:00.000Z',
+    completions: [{ completedOn: '2026-11-10', at: '2026-11-10T09:00:00.000Z', by: 'staff@example.test', notes: 'Fine', photoUrls: [] }],
+    ...overrides
+  };
+}
+
+function hygieneArea(id: string, overrides: Partial<HygieneArea> = {}): HygieneArea {
+  return { id, locationId: MAIN, name: `Area ${id}`, intervalMinutes: 60, active: true, createdAt: '2026-12-01T00:00:00.000Z', ...overrides };
+}
+
+function hygieneLog(id: string, areaId: string, overrides: Partial<HygieneLog> = {}): HygieneLog {
+  return { id, locationId: MAIN, areaId, at: '2026-12-01T10:00:00.000Z', by: 'staff@example.test', notes: '', ...overrides };
+}
+
+function perk(id: string, overrides: Partial<Perk> = {}): Perk {
+  return {
+    id, merchantName: 'Ridge & Root Coffee', category: 'Coffee', offer: 'Free oat milk', benefit: '', pointsCost: 75, validDays: 30,
+    limitPerMember: 1, active: true, createdAt: '2026-12-01T00:00:00.000Z', ...overrides
+  };
+}
+
+function loyaltyEntry(id: string, memberId: string, overrides: Partial<LoyaltyEntry> = {}): LoyaltyEntry {
+  return { id, memberId, activity: 'check-in', points: 10, at: '2026-12-01T10:00:00.000Z', note: 'Studio check-in', ...overrides };
+}
+
+function coupon(id: string, memberId: string, perkId: string, overrides: Partial<PerkCoupon> = {}): PerkCoupon {
+  return {
+    id, memberId, perkId, merchantName: 'Ridge & Root Coffee', offer: 'Free oat milk', pointsCost: 75, code: `CODE-${id}`,
+    issuedAt: '2026-12-01T10:00:00.000Z', expiresAt: '2026-12-31T10:00:00.000Z', usedAt: null, ...overrides
+  };
+}
+
+function referral(id: string, referrerId: string, referredId: string, overrides: Partial<Referral> = {}): Referral {
+  return { id, referrerId, referredId, status: 'pending', createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
+}
+
+function recoveryService(id: string, overrides: Partial<RecoveryService> = {}): RecoveryService {
+  return {
+    id, locationId: MAIN, name: 'Sauna', description: '', slotMinutes: 30, units: 2, opensAt: '06:00', closesAt: '22:00',
+    monthlyCaps: { Basic: 0, Silver: 2, Gold: 4, Platinum: null, VIP: null }, active: true, createdAt: '2026-12-01T00:00:00.000Z', ...overrides
+  };
+}
+
+function recoveryBooking(id: string, memberId: string, overrides: Partial<RecoveryBooking> = {}): RecoveryBooking {
+  return {
+    id, serviceId: 'RCV-1', locationId: MAIN, memberId, date: '2026-12-10', startTime: '07:00', unit: 1, status: 'booked',
+    createdAt: '2026-12-01T00:00:00.000Z', ...overrides
+  };
+}
+
+function creditEntry(id: string, memberId: string, overrides: Partial<PtCreditEntry> = {}): PtCreditEntry {
+  return { id, memberId, credits: 10, reason: 'package', expiresOn: '2027-03-01', at: '2026-12-01T00:00:00.000Z', by: 'staff@example.test', note: '10 pack', ...overrides };
+}
+
+function ptSession(id: string, memberId: string, overrides: Partial<PtSession> = {}): PtSession {
+  return {
+    id, memberId, instructorId: 'INS-1', locationId: MAIN, date: '2026-12-10', startTime: '09:00', durationMinutes: 60, status: 'booked',
+    creditExpiresOn: '2027-03-01', createdAt: '2026-12-01T00:00:00.000Z', ...overrides
+  };
+}
+
+const OPEN_TERMS = { monthlyFreeVisits: null, overQuotaFeeCents: null, tiers: [] };
+
+function roamingRule(id: string, overrides: Partial<RoamingRule> = {}): RoamingRule {
+  return { id, fromLocationId: MAIN, toLocationId: 'LOC-2', ...OPEN_TERMS, monthlyFreeVisits: 4, active: true, createdAt: '2026-12-01T00:00:00.000Z', ...overrides };
+}
+
+function networkVisit(id: string, overrides: Partial<NetworkVisit> = {}): NetworkVisit {
+  return {
+    id, kind: 'location', memberId: 'MEM-1', memberRef: null, homeLocationId: MAIN, visitedLocationId: 'LOC-2', agreementId: null, partnerName: null,
+    feeCents: 0, month: '2026-12', at: '2026-12-02T00:00:00.000Z', ...overrides
+  };
+}
+
+function agreement(id: string, overrides: Partial<NetworkAgreement> = {}): NetworkAgreement {
+  return {
+    id, pairId: 'PAIR-1', partnerTenantId: TENANT_C, partnerName: 'Partner', status: 'awaiting-partner', ourTerms: OPEN_TERMS, partnerTerms: null,
+    createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z', ...overrides
+  };
 }
 
 function room(id: string, overrides: Partial<Room> = {}): Room {
@@ -1051,6 +1149,197 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
+  describe('maintenance schedules and cleaning records', () => {
+    beforeEach(async () => {
+      await repos.locations.insert(ctx, location('LOC-SECOND', ctx.tenantId));
+      await repos.facilityAssets.insertMany(ctx, seedAssets);
+    });
+
+    it('stores records whole, finds them, and replaces one on save', async () => {
+      await repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-1'));
+      await repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-2', { active: false }));
+      await repos.maintenanceSchedules.save(ctx, maintenanceSchedule('PMS-2', { nextDueOn: '2027-01-01', completions: [] }));
+      await repos.maintenanceSchedules.save(ctx, maintenanceSchedule('PMS-MISSING'));
+      expect(byId(await repos.maintenanceSchedules.list(ctx))).toEqual([
+        maintenanceSchedule('PMS-1'), maintenanceSchedule('PMS-2', { nextDueOn: '2027-01-01', completions: [] })
+      ]);
+      expect(await repos.maintenanceSchedules.findById(ctx, 'PMS-1')).toEqual(maintenanceSchedule('PMS-1'));
+      expect(await repos.maintenanceSchedules.findById(ctx, 'PMS-MISSING')).toBeNull();
+      await expect(repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-1'))).rejects.toThrow(DuplicateKeyError);
+      await repos.maintenanceSchedules.deleteAll(ctx);
+      expect(await repos.maintenanceSchedules.list(ctx)).toEqual([]);
+    });
+
+    it('keeps area names unique within a location, ignoring case', async () => {
+      await repos.hygieneAreas.insert(ctx, hygieneArea('HYA-1', { name: 'Locker room' }));
+      await repos.hygieneAreas.insert(ctx, hygieneArea('HYA-2', { name: 'Showers' }));
+      await expect(repos.hygieneAreas.insert(ctx, hygieneArea('HYA-3', { name: 'LOCKER ROOM' }))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.hygieneAreas.save(ctx, hygieneArea('HYA-2', { name: 'locker room' }))).rejects.toThrow(DuplicateKeyError);
+      await repos.hygieneAreas.insert(ctx, hygieneArea('HYA-3', { name: 'Locker room', locationId: 'LOC-SECOND' }));
+      expect(await repos.hygieneAreas.list(ctx)).toHaveLength(3);
+    });
+
+    it('refuses a record at a location that is not one of the tenant\'s, or naming a record that does not exist', async () => {
+      await expect(repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-1', { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-1', { assetId: 'AST-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.hygieneLogs.insert(ctx, hygieneLog('HYL-1', 'HYA-UNKNOWN'))).rejects.toThrow();
+      await repos.hygieneAreas.insert(ctx, hygieneArea('HYA-1'));
+      await expect(repos.hygieneAreas.save(ctx, hygieneArea('HYA-1', { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      // Tenant A's area, named by tenant B's record.
+      await expect(repos.hygieneLogs.insert(tenantB, hygieneLog('HYL-1', 'HYA-1', { locationId: MAIN }))).rejects.toThrow();
+      await repos.hygieneLogs.insert(ctx, hygieneLog('HYL-1', 'HYA-1'));
+      expect(await repos.hygieneLogs.list(ctx)).toEqual([hygieneLog('HYL-1', 'HYA-1')]);
+      expect(await repos.hygieneAreas.findById(ctx, 'HYA-1')).toEqual(hygieneArea('HYA-1'));
+      expect(await repos.hygieneLogs.list(tenantB)).toEqual([]);
+      // An area cannot go while its log names it.
+      await expect(repos.hygieneAreas.deleteAll(ctx)).rejects.toThrow();
+      await expect(repos.locations.deleteAll(ctx)).rejects.toThrow();
+    });
+
+    it('replaces a facility asset on save, keeping tag codes unique', async () => {
+      const [first, second] = seedAssets;
+      await repos.facilityAssets.save(ctx, { ...first, make: 'Rebuilt', locationId: 'LOC-SECOND' });
+      expect(await repos.facilityAssets.findById(ctx, first.id)).toEqual({ ...first, make: 'Rebuilt', locationId: 'LOC-SECOND' });
+      await expect(repos.facilityAssets.save(ctx, { ...second, tagCode: first.tagCode })).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.facilityAssets.save(ctx, { ...second, locationId: 'LOC-UNKNOWN' })).rejects.toThrow();
+      await repos.facilityAssets.save(ctx, { ...first, id: 'AST-MISSING', tagCode: 'NEW-TAG' });
+      expect(await repos.facilityAssets.findById(ctx, 'AST-MISSING')).toBeNull();
+    });
+  });
+
+  describe('loyalty records', () => {
+    beforeEach(async () => {
+      await repos.members.insertMany(ctx, seedMembers);
+      await repos.perks.insert(ctx, perk('PRK-1'));
+    });
+    const [first, second] = seedMembers;
+
+    it('keeps each member\'s entries, finds them, and deletes them with the member, or one by one', async () => {
+      await repos.loyaltyEntries.insert(ctx, loyaltyEntry('LYE-1', first.id));
+      await repos.loyaltyEntries.insert(ctx, loyaltyEntry('LYE-2', first.id, { activity: 'redemption', points: -75 }));
+      await repos.loyaltyEntries.insert(ctx, loyaltyEntry('LYE-3', second.id));
+      expect(byId(await repos.loyaltyEntries.listForMember(ctx, first.id))).toEqual([
+        loyaltyEntry('LYE-1', first.id), loyaltyEntry('LYE-2', first.id, { activity: 'redemption', points: -75 })
+      ]);
+      expect(await repos.loyaltyEntries.listForMember(tenantB, first.id)).toEqual([]);
+      expect(await repos.loyaltyEntries.delete(ctx, 'LYE-2')).toBe(true);
+      expect(await repos.loyaltyEntries.delete(ctx, 'LYE-2')).toBe(false);
+      await repos.loyaltyEntries.deleteForMember(ctx, first.id);
+      expect(await repos.loyaltyEntries.list(ctx)).toEqual([loyaltyEntry('LYE-3', second.id)]);
+      await expect(repos.loyaltyEntries.insert(ctx, loyaltyEntry('LYE-4', 'MEM-UNKNOWN'))).rejects.toThrow();
+      // A member cannot go while an entry names them.
+      await expect(repos.members.deleteAll(ctx)).rejects.toThrow();
+    });
+
+    it('keeps coupon codes unique, and refuses a coupon of a perk or member that does not exist', async () => {
+      await repos.perkCoupons.insert(ctx, coupon('CPN-1', first.id, 'PRK-1'));
+      await expect(repos.perkCoupons.insert(ctx, coupon('CPN-2', second.id, 'PRK-1', { code: 'CODE-CPN-1' }))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.perkCoupons.insert(ctx, coupon('CPN-2', first.id, 'PRK-UNKNOWN'))).rejects.toThrow();
+      await repos.perkCoupons.save(ctx, coupon('CPN-1', first.id, 'PRK-1', { usedAt: '2026-12-02T00:00:00.000Z' }));
+      expect((await repos.perkCoupons.findById(ctx, 'CPN-1'))!.usedAt).toBe('2026-12-02T00:00:00.000Z');
+      await expect(repos.perks.deleteAll(ctx)).rejects.toThrow();
+      await repos.perks.save(ctx, perk('PRK-1', { active: false }));
+      expect(await repos.perks.findById(ctx, 'PRK-1')).toEqual(perk('PRK-1', { active: false }));
+    });
+
+    it('gives each member one referral code, and each member at most one referral', async () => {
+      await repos.referralCodes.insert(ctx, { id: 'REF-A', memberId: first.id, createdAt: 'c' });
+      await expect(repos.referralCodes.insert(ctx, { id: 'REF-B', memberId: first.id, createdAt: 'c' })).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.referralCodes.insert(ctx, { id: 'REF-A', memberId: second.id, createdAt: 'c' })).rejects.toThrow(DuplicateKeyError);
+      expect(await repos.referralCodes.listForMember(ctx, first.id)).toEqual([{ id: 'REF-A', memberId: first.id, createdAt: 'c' }]);
+
+      await repos.referrals.insert(ctx, referral('RFL-1', first.id, second.id));
+      await expect(repos.referrals.insert(ctx, referral('RFL-2', first.id, second.id))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.referrals.insert(ctx, referral('RFL-2', first.id, 'MEM-UNKNOWN'))).rejects.toThrow();
+      await repos.referrals.save(ctx, referral('RFL-1', first.id, second.id, { status: 'converted', convertedAt: 'x' }));
+      expect(await repos.referrals.list(ctx)).toEqual([referral('RFL-1', first.id, second.id, { status: 'converted', convertedAt: 'x' })]);
+    });
+  });
+
+  describe('roaming rules, the usage ledger, and network agreements', () => {
+    beforeEach(async () => {
+      await repos.locations.insert(ctx, location('LOC-2', ctx.tenantId));
+    });
+
+    it('keeps one rule from a location to another, each naming locations that exist', async () => {
+      await repos.roamingRules.insert(ctx, roamingRule('RMR-1'));
+      await expect(repos.roamingRules.insert(ctx, roamingRule('RMR-2'))).rejects.toThrow(DuplicateKeyError);
+      await repos.roamingRules.insert(ctx, roamingRule('RMR-2', { fromLocationId: 'LOC-2', toLocationId: MAIN }));
+      await expect(repos.roamingRules.insert(ctx, roamingRule('RMR-3', { toLocationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.roamingRules.insert(ctx, roamingRule('RMR-3', { fromLocationId: 'LOC-UNKNOWN', toLocationId: MAIN }))).rejects.toThrow();
+      await repos.roamingRules.save(ctx, roamingRule('RMR-1', { monthlyFreeVisits: 2, overQuotaFeeCents: 500, tiers: ['Gold'] }));
+      expect(await repos.roamingRules.findById(ctx, 'RMR-1')).toEqual(roamingRule('RMR-1', { monthlyFreeVisits: 2, overQuotaFeeCents: 500, tiers: ['Gold'] }));
+      expect(await repos.roamingRules.list(tenantB)).toEqual([]);
+    });
+
+    it('keeps ledger entries that name no other record', async () => {
+      await repos.networkVisits.insert(ctx, networkVisit('NVS-1'));
+      await repos.networkVisits.insert(ctx, networkVisit('NVS-2', { kind: 'partner-in', memberId: null, memberRef: 'NET-ABC', homeLocationId: null, agreementId: 'AGR-GONE', partnerName: 'Partner' }));
+      expect(byId(await repos.networkVisits.list(ctx)).map((visit) => visit.kind)).toEqual(['location', 'partner-in']);
+      expect(await repos.networkVisits.delete(ctx, 'NVS-1')).toBe(true);
+      expect(await repos.networkVisits.delete(ctx, 'NVS-1')).toBe(false);
+    });
+
+    it('keeps one agreement with a partner that has not ended', async () => {
+      await repos.networkAgreements.insert(ctx, agreement('AGR-1'));
+      await expect(repos.networkAgreements.insert(ctx, agreement('AGR-2', { status: 'active' }))).rejects.toThrow(DuplicateKeyError);
+      await repos.networkAgreements.save(ctx, agreement('AGR-1', { status: 'ended' }));
+      await repos.networkAgreements.insert(ctx, agreement('AGR-2', { status: 'awaiting-us', ourTerms: null, partnerTerms: OPEN_TERMS }));
+      await repos.networkAgreements.insert(tenantB, agreement('AGR-3'));
+      expect(byId(await repos.networkAgreements.list(ctx)).map((one) => one.status)).toEqual(['ended', 'awaiting-us']);
+    });
+  });
+
+  describe('recovery bookings and personal training', () => {
+    beforeEach(async () => {
+      await repos.members.insertMany(ctx, seedMembers);
+      await repos.instructors.insertMany(ctx, [instructor('INS-1')]);
+      await repos.recoveryServices.insert(ctx, recoveryService('RCV-1'));
+    });
+    const [first, second] = seedMembers;
+
+    it('keeps a unit of a slot to one booking that is not cancelled', async () => {
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-1', first.id));
+      await expect(repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-2', second.id))).rejects.toThrow(DuplicateKeyError);
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-2', second.id, { unit: 2 }));
+      await repos.recoveryBookings.save(ctx, recoveryBooking('RCB-1', first.id, { status: 'cancelled', lateCancellation: true }));
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-3', second.id, { startTime: '07:30' }));
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-4', second.id, { date: '2026-12-11' }));
+      // The cancelled booking freed its unit.
+      await repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-5', first.id));
+      expect((await repos.recoveryBookings.listForMember(ctx, first.id)).map((booking) => booking.id).sort()).toEqual(['RCB-1', 'RCB-5']);
+      await expect(repos.recoveryBookings.save(ctx, recoveryBooking('RCB-1', first.id))).rejects.toThrow(DuplicateKeyError);
+    });
+
+    it('refuses a booking or session that names a service, member, instructor, or location that does not exist', async () => {
+      await expect(repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-1', first.id, { serviceId: 'RCV-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-1', 'MEM-UNKNOWN'))).rejects.toThrow();
+      await expect(repos.recoveryBookings.insert(ctx, recoveryBooking('RCB-1', first.id, { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.recoveryServices.insert(ctx, recoveryService('RCV-2', { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.ptSessions.insert(ctx, ptSession('PTS-1', first.id, { instructorId: 'INS-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.ptSessions.insert(ctx, ptSession('PTS-1', first.id, { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.ptCreditEntries.insert(ctx, creditEntry('PTC-1', 'MEM-UNKNOWN'))).rejects.toThrow();
+      await repos.ptSessions.insert(ctx, ptSession('PTS-1', first.id));
+      await repos.ptCreditEntries.insert(ctx, creditEntry('PTC-1', first.id));
+      await repos.ptCreditEntries.insert(ctx, creditEntry('PTC-2', first.id, { credits: -1, reason: 'session' }));
+      expect(byId(await repos.ptCreditEntries.listForMember(ctx, first.id))).toEqual([
+        creditEntry('PTC-1', first.id), creditEntry('PTC-2', first.id, { credits: -1, reason: 'session' })
+      ]);
+      await repos.ptSessions.save(ctx, ptSession('PTS-1', first.id, { status: 'attended' }));
+      expect((await repos.ptSessions.findById(ctx, 'PTS-1'))!.status).toBe('attended');
+      await expect(repos.instructors.deleteAll(ctx)).rejects.toThrow();
+    });
+
+    it('keeps the no-show policy per tenant', async () => {
+      expect(await repos.settings.getOfferingPolicy(ctx)).toBeNull();
+      const policy = { cancelCutoffHours: 12, noShowLimit: 2, windowDays: 60, blockDays: 14 };
+      await repos.settings.saveOfferingPolicy(ctx, policy);
+      await repos.settings.saveOfferingPolicy(ctx, { ...policy, blockDays: 3 });
+      expect(await repos.settings.getOfferingPolicy(ctx)).toEqual({ ...policy, blockDays: 3 });
+      expect(await repos.settings.getOfferingPolicy(tenantB)).toBeNull();
+    });
+  });
+
   describe('orientation requests', () => {
     beforeEach(async () => {
       await parents(ctx);
@@ -1290,6 +1579,23 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.facilityAssets.insertMany(tenant, seedAssets);
       await repos.maintenanceTickets.insertMany(tenant, seedTickets);
       await repos.orientationRequests.insert(tenant, orientation('ORI-1', 'MEM-1'));
+      await repos.maintenanceSchedules.insert(tenant, maintenanceSchedule('PMS-1'));
+      await repos.hygieneAreas.insert(tenant, hygieneArea('HYA-1'));
+      await repos.hygieneLogs.insert(tenant, hygieneLog('HYL-1', 'HYA-1'));
+      await repos.perks.insert(tenant, perk('PRK-1'));
+      await repos.loyaltyEntries.insert(tenant, loyaltyEntry('LYE-1', 'MEM-1'));
+      await repos.perkCoupons.insert(tenant, coupon('CPN-1', 'MEM-1', 'PRK-1'));
+      await repos.referralCodes.insert(tenant, { id: 'REF-1', memberId: 'MEM-1', createdAt: '2026-12-01T00:00:00.000Z' });
+      await repos.referrals.insert(tenant, referral('RFL-1', 'MEM-1', seedMembers[0].id));
+      await repos.recoveryServices.insert(tenant, recoveryService('RCV-1'));
+      await repos.recoveryBookings.insert(tenant, recoveryBooking('RCB-1', 'MEM-1'));
+      await repos.ptCreditEntries.insert(tenant, creditEntry('PTC-1', 'MEM-1'));
+      await repos.ptSessions.insert(tenant, ptSession('PTS-1', 'MEM-1'));
+      await repos.locations.insert(tenant, location('LOC-2', tenant.tenantId));
+      await repos.roamingRules.insert(tenant, roamingRule('RMR-1'));
+      await repos.networkVisits.insert(tenant, networkVisit('NVS-1'));
+      await repos.networkAgreements.insert(tenant, agreement('AGR-1'));
+      await repos.settings.saveOfferingPolicy(tenant, { cancelCutoffHours: 4, noShowLimit: 3, windowDays: 30, blockDays: 7 });
     }
 
     async function expectEmpty(tenant: TenantContext): Promise<void> {
@@ -1313,6 +1619,22 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.facilityAssets.list(tenant)).toEqual([]);
       expect(await repos.maintenanceTickets.list(tenant)).toEqual([]);
       expect(await repos.orientationRequests.list(tenant)).toEqual([]);
+      expect(await repos.maintenanceSchedules.list(tenant)).toEqual([]);
+      expect(await repos.hygieneAreas.list(tenant)).toEqual([]);
+      expect(await repos.hygieneLogs.findById(tenant, 'HYL-1')).toBeNull();
+      expect(await repos.perks.list(tenant)).toEqual([]);
+      expect(await repos.loyaltyEntries.listForMember(tenant, 'MEM-1')).toEqual([]);
+      expect(await repos.perkCoupons.list(tenant)).toEqual([]);
+      expect(await repos.referralCodes.findById(tenant, 'REF-1')).toBeNull();
+      expect(await repos.referrals.list(tenant)).toEqual([]);
+      expect(await repos.recoveryServices.list(tenant)).toEqual([]);
+      expect(await repos.recoveryBookings.listForMember(tenant, 'MEM-1')).toEqual([]);
+      expect(await repos.ptCreditEntries.listForMember(tenant, 'MEM-1')).toEqual([]);
+      expect(await repos.ptSessions.list(tenant)).toEqual([]);
+      expect(await repos.roamingRules.list(tenant)).toEqual([]);
+      expect(await repos.networkVisits.list(tenant)).toEqual([]);
+      expect(await repos.networkAgreements.list(tenant)).toEqual([]);
+      expect(await repos.settings.getOfferingPolicy(tenant)).toBeNull();
     }
 
     it('removes all of one tenant\'s records, and then the tenant, leaving other tenants as they were', async () => {
@@ -1390,6 +1712,21 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.accessPasses.deleteAll(tenantB);
       await repos.orientationRequests.deleteAll(tenantB);
       await repos.maintenanceTickets.deleteAll(tenantB);
+      await repos.maintenanceSchedules.deleteAll(tenantB);
+      await repos.hygieneLogs.deleteAll(tenantB);
+      await repos.hygieneAreas.deleteAll(tenantB);
+      await repos.loyaltyEntries.deleteForMember(tenantB, 'MEM-1');
+      await repos.perkCoupons.deleteAll(tenantB);
+      await repos.perks.deleteAll(tenantB);
+      await repos.referralCodes.deleteAll(tenantB);
+      await repos.referrals.deleteAll(tenantB);
+      await repos.recoveryBookings.deleteForMember(tenantB, 'MEM-1');
+      await repos.recoveryServices.deleteAll(tenantB);
+      await repos.ptCreditEntries.deleteAll(tenantB);
+      await repos.ptSessions.deleteForMember(tenantB, 'MEM-1');
+      await repos.roamingRules.deleteAll(tenantB);
+      await repos.networkVisits.deleteAll(tenantB);
+      await repos.networkAgreements.deleteAll(tenantB);
       await repos.members.deleteAll(tenantB);
       await repos.classes.save(tenantB, { ...seedClasses[0], name: 'Tenant B' });
       await repos.classSubstitutions.deleteAll(tenantB);
@@ -1405,7 +1742,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
 
       expect(byId(await repos.members.list(ctx))).toEqual(byId([...seedMembers, { ...seedMembers[0], id: 'MEM-1' }]));
       expect(await repos.classBookings.findForMember(ctx, 'MEM-1', seedClasses[0].id)).toMatchObject({ cancellationStarted: false });
-      expect(await repos.locations.count(ctx)).toBe(2);
+      expect(await repos.locations.count(ctx)).toBe(3);
       expect(await repos.settings.getStudioProfile(ctx)).toEqual({ name: `Studio ${ctx.tenantId}` });
       expect(byId(await repos.classes.list(ctx))).toEqual(byId(seedClasses));
       expect(await repos.rooms.list(ctx)).toHaveLength(1);

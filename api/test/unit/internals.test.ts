@@ -358,8 +358,9 @@ describe('facility ordering', () => {
     const assets = (await new ApiClient(server.baseUrl).get('/api/public/t/studio/facility/assets')).body.data.filter((asset: any) => asset.locationZone === 'Main Entrance');
     expect(assets.map((asset: any) => asset.tagCode)).toEqual(['AAA-01', 'GATE-02-ENTRY']);
     const tickets = (await staff.get('/api/facility/tickets')).body.data;
-    // Unknown severities rank after P1-P3, newest first among equals.
-    expect(tickets.slice(-2).map((ticket: any) => ticket.id)).toEqual(['T-P8', 'T-P9']);
+    // Open tickets come first; among them, unknown severities rank after P1-P3, the oldest first among equals.
+    const open = tickets.filter((ticket: any) => !['Resolved', 'Closed'].includes(ticket.status));
+    expect(open.slice(-2).map((ticket: any) => ticket.id)).toEqual(['T-P9', 'T-P8']);
 
     await server.sql(`UPDATE maintenance_tickets SET data = data || '{"status": "Open", "severity": "P9"}'`);
     expect((await staff.get('/api/facility/summary')).body.data.nextEscalation.severity).toBe('P9');

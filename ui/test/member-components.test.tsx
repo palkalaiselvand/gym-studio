@@ -289,7 +289,7 @@ describe('ClassScheduleView', () => {
 });
 
 describe('StudioDetailsView', () => {
-  it('shows the full studio profile: announcements, recovery, PT, network, perks, loyalty, amenities, trainers, and rules', () => {
+  it('shows the full studio profile: announcements, recovery, PT, network, amenities, trainers, and rules', () => {
     const studio = makeStudio();
     render(<StudioDetailsView studio={studio} />);
     expect(screen.getByRole('heading', { name: studio.name })).toBeInTheDocument();
@@ -297,8 +297,6 @@ describe('StudioDetailsView', () => {
     expect(screen.getByText(studio.recoverySuites![0].name)).toBeInTheDocument();
     expect(screen.getByText(studio.ptPackages![0].name)).toBeInTheDocument();
     expect(screen.getByText(studio.partnerGyms![0].name)).toBeInTheDocument();
-    expect(screen.getByText(studio.merchantPerks![0].merchantName)).toBeInTheDocument();
-    expect(screen.getByText(studio.loyaltySummary!.referralCode)).toBeInTheDocument();
     for (const amenity of studio.amenities) expect(screen.getByText(amenity.name)).toBeInTheDocument();
     expect(screen.getByText(studio.trainers[0].name)).toBeInTheDocument();
     expect(screen.getByText(studio.rules[0])).toBeInTheDocument();
@@ -315,19 +313,17 @@ describe('StudioDetailsView', () => {
   });
 
   it('omits optional sections a studio does not have', () => {
-    const studio = makeStudio({ announcements: [], recoverySuites: undefined, ptPackages: undefined, partnerGyms: [], merchantPerks: undefined, loyaltySummary: undefined });
+    const studio = makeStudio({ announcements: [], recoverySuites: undefined, ptPackages: undefined, partnerGyms: [] });
     render(<StudioDetailsView studio={studio} />);
     expect(screen.queryByText(makeStudio().announcements![0].title)).not.toBeInTheDocument();
     expect(screen.queryByText(makeStudio().partnerGyms![0].name)).not.toBeInTheDocument();
-    expect(screen.queryByText(makeStudio().loyaltySummary!.referralCode)).not.toBeInTheDocument();
+    expect(screen.queryByText('Partner network')).not.toBeInTheDocument();
   });
 
-  it('shows the network section for loyalty alone, or for partner gyms alone', () => {
-    const { rerender } = render(<StudioDetailsView studio={makeStudio({ partnerGyms: undefined, merchantPerks: [] })} />);
-    expect(screen.getByText(makeStudio().loyaltySummary!.referralCode)).toBeInTheDocument();
-    rerender(<StudioDetailsView studio={makeStudio({ announcements: undefined, merchantPerks: undefined, loyaltySummary: undefined })} />);
+  it('shows the partner network only when the studio has partner gyms', () => {
+    const { rerender } = render(<StudioDetailsView studio={makeStudio({ announcements: undefined })} />);
     expect(screen.getByText(makeStudio().partnerGyms![0].name)).toBeInTheDocument();
-    rerender(<StudioDetailsView studio={makeStudio({ partnerGyms: undefined, loyaltySummary: undefined })} />);
-    expect(screen.getByText(makeStudio().merchantPerks![0].merchantName)).toBeInTheDocument();
+    rerender(<StudioDetailsView studio={makeStudio({ partnerGyms: undefined })} />);
+    expect(screen.queryByText('Partner network')).not.toBeInTheDocument();
   });
 });

@@ -35,20 +35,27 @@ export const loginSchema = object({
   password: z.string('Enter your email and password').min(1, 'Enter your email and password').max(128, 'Enter your email and password')
 });
 
+/** Null: all of the studio's locations. */
+const locationAssignment = z.array(z.string('Choose locations by id').max(80, 'Choose locations by id'), 'Locations must be a list or null')
+  .max(200, 'Choose up to 200 locations').nullable();
+
 export const createAccountSchema = object({
   email: email.toLowerCase(),
   password: password('Password must contain 12 to 128 characters'),
-  role: z.enum(STAFF_ROLES, 'New accounts must have the staff or franchise-owner role')
+  role: z.enum(STAFF_ROLES, 'New accounts must have the staff or franchise-owner role'),
+  locationIds: locationAssignment.optional()
 });
 
 export const updateAccountSchema = object({
   active: z.boolean('Active must be a boolean').optional(),
   role: z.enum(STAFF_ROLES, 'Role must be staff or franchise-owner').optional(),
-  password: password('Password must contain 12 to 128 characters').optional()
+  password: password('Password must contain 12 to 128 characters').optional(),
+  locationIds: locationAssignment.optional()
 });
 
 export const verifyPassSchema = object({
-  token: z.string('A valid access token is required').max(2048, 'A valid access token is required')
+  token: z.string('A valid access token is required').max(2048, 'A valid access token is required'),
+  locationId: text(1, 100, 'Choose one of the studio\'s locations').optional()
 });
 
 // ---------------------------------------------------------------------------------------------------
@@ -85,7 +92,8 @@ export const enrollmentSchema = object({
   signerName: z.string(SIGNER_MESSAGE).trim(),
   channel: z.enum(['WEB', 'MOBILE_APP', 'KIOSK', 'SALES_REP', 'AGGREGATOR_HANDOFF'], 'Select a supported enrollment channel').default('WEB'),
   guardianName: text(0, 100, GUARDIAN_MESSAGE).default(''),
-  guardianSignature: text(0, 100, GUARDIAN_MESSAGE).default('')
+  guardianSignature: text(0, 100, GUARDIAN_MESSAGE).default(''),
+  referralCode: text(0, 40, 'That referral code is not valid').default('')
 }).superRefine((enrollment, context) => {
   if (!sameName(enrollment.signerName, enrollment.name)) {
     context.addIssue({ code: 'custom', path: ['signerName'], message: SIGNER_MESSAGE });
@@ -287,13 +295,6 @@ export const studioSchema = z.object({
     id: short, name: short, city: short, distanceMiles: amount, status: z.enum(['Active', 'Pilot', 'Testing']),
     reciprocityRate: short, guestAccessPerMonth: amount, accessHours: short
   }),
-  merchantPerks: list({
-    id: short, merchantName: short, category: z.enum(['Coffee', 'Recovery', 'Retail', 'Nutrition']), offer: short,
-    benefit: short, pointsCost: amount, validFor: short
-  }),
-  loyaltySummary: z.looseObject({
-    currentPoints: amount, streakDays: amount, activeChallenges: amount, challengeTitle: short, referralCode: short, referralsThisMonth: amount
-  })
 }, 'Send the request as a JSON object').partial() satisfies z.ZodType<Partial<StudioDetails>>;
 
 // ---------------------------------------------------------------------------------------------------
