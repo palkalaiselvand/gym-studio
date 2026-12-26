@@ -1,7 +1,7 @@
 // Shared factories and a routable fetch stub for UI tests.
 import { vi } from 'vitest';
 import { INITIAL_MEMBERS, INITIAL_STUDIO_DETAILS } from './sample-data';
-import type { AuthenticatedUser, Member, StudioDetails, TenantPlanSummary } from '../src/types';
+import type { AuthenticatedUser, Member, MembershipPlan, MembershipPricing, StudioDetails, TenantPlanSummary } from '../src/types';
 
 export const TODAY = new Date().toISOString().slice(0, 10);
 
@@ -58,6 +58,18 @@ export function makePlanSummary(usage: Partial<TenantPlanSummary['usage']> = {},
     limits: { maxSeats: 3, maxLocations: 1, maxActiveMembers: 500, ...limits },
     usage: { seats: 1, locations: 0, members: 0, ...usage }
   };
+}
+
+/** A studio's tiers at the default rupee prices, all offered, with no GSTIN, unless overridden. */
+export function makePricing(change: (plan: MembershipPlan) => Partial<MembershipPlan> = () => ({}), gstin: string | null = null): MembershipPricing {
+  const plans: MembershipPlan[] = [
+    { id: 'Basic', name: 'Basic', monthlyPrice: 999, offered: true, description: 'Gym floor access.', perks: ['Gym floor access', 'Lockers'] },
+    { id: 'Silver', name: 'Silver', monthlyPrice: 1499, offered: true, description: 'Weekend classes.', perks: ['Weekend group classes'] },
+    { id: 'Gold', name: 'Gold', monthlyPrice: 1999, offered: true, description: 'Full studio access.', perks: ['All-hours access', 'Unlimited classes', 'Steam room'] },
+    { id: 'Platinum', name: 'Platinum', monthlyPrice: 2999, offered: true, description: 'Recovery and training.', perks: ['Steam and ice bath'] },
+    { id: 'VIP', name: 'VIP', monthlyPrice: 4999, offered: true, description: 'All-inclusive.', perks: [] }
+  ];
+  return { plans: plans.map((plan) => ({ ...plan, ...change(plan) })), gstin, gstRate: 18 };
 }
 
 type Handler = (request: { url: string; method: string; body: unknown; headers: Headers }) => unknown;

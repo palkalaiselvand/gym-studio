@@ -1,6 +1,6 @@
 {
   "id": "multi-location-chain",
-  "version": 1,
+  "version": 2,
   "name": "Multi-location chain",
   "description": "A chain of three clubs, with classes, equipment, and tickets spread across them, and members shared by all three.",
   "source": "demo",

@@ -129,7 +129,9 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
       contractAccepted,
       signerName,
       ...(isMinor ? { guardianName, guardianSignature } : {}),
-      ...(referralCode.trim() ? { referralCode: referralCode.trim() } : {})
+      ...(referralCode.trim() ? { referralCode: referralCode.trim() } : {}),
+      // The step that signs it shows the waiver, so it is loaded by now; the API refuses the enrollment if it changed since.
+      waiverVersion: waiver!.version
     };
     try {
       const saved = await apiService.submitEnrollment(submission);
@@ -194,6 +196,7 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
                 <button key={plan.id} className={`enrollment-plan-card ${planId === plan.id ? 'selected' : ''}`} type="button" onClick={() => { invalidateContractSignature(); setPlanId(plan.id); }} aria-pressed={planId === plan.id}>
                   <span className="enrollment-plan-top"><Dumbbell size={19} /><strong>{plan.name}</strong></span>
                   <span className="enrollment-price">{money(plan.monthlyPrice)}<small> / month</small></span>
+                  {plan.gst && <span className="enrollment-muted">Includes {money(plan.gst.amount)} GST ({plan.gst.rate}%)</span>}
                   <span className="enrollment-plan-description">{plan.description}</span>
                   <span className="enrollment-plan-perks">{plan.perks.slice(0, 4).map((perk) => <span key={perk}>✓ {perk}</span>)}</span>
                 </button>
@@ -251,20 +254,20 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
           {step === 3 && (
             <div className="enrollment-form-section">
               <h2>Review and sign</h2>
-              {selectedPlan && <div className="enrollment-summary"><strong>{selectedPlan.name} · {money(selectedPlan.monthlyPrice)}/month</strong><span>Requested start date: {startDate}</span><span>First membership period ends: {addMonths(startDate, 1)}</span></div>}
+              {selectedPlan && <div className="enrollment-summary"><strong>{selectedPlan.name} · {money(selectedPlan.monthlyPrice)}/month{selectedPlan.gst ? `, GST included` : ''}</strong><span>Requested start date: {startDate}</span><span>First membership period ends: {addMonths(startDate, 1)}</span></div>}
               {waiver && (
                 <div className="enrollment-document">
-                  <div className="enrollment-document-heading"><ClipboardCheck size={18} /><strong>Sample activity waiver · {waiver.version}</strong></div>
+                  <div className="enrollment-document-heading"><ClipboardCheck size={18} /><strong>{waiver.legalReviewRequired ? 'Sample activity waiver' : 'Activity waiver'} · {waiver.version}</strong></div>
                   <p>{waiver.text}</p>
                   {waiver.legalReviewRequired && <p className="enrollment-legal-note"><AlertTriangle size={16} /> Sample language only. Legal review is required before production use.</p>}
                 </div>
               )}
-              <label className="form-checkbox-label enrollment-checkbox"><input type="checkbox" checked={waiverAccepted} onChange={(event) => setWaiverAccepted(event.target.checked)} /> I have read and agree to the sample activity waiver.</label>
+              <label className="form-checkbox-label enrollment-checkbox"><input type="checkbox" checked={waiverAccepted} onChange={(event) => setWaiverAccepted(event.target.checked)} /> I have read and agree to the activity waiver.</label>
               {/* A plan is always selected by this step (step 1 requires one), so the fallbacks below never apply. */}
               {/* v8 ignore start -- @preserve */}
               <div className="enrollment-document">
                 <div className="enrollment-document-heading"><ShieldCheck size={18} /><strong>Membership contract summary</strong></div>
-                <p>You selected the {selectedPlan?.name} plan at {selectedPlan ? money(selectedPlan.monthlyPrice) : ""} per month, beginning {startDate}. This is a plan selection only. No payment method has been collected, no charge will be made, and your membership will remain pending until payment setup and studio activation are completed.</p>
+                <p>You selected the {selectedPlan?.name} plan at {selectedPlan ? money(selectedPlan.monthlyPrice) : ""} per month{selectedPlan?.gst ? `, including ${money(selectedPlan.gst.amount)} GST at ${selectedPlan.gst.rate}% (GSTIN ${selectedPlan.gst.gstin})` : ''}, beginning {startDate}. This is a plan selection only. No payment method has been collected, no charge will be made, and your membership will remain pending until payment setup and studio activation are completed.</p>
               </div>
               {/* v8 ignore stop -- @preserve */}
               <label className="form-checkbox-label enrollment-checkbox"><input type="checkbox" checked={contractAccepted} onChange={(event) => setContractAccepted(event.target.checked)} /> I have reviewed and accept this membership summary.</label>

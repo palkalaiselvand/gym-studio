@@ -1,17 +1,21 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BrandingPanel } from '../src/components/admin/BrandingPanel';
 import { MemberModal } from '../src/components/admin/MemberModal';
 import { DEFAULT_BRANDING } from '../src/branding/branding';
 import { apiService } from '../src/services/apiService';
 import { addMonths } from '../src/utils/dates';
-import { makeMember, TODAY } from './helpers';
+import { makeMember, makePricing, TODAY } from './helpers';
 
 describe('MemberModal', () => {
   const input = (placeholder: string) => screen.getByPlaceholderText(placeholder) as HTMLInputElement;
   const selects = () => screen.getAllByRole('combobox') as HTMLSelectElement[];
   const dateInputs = () => Array.from(document.querySelectorAll('input[type="date"]')) as HTMLInputElement[];
+
+  beforeEach(() => {
+    vi.spyOn(apiService, 'getMembershipPricing').mockResolvedValue(makePricing((plan) => ({ offered: plan.id !== 'VIP' })));
+  });
 
   it('renders nothing when closed', () => {
     const { container } = render(<MemberModal isOpen={false} memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
@@ -30,8 +34,11 @@ describe('MemberModal', () => {
     await userEvent.clear(input('e.g. Jordan Miller'));
     await userEvent.type(input('e.g. Jordan Miller'), 'Renamed Member');
     await userEvent.type(input('e.g. +1 (555) 123-4567'), '9');
+    expect(await screen.findByRole('option', { name: 'Platinum (₹2,999/mo)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'VIP (₹4,999/mo) · not offered' })).toBeInTheDocument();
     await userEvent.selectOptions(selects()[0], 'Platinum');
     expect(screen.getByText('Platinum Plan Highlights:')).toBeInTheDocument();
+    expect(screen.getByText('Recovery and training. Includes Steam and ice bath')).toBeInTheDocument();
     await userEvent.selectOptions(selects()[1], 'suspended');
     await userEvent.selectOptions(selects()[2], 'overdue');
     await userEvent.type(input('e.g. Alex Miller'), 'ricia');
@@ -45,7 +52,7 @@ describe('MemberModal', () => {
       name: 'Renamed Member',
       phone: '555-01009',
       emergencyContact: { name: 'Patricia', phone: '555-10', relation: 'Family' },
-      membership: expect.objectContaining({ id: member.membership.id, tier: 'Platinum', status: 'suspended', paymentStatus: 'overdue', pricePerMonth: 129, notes: 'Locker 12 and towel', autoRenew: false })
+      membership: expect.objectContaining({ id: member.membership.id, tier: 'Platinum', status: 'suspended', paymentStatus: 'overdue', pricePerMonth: 2999, perks: ['Steam and ice bath'], notes: 'Locker 12 and towel', autoRenew: false })
     }));
     expect(onClose).toHaveBeenCalled();
   });
@@ -88,10 +95,11 @@ describe('MemberModal', () => {
 
     await userEvent.type(input('e.g. Jordan Miller'), 'New Person');
     await userEvent.type(input('e.g. jordan.m@example.com'), 'new@example.com');
+    expect(await screen.findByText(/Full studio access\. Includes All-hours access, Unlimited classes…/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /register member/i }));
     const payload = onSave.mock.calls[0][0];
     expect(payload.id).toBeUndefined();
-    expect(payload.membership).toMatchObject({ tier: 'Gold', status: 'pending', paymentStatus: 'pending', startDate: '2027-01-15', endDate: '2027-12-31', pricePerMonth: 89 });
+    expect(payload.membership).toMatchObject({ tier: 'Gold', status: 'pending', paymentStatus: 'pending', startDate: '2027-01-15', endDate: '2027-12-31', pricePerMonth: 1999 });
     expect(payload.membership.id).toMatch(/^MS-\d{6}$/);
   });
 
@@ -104,6 +112,51 @@ describe('MemberModal', () => {
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
     expect(onSave.mock.calls[0][0].membership).toMatchObject({ pricePerMonth: 89, notes: '' });
     expect(onSave.mock.calls[0][0].membership.id).toMatch(/^MS-/);
+  });
+
+  it('keeps a member\'s own price when their tier stays, and refuses a new tier while the plans cannot be loaded', async () => {
+    vi.spyOn(apiService, 'getMembershipPricing').mockRejectedValueOnce(new Error('Offline')).mockRejectedValueOnce('boom');
+    const onSave = vi.fn();
+    const member = makeMember({}, { tier: 'Gold', pricePerMonth: 1799, perks: ['Old perk'] });
+    const { unmount } = render(<MemberModal isOpen memberToEdit={member} onClose={vi.fn()} onSave={onSave} />);
+    expect(await screen.findByText('The studio’s plans could not be loaded. Offline')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Gold' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(onSave.mock.calls[0][0].membership).toMatchObject({ tier: 'Gold', pricePerMonth: 1799, perks: ['Old perk'] });
+    await userEvent.selectOptions(selects()[0], 'Silver');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(screen.getByRole('alert')).toHaveTextContent('The studio’s plans could not be loaded, so the price of this tier is unknown.');
+    expect(onSave).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<MemberModal isOpen memberToEdit={member} onClose={vi.fn()} onSave={onSave} />);
+    expect(await screen.findByText('The studio’s plans could not be loaded. Please try again.')).toBeInTheDocument();
+  });
+
+  it('shows the plans as loading until they arrive, and ignores them after closing', async () => {
+    let resolve: (value: ReturnType<typeof makePricing>) => void = () => {};
+    vi.spyOn(apiService, 'getMembershipPricing').mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const { rerender } = render(<MemberModal isOpen memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(screen.getByText('Loading the studio’s plans…')).toBeInTheDocument();
+    rerender(<MemberModal isOpen={false} memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
+    resolve(makePricing());
+    await waitFor(() => expect(screen.queryByText(/Plan Highlights/)).not.toBeInTheDocument());
+
+    let reject: (reason: unknown) => void = () => {};
+    vi.spyOn(apiService, 'getMembershipPricing').mockReturnValueOnce(new Promise((_done, fail) => { reject = fail; }));
+    rerender(<MemberModal isOpen memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
+    rerender(<MemberModal isOpen={false} memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
+    reject(new Error('late'));
+    rerender(<MemberModal isOpen memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
+    expect(await screen.findByText(/Full studio access/)).toBeInTheDocument();
+    expect(screen.queryByText(/late/)).not.toBeInTheDocument();
+  });
+
+  it('shows a plan without perks by its description alone', async () => {
+    vi.spyOn(apiService, 'getMembershipPricing').mockResolvedValue(makePricing());
+    render(<MemberModal isOpen memberToEdit={null} onClose={vi.fn()} onSave={vi.fn()} />);
+    await screen.findByRole('option', { name: 'VIP (₹4,999/mo)' });
+    await userEvent.selectOptions(selects()[0], 'VIP');
+    expect(screen.getByText('All-inclusive.')).toBeInTheDocument();
   });
 
   // New York changes its clocks between January and April, and is behind UTC; Kolkata is ahead of UTC and never
@@ -170,10 +223,10 @@ describe('BrandingPanel', () => {
     await u.type(screen.getByLabelText('Studio name'), 'Iron Works');
     await u.clear(screen.getByLabelText('Tagline'));
     await u.type(screen.getByLabelText('Tagline'), 'Lift more');
-    await u.selectOptions(screen.getByLabelText(/country/i), 'DE');
-    expect(screen.getByText(/a \$49 plan displays as/).textContent).toContain('€');
-    fireEvent.change(screen.getByLabelText(/country/i), { target: { value: 'XX' } });
-    expect(screen.getByText(/a \$49 plan displays as/).textContent).toContain('€');
+    // Gym Studio is sold in India only: there is no country to choose, and prices show in rupees.
+    expect(screen.queryByLabelText(/country/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Indian rupee/)).toBeInTheDocument();
+    expect(screen.getByText(/displays as/).textContent).toContain('₹1,499');
     fireEvent.input(screen.getByLabelText('Primary color'), { target: { value: '#112233' } });
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#112233');
     await u.selectOptions(screen.getByLabelText('Color theme'), 'light');
@@ -184,7 +237,7 @@ describe('BrandingPanel', () => {
     }
     expect(document.documentElement.style.getPropertyValue('--font-main')).toContain('Plus Jakarta Sans');
     await u.click(screen.getByRole('button', { name: /save branding/i }));
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ name: 'Iron Works', tagline: 'Lift more', countryCode: 'DE', currency: 'EUR', primaryColor: '#112233', theme: 'dark', fontFamily: 'modern' }));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ name: 'Iron Works', tagline: 'Lift more', countryCode: 'IN', currency: 'INR', primaryColor: '#112233', theme: 'dark', fontFamily: 'modern' }));
     expect(await screen.findByText('Configuration saved.')).toBeInTheDocument();
     await u.type(screen.getByLabelText('Tagline'), '!');
     expect(screen.queryByText('Configuration saved.')).not.toBeInTheDocument();

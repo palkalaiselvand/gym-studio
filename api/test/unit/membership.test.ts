@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   addCalendarDays,
   addMembershipMonths,
-  getMembershipTierPrice,
   getMembershipTierRank,
   hasStudioAccess,
   isCalendarDate,
@@ -54,10 +53,9 @@ describe('calendar helpers', () => {
     expect(addMembershipMonths('2026-03-15', 2)).toBe('2026-05-15');
   });
 
-  it('ranks and prices tiers', () => {
+  it('ranks tiers', () => {
     expect(getMembershipTierRank('Basic')).toBe(0);
     expect(getMembershipTierRank('VIP')).toBe(4);
-    expect(getMembershipTierPrice('Platinum')).toBe(129);
   });
 });
 
@@ -83,13 +81,21 @@ describe('reconcileMemberLifecycle', () => {
     expect(result.membership.tier).toBe('Gold');
   });
 
-  it('applies a scheduled plan change on its effective date', () => {
+  it('applies a scheduled plan change on its effective date, at the price it was scheduled at', () => {
+    const result = reconcileMemberLifecycle(member({
+      pendingPlanChange: { tier: 'Platinum', effectiveDate: TODAY, requestedAt: '2026-06-01', pricePerMonth: 3499 },
+      pendingDowngradeTier: null
+    }), TODAY);
+    expect(result.membership).toMatchObject({ tier: 'Platinum', pricePerMonth: 3499, pendingDowngradeTier: null });
+    expect(result.membership.pendingPlanChange).toBeUndefined();
+  });
+
+  it('gives a change scheduled without a price the tier\'s default price', () => {
     const result = reconcileMemberLifecycle(member({
       pendingPlanChange: { tier: 'Platinum', effectiveDate: TODAY, requestedAt: '2026-06-01' },
       pendingDowngradeTier: null
     }), TODAY);
-    expect(result.membership).toMatchObject({ tier: 'Platinum', pricePerMonth: 129, pendingDowngradeTier: null });
-    expect(result.membership.pendingPlanChange).toBeUndefined();
+    expect(result.membership).toMatchObject({ tier: 'Platinum', pricePerMonth: 2999 });
   });
 
   it('completes a requested cancellation after its effective date and clears pending changes', () => {

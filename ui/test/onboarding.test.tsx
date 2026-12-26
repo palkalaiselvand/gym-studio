@@ -11,7 +11,7 @@ import { apiService } from '../src/services/apiService';
 import { platformService } from '../src/services/platformService';
 import { inviteToken, leaveInviteAddress } from '../src/services/tenantAddress';
 import type { CreatedTenant, InvitePreview, IssuedInvite, PendingInvite, SetupProgress } from '../src/types';
-import { deferred, makePlanSummary, makeStudio, makeUser, mockFetch, ok, requests } from './helpers';
+import { deferred, makePlanSummary, makeStudio, makeUser, mockFetch, ok, requests, makePricing } from './helpers';
 import { ADMIN, makeTenant, openConsole, PLANS, SALES } from './platform-helpers';
 
 const TOKEN = 'a'.repeat(43);
@@ -277,15 +277,15 @@ describe('the first-run checklist', () => {
     render(<SetupChecklist onOpen={onOpen} />);
     expect(await screen.findByRole('heading', { name: /get your studio ready/i })).toBeInTheDocument();
     expect(screen.getByText('1 of 4 done')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Mark “Review the waiver” as not done' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Mark “Write your waiver” as not done' })).toHaveAttribute('aria-pressed', 'true');
 
     await userEvent.click(screen.getByRole('button', { name: 'Mark “Invite your team” as done' }));
     expect(save).toHaveBeenLastCalledWith({ done: ['waiver', 'staff'], dismissed: false });
     expect(await screen.findByText('2 of 4 done')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Mark “Review the waiver” as not done' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mark “Write your waiver” as not done' }));
     expect(save).toHaveBeenLastCalledWith({ done: ['staff'], dismissed: false });
 
-    for (const [label, step] of [['Open branding', 'branding'], ['Open the join page', 'plans'], ['Open team access', 'staff']] as const) {
+    for (const [label, step] of [['Open branding', 'branding'], ['Open plans & pricing', 'plans'], ['Open the waiver', 'waiver'], ['Open team access', 'staff']] as const) {
       await userEvent.click(screen.getByRole('button', { name: label }));
       expect(onOpen).toHaveBeenLastCalledWith(step);
     }
@@ -298,10 +298,10 @@ describe('the first-run checklist', () => {
     vi.spyOn(apiService, 'getSetupProgress').mockResolvedValue({ done: [], dismissed: false });
     vi.spyOn(apiService, 'saveSetupProgress').mockRejectedValueOnce(new Error('Forbidden')).mockRejectedValueOnce('boom');
     render(<SetupChecklist onOpen={vi.fn()} />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Mark “Set your brand and currency” as done' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark “Set your brand” as done' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Forbidden');
     expect(screen.getByText('0 of 4 done')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Mark “Set your brand and currency” as done' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mark “Set your brand” as done' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('The checklist could not be saved.'));
   });
 
@@ -325,7 +325,7 @@ describe('the first-run checklist', () => {
     expect(screen.queryByRole('heading', { name: /get your studio ready/i })).not.toBeInTheDocument();
   });
 
-  it('opens branding, team access, and enrollment from the dashboard', async () => {
+  it('opens branding, team access, and plans and pricing from the dashboard', async () => {
     vi.spyOn(apiService, 'checkHealth').mockResolvedValue(true);
     vi.spyOn(apiService, 'studioAvailability').mockResolvedValue('available');
     vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active', isDemo: false });
@@ -336,16 +336,16 @@ describe('the first-run checklist', () => {
     vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([]);
     vi.spyOn(apiService, 'getInvites').mockResolvedValue([]);
     vi.spyOn(apiService, 'getSetupProgress').mockResolvedValue({ done: [], dismissed: false });
-    vi.spyOn(apiService, 'getEnrollmentPlans').mockResolvedValue([]);
-    vi.spyOn(apiService, 'getEnrollmentWaiver').mockResolvedValue({ version: 'v1', text: 'w', legalReviewRequired: false });
+    vi.spyOn(apiService, 'getMembershipPricing').mockResolvedValue(makePricing());
+    vi.spyOn(apiService, 'getStudioWaiver').mockResolvedValue({ version: 'v1', text: 'w', legalReviewRequired: false, updatedAt: null });
     window.history.replaceState(null, '', '/t/studio');
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: 'Open team access' }));
     expect(await screen.findByRole('heading', { name: /team access/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Open branding' }));
     expect(await screen.findByRole('button', { name: /hide branding/i })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Open the join page' }));
-    await waitFor(() => expect(window.location.pathname).toBe('/t/studio/join'));
+    await userEvent.click(screen.getByRole('button', { name: 'Open plans & pricing' }));
+    expect(await screen.findByRole('heading', { name: /plans & pricing/i })).toBeInTheDocument();
   });
 });
 
@@ -381,7 +381,9 @@ describe('onboarding a studio in the console', () => {
     await userEvent.clear(screen.getByLabelText('Location name'));
     await userEvent.type(screen.getByLabelText('Location name'), 'Koregaon Park');
     await userEvent.type(screen.getByLabelText('Street address'), '7 North Main Road');
-    await userEvent.selectOptions(screen.getByLabelText('Country'), 'GB');
+    expect(screen.queryByLabelText('Country')).not.toBeInTheDocument();
+    expect(screen.getByText('Country: India. Studios show prices in rupees.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Time zone')).toHaveValue('Asia/Kolkata');
     await userEvent.selectOptions(screen.getByLabelText('Time zone'), 'Europe/London');
     await userEvent.type(screen.getByLabelText('Email address'), 'owner@lotus.test');
     await userEvent.click(screen.getByRole('button', { name: 'Create studio' }));
@@ -395,7 +397,7 @@ describe('onboarding a studio in the console', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Create studio' }));
     expect(create).toHaveBeenLastCalledWith({
       name: 'Lotus Yoga, Pune!', slug: 'lotus-pune', planCode: 'GROWTH', ownerEmail: 'owner@lotus.test',
-      location: { name: 'Koregaon Park', address: '7 North Main Road', timezone: 'Europe/London', countryCode: 'GB' },
+      location: { name: 'Koregaon Park', address: '7 North Main Road', timezone: 'Europe/London', countryCode: 'IN' },
       overrides: { maxSeats: 5, maxLocations: null, maxActiveMembers: null }
     });
 

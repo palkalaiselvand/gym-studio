@@ -3,7 +3,6 @@ import { recordCheckIn } from '../attendance.js';
 import {
   addCalendarDays,
   addMembershipMonths,
-  getMembershipTierPrice,
   getMembershipTierRank,
   hasStudioAccess,
   reconcileMemberLifecycle
@@ -13,6 +12,7 @@ import { deleteMemberNetwork } from '../application/network.js';
 import { deleteMemberOfferings } from '../application/offerings.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { memberForViewer } from '../application/member-view.js';
+import { pricingOf } from '../application/pricing.js';
 import { renumberWaitlist } from '../application/waitlist.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type {
@@ -46,6 +46,13 @@ function overlapDaysInYear(startDate: string, endDate: string, year: number): nu
 function getMemberForLifecycle(member: Member): Member {
   return reconcileMemberLifecycle(member);
 }
+
+/** The studio's plan for `tier`; a member can only switch to a plan the studio offers. */
+async function studioPlan(ctx: TenantContext, tier: MembershipTier) {
+  return (await pricingOf(ctx, repositories())).plans.find(({ id }) => id === tier)!;
+}
+
+const NOT_OFFERED = 'The studio does not offer that plan; choose another';
 
 async function saveLifecycleMember(ctx: TenantContext, member: Member): Promise<void> {
   await repositories().members.save(ctx, member);
@@ -221,6 +228,10 @@ router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => 
     if (current.membership.freeze || current.membership.pendingPlanChange || current.membership.pendingDowngradeTier) {
       return res.status(409).json({ success: false, error: 'Resolve the existing pause or scheduled plan change first' });
     }
+    const plan = await studioPlan(ctx, tier);
+    if (!plan.offered) {
+      return res.status(400).json({ success: false, error: NOT_OFFERED });
+    }
     const updated = {
       ...current,
       membership: {
@@ -228,7 +239,8 @@ router.post('/:id/upgrade', requireAuth, async (req: Request, res: Response) => 
         pendingPlanChange: {
           tier,
           effectiveDate: addCalendarDays(current.membership.endDate, 1),
-          requestedAt: new Date().toISOString()
+          requestedAt: new Date().toISOString(),
+          pricePerMonth: plan.monthlyPrice
         },
         notes: `Upgrade to ${tier} scheduled for ${addCalendarDays(current.membership.endDate, 1)}. No payment has been collected or scheduled.`
       }
@@ -266,6 +278,10 @@ router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) =
     if (current.membership.freeze || current.membership.pendingPlanChange) {
       return res.status(409).json({ success: false, error: 'Resolve the existing pause or scheduled plan change first' });
     }
+    const plan = await studioPlan(ctx, tier);
+    if (!plan.offered) {
+      return res.status(400).json({ success: false, error: NOT_OFFERED });
+    }
     const effectiveDate = addCalendarDays(current.membership.endDate, 1);
     const updated = {
       ...current,
@@ -274,7 +290,8 @@ router.post('/:id/downgrade', requireAuth, async (req: Request, res: Response) =
         pendingPlanChange: {
           tier,
           effectiveDate,
-          requestedAt: new Date().toISOString()
+          requestedAt: new Date().toISOString(),
+          pricePerMonth: plan.monthlyPrice
         },
         pendingDowngradeTier: tier,
         notes: `${current.name} will switch to ${tier} on ${effectiveDate}. No payment has been collected or scheduled.`
@@ -384,12 +401,16 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
         current.membership.pendingPlanChange || current.membership.pendingDowngradeTier || current.membership.freeze) {
         return res.status(409).json({ success: false, error: 'Choose an available lower tier for the retention offer' });
       }
+      const plan = await studioPlan(ctx, offerTier);
+      if (!plan.offered) {
+        return res.status(409).json({ success: false, error: 'Choose an available lower tier for the retention offer' });
+      }
       const effectiveDate = addCalendarDays(current.membership.endDate, 1);
       const updated = {
         ...current,
         membership: {
           ...current.membership,
-          pendingPlanChange: { tier: offerTier, effectiveDate, requestedAt: new Date().toISOString() },
+          pendingPlanChange: { tier: offerTier, effectiveDate, requestedAt: new Date().toISOString(), pricePerMonth: plan.monthlyPrice },
           pendingDowngradeTier: offerTier,
           retentionHistory,
           notes: `Retention downgrade to ${offerTier} scheduled for ${effectiveDate}. No payment has been collected or scheduled.`

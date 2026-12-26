@@ -227,7 +227,7 @@ describe('seed profiles', () => {
     process.env.SEED_PROFILE = 'dev';
     await setup.seedDefaultData(ctx, repos);
     expect(await getStudio(ctx, repos)).toMatchObject({ name: 'DEV LOCAL STUDIO' });
-    expect(await repos.members.findById(ctx, 'MEM-2001')).toMatchObject({ email: 'alex@dev.test' });
+    expect(await repos.members.findById(ctx, 'MEM-2001')).toMatchObject({ email: 'aarav@dev.test' });
     expect(await repos.classes.count(ctx)).toBe(3);
   });
 });

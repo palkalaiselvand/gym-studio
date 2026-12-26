@@ -13,6 +13,7 @@ const TIERS = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'] as const satisfies 
 const STATUSES = ['active', 'pending', 'expired', 'suspended', 'cancelled', 'frozen'] as const satisfies ReadonlyArray<MembershipInfo['status']>;
 const PAYMENT_STATUSES = ['paid', 'pending', 'overdue'] as const satisfies ReadonlyArray<MembershipInfo['paymentStatus']>;
 const STAFF_ROLES = ['staff', 'franchise-owner'] as const;
+const INDIA_ONLY = 'Gym Studio is available for studios in India only';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /** Text of `min` to `max` characters after trimming. */
@@ -93,7 +94,8 @@ export const enrollmentSchema = object({
   channel: z.enum(['WEB', 'MOBILE_APP', 'KIOSK', 'SALES_REP', 'AGGREGATOR_HANDOFF'], 'Select a supported enrollment channel').default('WEB'),
   guardianName: text(0, 100, GUARDIAN_MESSAGE).default(''),
   guardianSignature: text(0, 100, GUARDIAN_MESSAGE).default(''),
-  referralCode: text(0, 40, 'That referral code is not valid').default('')
+  referralCode: text(0, 40, 'That referral code is not valid').default(''),
+  waiverVersion: text(1, 40, 'The waiver version is not valid').optional()
 }).superRefine((enrollment, context) => {
   if (!sameName(enrollment.signerName, enrollment.name)) {
     context.addIssue({ code: 'custom', path: ['signerName'], message: SIGNER_MESSAGE });
@@ -371,7 +373,7 @@ const line = (label: string) => z.string(`Enter the ${label} as text`).trim().ma
 const locationFields = {
   timezone: z.string(TIME_ZONE_MESSAGE).refine(isTimeZone, TIME_ZONE_MESSAGE),
   address: line('address'),
-  cityStateZip: line('city, state, and postal code'),
+  cityStateZip: line('city, state, and PIN code'),
   phone: line('phone number'),
   email: z.union([z.literal(''), email], 'Enter a valid email address'),
   hours: object({ weekdays: line('weekday hours'), saturday: line('Saturday hours'), sunday: line('Sunday hours') })
@@ -408,7 +410,7 @@ export const newTenantSchema = object({
     name: locationName,
     address: locationFields.address.default(''),
     timezone: locationFields.timezone,
-    countryCode: z.enum(COUNTRIES.map(({ code }) => code) as [string, ...string[]], 'Choose the studio’s country from the list')
+    countryCode: z.enum(COUNTRIES.map(({ code }) => code) as [string, ...string[]], INDIA_ONLY).default('IN')
   }),
   ownerEmail: email.toLowerCase()
 });
@@ -420,6 +422,36 @@ export const staffInviteSchema = object({
 
 export const acceptInviteSchema = object({
   password: password('Choose a password of 12 to 128 characters')
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Membership pricing and the waiver (India setup)
+
+const GSTIN = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const GSTIN_MESSAGE = 'Enter the 15-character GSTIN, like 29ABCDE1234F1Z5, or leave it empty';
+const PRICE_MESSAGE = 'Enter each monthly price in whole rupees, from 0 to 1,00,000';
+
+const membershipPlan = object({
+  id: z.enum(TIERS, 'Each plan must be one of the five tiers'),
+  name: text(2, 40, 'Give each plan a name of 2 to 40 characters'),
+  monthlyPrice: z.number(PRICE_MESSAGE).int(PRICE_MESSAGE).min(0, PRICE_MESSAGE).max(100_000, PRICE_MESSAGE),
+  description: text(0, 200, 'Keep each plan’s description to 200 characters'),
+  perks: z.array(text(1, 100, 'Keep each perk to 100 characters'), 'List each plan’s perks').max(10, 'List up to 10 perks for each plan'),
+  offered: z.boolean('Say whether each plan is offered')
+});
+
+export const membershipPricingSchema = object({
+  plans: z.array(membershipPlan, 'Send the five plans').length(TIERS.length, 'Send each of the five plans once')
+    .refine((plans) => new Set(plans.map(({ id }) => id)).size === TIERS.length, 'Send each of the five plans once')
+    .refine((plans) => plans.some(({ offered }) => offered), 'Offer at least one plan'),
+  gstin: z.preprocess(
+    (value) => typeof value === 'string' ? value.trim().toUpperCase() || null : value,
+    z.string(GSTIN_MESSAGE).regex(GSTIN, GSTIN_MESSAGE).nullable()
+  ).default(null)
+});
+
+export const waiverSchema = object({
+  text: text(50, 10_000, 'Write the waiver in 50 to 10,000 characters')
 });
 
 const SETUP_STEPS = ['branding', 'plans', 'waiver', 'staff'] as const satisfies readonly SetupStep[];

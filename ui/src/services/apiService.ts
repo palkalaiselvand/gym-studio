@@ -21,6 +21,9 @@ import type {
   RoamingTerms,
   AccessVerification,
   OfferingPolicy,
+  MembershipPricing,
+  MembershipPricingUpdate,
+  StudioWaiver,
   PtCreditGrant,
   PtSessionRequest,
   PtSessionView,
@@ -509,6 +512,12 @@ export const apiService = {
   // Recovery slots, personal training, and the no-show policy (#72).
   getMyOfferings: (): Promise<MemberOfferings> => getJson('/offerings/me'),
   getMemberOfferings: (memberId: string): Promise<MemberOfferings> => getJson(`/offerings/members/${encodeURIComponent(memberId)}`),
+  /** The studio's five tiers, rupee prices (GST included), and GSTIN. */
+  getMembershipPricing: (): Promise<MembershipPricing> => getJson('/membership-plans'),
+  saveMembershipPricing: (pricing: MembershipPricingUpdate): Promise<MembershipPricing> => sendJson('PUT', '/membership-plans', pricing),
+  /** The studio's own waiver (admins). */
+  getStudioWaiver: (): Promise<StudioWaiver> => getJson('/waiver'),
+  saveStudioWaiver: (text: string): Promise<StudioWaiver> => sendJson('PUT', '/waiver', { text }),
   getOfferingPolicy: (): Promise<OfferingPolicy> => getJson('/offerings/policy'),
   saveOfferingPolicy: (policy: OfferingPolicy): Promise<OfferingPolicy> => sendJson('PUT', '/offerings/policy', policy),
   getRecoveryServices: (): Promise<RecoveryService[]> => getJson('/offerings/recovery'),

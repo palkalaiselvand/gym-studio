@@ -1,9 +1,18 @@
 import React, { useState, useEffect } from 'react';
 import { useBranding } from '../../branding/branding';
 import { X, UserPlus, Save, Sparkles } from 'lucide-react';
-import type { Member, MembershipTier, MembershipStatus, PaymentStatus } from '../../types';
-import { TIER_CONFIG } from '../../data/tiers';
+import type { Member, MembershipPlan, MembershipTier, MembershipStatus, PaymentStatus } from '../../types';
+import { apiService } from '../../services/apiService';
 import { addMonths } from '../../utils/dates';
+
+const TIERS: MembershipTier[] = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'];
+
+/** A tier's description and first perks, for the form's preview. */
+function planHighlights(plan: MembershipPlan | undefined): string {
+  if (!plan) return 'Loading the studio’s plans…';
+  const perks = plan.perks.slice(0, 2).join(', ');
+  return [plan.description, perks && `Includes ${perks}${plan.perks.length > 2 ? '…' : ''}`].filter(Boolean).join(' ');
+}
 
 interface MemberModalProps {
   isOpen: boolean;
@@ -36,6 +45,21 @@ export const MemberModal: React.FC<MemberModalProps> = ({
   const [emergencyRelation, setEmergencyRelation] = useState('');
   const [notes, setNotes] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
+  /** The studio's tiers, for each tier's name, price, and perks; null until they load. */
+  const [plans, setPlans] = useState<MembershipPlan[] | null>(null);
+  const [plansError, setPlansError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let current = true;
+    setPlansError('');
+    apiService.getMembershipPricing()
+      .then((pricing) => { if (current) setPlans(pricing.plans); })
+      .catch((error: unknown) => {
+        if (current) setPlansError(error instanceof Error ? error.message : 'Please try again.');
+      });
+    return () => { current = false; };
+  }, [isOpen]);
 
   useEffect(() => {
     if (memberToEdit) {
@@ -93,12 +117,17 @@ export const MemberModal: React.FC<MemberModalProps> = ({
     if (!startDate) errs.startDate = 'Start date is required';
     if (!endDate) errs.endDate = 'End date is required';
 
+    // A member who keeps their tier keeps the price and perks they signed up for; a new tier takes the studio's.
+    const keepsTier = memberToEdit?.membership.tier === tier;
+    const plan = plans?.find(({ id }) => id === tier);
+    if (!keepsTier && !plan) errs.tier = 'The studio’s plans could not be loaded, so the price of this tier is unknown. Close this form and try again.';
+
     if (Object.keys(errs).length > 0) {
       setErrors(errs);
       return;
     }
-
-    const tierInfo = TIER_CONFIG[tier] || TIER_CONFIG.Gold;
+    const pricePerMonth = keepsTier ? memberToEdit!.membership.pricePerMonth : plan!.monthlyPrice;
+    const perks = keepsTier ? memberToEdit!.membership.perks : plan!.perks;
 
     const memberPayload: Partial<Member> = {
       ...(memberToEdit ? { id: memberToEdit.id } : {}),
@@ -116,10 +145,10 @@ export const MemberModal: React.FC<MemberModalProps> = ({
         status,
         startDate,
         endDate,
-        pricePerMonth: tierInfo.monthlyPrice,
+        pricePerMonth,
         paymentStatus,
         autoRenew,
-        perks: tierInfo.perks,
+        perks,
         notes
       }
     };
@@ -200,12 +229,12 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                   value={tier}
                   onChange={(e) => setTier(e.target.value as MembershipTier)}
                 >
-                  <option value="Basic">Basic ({money(TIER_CONFIG.Basic.monthlyPrice)}/mo)</option>
-                  <option value="Silver">Silver ({money(TIER_CONFIG.Silver.monthlyPrice)}/mo)</option>
-                  <option value="Gold">Gold ({money(TIER_CONFIG.Gold.monthlyPrice)}/mo)</option>
-                  <option value="Platinum">Platinum ({money(TIER_CONFIG.Platinum.monthlyPrice)}/mo)</option>
-                  <option value="VIP">VIP All-Inclusive ({money(TIER_CONFIG.VIP.monthlyPrice)}/mo)</option>
+                  {TIERS.map((option) => {
+                    const plan = plans?.find(({ id }) => id === option);
+                    return <option key={option} value={option}>{plan ? `${plan.name} (${money(plan.monthlyPrice)}/mo)${plan.offered ? '' : ' · not offered'}` : option}</option>;
+                  })}
                 </select>
+                {errors.tier && <span role="alert" style={{ color: '#fb7185', fontSize: '0.75rem' }}>{errors.tier}</span>}
               </div>
             </div>
 
@@ -226,7 +255,9 @@ export const MemberModal: React.FC<MemberModalProps> = ({
               <div>
                 <strong style={{ color: 'var(--text-main)' }}>{tier} Plan Highlights:</strong>{' '}
                 <span style={{ color: 'var(--text-secondary)' }}>
-                  {TIER_CONFIG[tier]?.description} Includes {TIER_CONFIG[tier]?.perks.slice(0, 2).join(', ')}...
+                  {plansError
+                    ? `The studio’s plans could not be loaded. ${plansError}`
+                    : planHighlights(plans?.find(({ id }) => id === tier))}
                 </span>
               </div>
             </div>

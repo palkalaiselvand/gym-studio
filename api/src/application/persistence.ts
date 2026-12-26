@@ -40,6 +40,7 @@ import type {
   Member,
   NetworkAgreement,
   NetworkVisit,
+  MembershipPricingUpdate,
   OfferingPolicy,
   OrientationRequest,
   Perk,
@@ -451,6 +452,19 @@ export interface TenantSettingsRepository {
   /** The no-show policy (#72), or null when the studio keeps the default. */
   getOfferingPolicy(ctx: TenantContext): Promise<OfferingPolicy | null>;
   saveOfferingPolicy(ctx: TenantContext, policy: OfferingPolicy): Promise<void>;
+  /** The studio's membership tiers, prices, and GSTIN, or null when it keeps the defaults. */
+  getMembershipPricing(ctx: TenantContext): Promise<MembershipPricingUpdate | null>;
+  saveMembershipPricing(ctx: TenantContext, pricing: MembershipPricingUpdate): Promise<void>;
+  /** The studio's own waiver, or null when it keeps the default text. */
+  getWaiver(ctx: TenantContext): Promise<StoredWaiver | null>;
+  saveWaiver(ctx: TenantContext, waiver: StoredWaiver): Promise<void>;
+}
+
+/** A studio's own waiver text, with the version new enrollments record. */
+export interface StoredWaiver {
+  version: string;
+  text: string;
+  updatedAt: string;
 }
 
 export interface AccessPassRepository {

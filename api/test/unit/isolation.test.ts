@@ -52,6 +52,10 @@ const ROUTES: Record<string, string> = {
   'POST /api/auth/invites': 'invites into B only, even with an email A uses',
   'DELETE /api/auth/invites/:id': 'leaves A\'s invitation working',
   'GET /api/setup': 'B\'s own checklist, not A\'s',
+  'GET /api/membership-plans': 'B\'s own plans and GSTIN, not A\'s',
+  'PUT /api/membership-plans': 'saves B\'s plans only',
+  'GET /api/waiver': 'B\'s own waiver, not A\'s',
+  'PUT /api/waiver': 'saves B\'s waiver only',
   'PUT /api/setup': 'saves B\'s checklist only',
   'GET /api/auth/me': 'session: answers for the session\'s own tenant (session-tenant.test.ts)',
   'POST /api/auth/logout': 'session: ends the session in its own tenant (session-tenant.test.ts)',
@@ -107,8 +111,8 @@ const ROUTES: Record<string, string> = {
   'GET /api/public/t/:slug/studio': 'B\'s address: B\'s studio, not A\'s',
   'GET /api/public/t/:slug/classes': 'B\'s address: none of A\'s classes',
   'GET /api/public/t/:slug/facility/assets': 'B\'s address: none of A\'s assets',
-  'GET /api/public/t/:slug/enrollments/plans': 'public: the same catalog for every tenant until 6.4',
-  'GET /api/public/t/:slug/enrollments/waiver': 'public: the same waiver for every tenant until 6.4',
+  'GET /api/public/t/:slug/enrollments/plans': 'B\'s address: B\'s plans and prices, not A\'s',
+  'GET /api/public/t/:slug/enrollments/waiver': 'B\'s address: B\'s waiver, not A\'s',
   'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)',
   'GET /api/public/t/:slug/referrals/:code': 'loyalty: A\'s code is not valid at B',
   'GET /api/loyalty/me': 'loyalty: B\'s member sees only their own points',
@@ -599,6 +603,24 @@ function isolationCases(): void {
     expect((await aAdmin.get('/api/setup')).body.data).toEqual({ done: [], dismissed: false });
     expect((await bAdmin.get('/api/setup')).body.data).toEqual({ done: ['branding'], dismissed: true });
     expect((await bAdmin.put('/api/setup', { done: [], dismissed: false })).status).toBe(200);
+  });
+
+  it('keeps plans, prices, the GSTIN, and the waiver apart: B\'s changes reach neither A\'s admin nor A\'s join page', async () => {
+    const aSlug = (await repos.tenants.findById(server.ctx.tenantId))!.slug;
+    const aPlans = (await aAdmin.get('/api/membership-plans')).body.data;
+    const aWaiver = (await aAdmin.get('/api/waiver')).body.data;
+    const bPlans = aPlans.plans.map((plan: { monthlyPrice: number }) => ({ ...plan, monthlyPrice: plan.monthlyPrice + 1 }));
+    expect((await bAdmin.put('/api/membership-plans', { plans: bPlans, gstin: '29ABCDE1234F1Z5' })).status).toBe(200);
+    expect((await bAdmin.put('/api/waiver', { text: 'Tenant B waiver. '.repeat(5) })).status).toBe(200);
+    expect((await aAdmin.get('/api/membership-plans')).body.data).toEqual(aPlans);
+    expect((await aAdmin.get('/api/waiver')).body.data).toEqual(aWaiver);
+    expect((await bMember.get('/api/membership-plans')).body.data.gstin).toBe('29ABCDE1234F1Z5');
+    const visitor = new ApiClient(server.baseUrl);
+    expect((await visitor.get(`/api/public/t/${aSlug}/enrollments/plans`)).body.data[0].gst).toBeNull();
+    expect((await visitor.get(`${B}/enrollments/plans`)).body.data[0]).toMatchObject({ monthlyPrice: bPlans[0].monthlyPrice, gst: { gstin: '29ABCDE1234F1Z5' } });
+    expect((await visitor.get(`/api/public/t/${aSlug}/enrollments/waiver`)).body.data.version).toBe(aWaiver.version);
+    expect((await visitor.get(`${B}/enrollments/waiver`)).body.data.text).toMatch(/^Tenant B waiver/);
+    expect((await bAdmin.put('/api/membership-plans', { plans: aPlans.plans, gstin: null })).status).toBe(200);
   });
 
   it('refuses A\'s access pass to B\'s staff', async () => {

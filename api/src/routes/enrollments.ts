@@ -6,31 +6,15 @@ import { claimMember } from '../application/plans.js';
 import { newReferral, normalizedCode, referrerFor } from '../application/loyalty.js';
 import { createMemberAccount, startSession, tenantContext } from '../auth.js';
 import { formatMoney, getBranding } from '../branding.js';
-import type { Member, MembershipTier } from '../types.js';
+import { enrollmentPlans, pricingOf, waiverOf } from '../application/pricing.js';
+import type { Branding, EnrollmentPlan, EnrollmentWaiver, Member } from '../types.js';
 import { respondToError } from '../http/errors.js';
 import { readBody } from '../http/request.js';
 import { ageOn, enrollmentSchema } from '../http/schemas.js';
 
 const router = Router();
 
-const PLANS: Array<{
-  id: MembershipTier;
-  name: string;
-  monthlyPrice: number;
-  description: string;
-  perks: string[];
-}> = [
-  { id: 'Basic', name: 'Basic', monthlyPrice: 49, description: 'Essential gym floor access for independent training.', perks: ['Standard gym floor access', 'Locker room and showers', 'Workout tracking app'] },
-  { id: 'Silver', name: 'Silver', monthlyPrice: 69, description: 'Floor access plus group classes and weekend sauna.', perks: ['All open-hours gym access', 'Weekend group fitness classes', 'Weekend sauna access', 'Initial fitness appraisal'] },
-  { id: 'Gold', name: 'Gold', monthlyPrice: 89, description: 'Full studio access with group classes and sauna.', perks: ['All-hours studio access', 'Unlimited group fitness classes', 'Daily sauna access', 'Quarterly trainer consultation'] },
-  { id: 'Platinum', name: 'Platinum', monthlyPrice: 129, description: '24/7 access with recovery, personal training, and guest passes.', perks: ['24/7 facility access', 'Sauna and cold plunge', 'Two monthly trainer sessions', 'Priority class booking', 'Two monthly guest passes'] },
-  { id: 'VIP', name: 'VIP', monthlyPrice: 199, description: 'All-inclusive access with private coaching and wellness services.', perks: ['24/7 all-inclusive access', 'Private locker and laundry', 'Weekly personal training', 'Nutrition coaching', 'Unlimited guest passes'] }
-];
-
 const EMAIL_TAKEN = 'An account already exists for this email address';
-const WAIVER_VERSION = 'demo-v1';
-const WAIVER_TEXT =
-  'I understand that exercise involves physical exertion and inherent risks. I will use equipment responsibly, follow studio safety instructions, and stop exercising if I experience concerning symptoms. I understand this sample waiver has not been reviewed by legal counsel and is not a substitute for a jurisdiction-specific agreement.';
 
 function addOneMonth(dateText: string): string {
   const date = new Date(`${dateText}T00:00:00.000Z`);
@@ -67,16 +51,31 @@ function normalizedPhone(value: string): string {
   return value.replace(/\D/g, '');
 }
 
-export function listPlans(_req: Request, res: Response) {
-  res.json({ success: true, data: PLANS });
+/** GET /api/public/t/{slug}/enrollments/plans: the plans the studio offers, GST included. */
+export async function listPlans(req: Request, res: Response) {
+  try {
+    res.json({ success: true, data: enrollmentPlans(await pricingOf(tenantContext(req), repositories())) });
+  } catch (error) {
+    respondToError(req, res, error, 'The membership plans could not be loaded');
+  }
 }
 
+/** GET /api/public/t/{slug}/enrollments/waiver: the waiver new members accept. */
+export async function getWaiver(req: Request, res: Response) {
+  try {
+    const { version, text, legalReviewRequired }: EnrollmentWaiver = await waiverOf(tenantContext(req), repositories());
+    res.json({ success: true, data: { version, text, legalReviewRequired } });
+  } catch (error) {
+    respondToError(req, res, error, 'The waiver could not be loaded');
+  }
+}
 
-export function getWaiver(_req: Request, res: Response) {
-  res.json({
-    success: true,
-    data: { version: WAIVER_VERSION, text: WAIVER_TEXT, legalReviewRequired: true }
-  });
+/** The contract's price sentence, with the GST the price holds when the studio is registered. */
+function priceTerms(plan: EnrollmentPlan, branding: Branding): string {
+  const price = formatMoney(plan.monthlyPrice, branding);
+  return plan.gst
+    ? `${price} per month, including ${formatMoney(plan.gst.amount, branding)} GST at ${plan.gst.rate}% (GSTIN ${plan.gst.gstin})`
+    : `${price} per month`;
 }
 
 
@@ -99,12 +98,19 @@ export async function enroll(req: Request, res: Response) {
     }
     const enrollment = readBody(req, enrollmentSchema);
     const { name, phone, password, startDate, channel, parqResponses } = enrollment;
-    const plan = PLANS.find(({ id }) => id === enrollment.planId)!;
     const signer = enrollment.signerName;
     const isMinor = ageOn(enrollment.dateOfBirth, new Date().toISOString().slice(0, 10)) < 18;
     const guardian = isMinor ? enrollment.guardianName : null;
 
     const ctx = tenantContext(req);
+    const [pricing, waiver] = await Promise.all([pricingOf(ctx, repositories()), waiverOf(ctx, repositories())]);
+    const plan = enrollmentPlans(pricing).find(({ id }) => id === enrollment.planId);
+    if (!plan) {
+      return res.status(400).json({ success: false, error: 'The studio does not offer that plan; choose another' });
+    }
+    if (enrollment.waiverVersion !== undefined && enrollment.waiverVersion !== waiver.version) {
+      return res.status(409).json({ success: false, error: 'The studio has updated its waiver. Read the new waiver and accept it again.' });
+    }
     const normalizedEmail = enrollment.email;
     const existingMembers: Member[] = await repositories().members.list(ctx);
     if (existingMembers.some((member) => member.email.trim().toLocaleLowerCase() === normalizedEmail)) {
@@ -127,17 +133,18 @@ export async function enroll(req: Request, res: Response) {
     const memberId = `MEM-${randomUUID().slice(0, 8).toUpperCase()}`;
     const signedAt = new Date().toISOString();
     const flagged = Object.values(parqResponses).includes(true);
-    const waiverHash = createHash('sha256').update(`${WAIVER_VERSION}\n${WAIVER_TEXT}`).digest('hex');
+    const waiverHash = createHash('sha256').update(`${waiver.version}\n${waiver.text}`).digest('hex');
     const endDate = addOneMonth(startDate);
     const branding = await getBranding(ctx);
-    const contractTerms = `You selected the ${plan.name} plan at ${formatMoney(plan.monthlyPrice, branding)} per month, beginning ${startDate}. This is a plan selection only. No payment method has been collected, no charge will be made, and your membership will remain pending until payment setup and studio activation are completed.`;
+    const contractTerms = `You selected the ${plan.name} plan at ${priceTerms(plan, branding)}, beginning ${startDate}. This is a plan selection only. No payment method has been collected, no charge will be made, and your membership will remain pending until payment setup and studio activation are completed.`;
     const contractSnapshot = {
       memberId,
       planId: plan.id,
       monthlyPrice: plan.monthlyPrice,
+      gst: plan.gst ?? null,
       startDate,
       endDate,
-      waiverVersion: WAIVER_VERSION,
+      waiverVersion: waiver.version,
       waiverContentHash: waiverHash,
       terms: contractTerms,
       signer,
@@ -146,7 +153,7 @@ export async function enroll(req: Request, res: Response) {
     };
     const contractHash = createHash('sha256').update(JSON.stringify(contractSnapshot)).digest('hex');
     const waiverSignatureHash = createHash('sha256')
-      .update(JSON.stringify({ version: WAIVER_VERSION, signer, signedAt, contentHash: waiverHash, contractHash }))
+      .update(JSON.stringify({ version: waiver.version, signer, signedAt, contentHash: waiverHash, contractHash }))
       .digest('hex');
 
     const member: Member = {
@@ -196,7 +203,7 @@ export async function enroll(req: Request, res: Response) {
         planId: plan.id,
         status: 'PENDING_PAYMENT',
         waiver: {
-          version: WAIVER_VERSION,
+          version: waiver.version,
           signedAt,
           signer,
           contentHash: waiverHash,

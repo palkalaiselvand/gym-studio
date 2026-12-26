@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.1';
+export type ApiContractVersion = '3.2';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -94,6 +94,8 @@ export interface MembershipPlanChange {
   tier: MembershipTier;
   effectiveDate: string;
   requestedAt: string;
+  /** The studio's monthly price for the new tier when the change was requested; it applies from `effectiveDate`. */
+  pricePerMonth?: number;
 }
 
 export interface MembershipRetentionEvent {
@@ -205,18 +207,66 @@ export interface PublicBranding extends Branding {
   isDemo: boolean;
 }
 
+/** The GST that a GST-inclusive price holds, when the studio is registered for GST. */
+export interface GstBreakup {
+  /** Percent, for example 18. */
+  rate: number;
+  /** The GST part of the price, in rupees, rounded to paise. */
+  amount: number;
+  /** The studio's GST identification number. */
+  gstin: string;
+}
+
+/** A plan that new members can join (the public join page): only the plans the studio offers. */
 export interface EnrollmentPlan {
   id: MembershipTier;
   name: string;
+  /** In rupees, GST included. */
   monthlyPrice: number;
   description: string;
   perks: string[];
+  /** Set when the studio has a GSTIN; null when it does not charge GST. */
+  gst?: GstBreakup | null;
+}
+
+/** One of the studio's five membership tiers, as the studio set it. */
+export interface MembershipPlan {
+  id: MembershipTier;
+  name: string;
+  /** In whole rupees a month, GST included. */
+  monthlyPrice: number;
+  description: string;
+  perks: string[];
+  /** Whether new members can join it and current members can switch to it. */
+  offered: boolean;
+}
+
+/** GET and PUT /api/membership-plans: the studio's tiers, in tier order, and its GST registration. */
+export interface MembershipPricing {
+  plans: MembershipPlan[];
+  /** The studio's GSTIN, or null when it is not registered for GST. */
+  gstin: string | null;
+  /** The GST percent that prices include when the studio has a GSTIN. */
+  gstRate: number;
+}
+
+/** What an admin sends to PUT /api/membership-plans. */
+export interface MembershipPricingUpdate {
+  plans: MembershipPlan[];
+  gstin: string | null;
 }
 
 export interface EnrollmentWaiver {
   version: string;
   text: string;
+  /** True for the sample text, which needs a lawyer's review; false once the studio has written its own. */
   legalReviewRequired: boolean;
+}
+
+/** GET and PUT /api/waiver (admin): the studio's own waiver. Saving new text gives it a new version. */
+export interface StudioWaiver extends EnrollmentWaiver {
+  /** When an admin last saved it, or null for the default text. */
+  updatedAt: string | null;
 }
 
 export interface EnrollmentSubmission {
@@ -241,6 +291,8 @@ export interface EnrollmentSubmission {
   guardianSignature?: string;
   /** Another member's referral code (#74). */
   referralCode?: string;
+  /** The waiver version the person read; the enrollment is refused if the studio has changed it since. */
+  waiverVersion?: string;
 }
 
 export interface EnrollmentResult {

@@ -45,7 +45,6 @@ export const NewTenant: React.FC = () => {
   const [locationName, setLocationName] = useState('Main studio');
   const [address, setAddress] = useState('');
   const [timezone, setTimezone] = useState(DEFAULT_TIME_ZONE);
-  const [countryCode, setCountryCode] = useState('IN');
   const [ownerEmail, setOwnerEmail] = useState('');
   const [limits, setLimits] = useState<Record<keyof PlanLimits, string>>({ maxSeats: '', maxLocations: '', maxActiveMembers: '' });
   const [created, setCreated] = useState<CreatedTenant | null>(null);
@@ -58,7 +57,7 @@ export const NewTenant: React.FC = () => {
     void run(async () => {
       const limit = (text: string) => text === '' ? null : Number(text);
       setCreated(await platformService.createTenant({
-        name, slug: studioAddress, planCode, ownerEmail, location: { name: locationName, address, timezone, countryCode },
+        name, slug: studioAddress, planCode, ownerEmail, location: { name: locationName, address, timezone, countryCode: COUNTRIES[0].code },
         overrides: { maxSeats: limit(limits.maxSeats), maxLocations: limit(limits.maxLocations), maxActiveMembers: limit(limits.maxActiveMembers) }
       }));
     });
@@ -104,12 +103,7 @@ export const NewTenant: React.FC = () => {
         <div className="pc-fields">
           <label>Location name<input value={locationName} onChange={(event) => setLocationName(event.target.value)} minLength={2} maxLength={100} required /></label>
           <label>Street address<input value={address} onChange={(event) => setAddress(event.target.value)} maxLength={200} /></label>
-          <label>
-            Country
-            <select value={countryCode} onChange={(event) => setCountryCode(event.target.value)}>
-              {COUNTRIES.map((country) => <option key={country.code} value={country.code}>{country.name} ({country.currency})</option>)}
-            </select>
-          </label>
+          <p>Country: India. Studios show prices in rupees.</p>
           <label>
             Time zone
             <select value={timezone} onChange={(event) => setTimezone(event.target.value)}>

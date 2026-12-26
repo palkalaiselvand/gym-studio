@@ -1,12 +1,5 @@
+import { defaultTierPrice, TIER_ORDER } from './application/pricing.js';
 import type { Member, MembershipTier } from './types.js';
-
-const TIER_PRICE_MAP: Record<MembershipTier, number> = {
-  Basic: 49,
-  Silver: 69,
-  Gold: 89,
-  Platinum: 129,
-  VIP: 199
-};
 
 export function hasStudioAccess(member: Member, today = new Date().toISOString().slice(0, 10)): boolean {
   const reconciled = reconcileMemberLifecycle(member, today);
@@ -29,11 +22,7 @@ export function addCalendarDays(dateText: string, days: number): string {
 }
 
 export function getMembershipTierRank(tier: MembershipTier): number {
-  return Object.keys(TIER_PRICE_MAP).indexOf(tier);
-}
-
-export function getMembershipTierPrice(tier: MembershipTier): number {
-  return TIER_PRICE_MAP[tier];
+  return TIER_ORDER.indexOf(tier);
 }
 
 export function addMembershipMonths(dateText: string, months: number): string {
@@ -67,7 +56,9 @@ export function reconcileMemberLifecycle(member: Member, today = new Date().toIS
 
   if (membership.pendingPlanChange && membership.pendingPlanChange.effectiveDate <= today) {
     membership.tier = membership.pendingPlanChange.tier;
-    membership.pricePerMonth = getMembershipTierPrice(membership.pendingPlanChange.tier);
+    // The price the studio charged for the tier when the change was scheduled; a change saved before studios set
+    // their own prices has none, so it takes the default price.
+    membership.pricePerMonth = membership.pendingPlanChange.pricePerMonth ?? defaultTierPrice(membership.pendingPlanChange.tier);
     membership.pendingPlanChange = undefined;
     membership.pendingDowngradeTier = null;
     changed = true;

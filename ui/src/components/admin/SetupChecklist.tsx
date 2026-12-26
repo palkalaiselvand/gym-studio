@@ -11,9 +11,9 @@ interface Step {
 }
 
 const STEPS: Step[] = [
-  { id: 'branding', title: 'Set your brand and currency', detail: 'Your studio’s name, logo, colours, country, and currency.', action: 'Open branding' },
-  { id: 'plans', title: 'Review the membership plans', detail: 'The plans and prices new members see when they join. Open the join page to check them.', action: 'Open the join page' },
-  { id: 'waiver', title: 'Review the waiver', detail: 'The waiver every new member accepts on the join page.' },
+  { id: 'branding', title: 'Set your brand', detail: 'Your studio’s name, logo, and colours. Prices show in rupees.', action: 'Open branding' },
+  { id: 'plans', title: 'Set your membership plans', detail: 'The plans and rupee prices new members see when they join, and your GSTIN if you charge GST.', action: 'Open plans & pricing' },
+  { id: 'waiver', title: 'Write your waiver', detail: 'The waiver every new member accepts on the join page. Start from the sample text.', action: 'Open the waiver' },
   { id: 'staff', title: 'Invite your team', detail: 'Each person chooses their own password from their invitation link.', action: 'Open team access' }
 ];
 

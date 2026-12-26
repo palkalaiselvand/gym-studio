@@ -35,6 +35,8 @@ Each list holds the records as the API returns them elsewhere (`contract/api-con
 | `perks`, `loyaltyEntries`, `perkCoupons`, `referralCodes`, `referrals` | The perk catalog, points, coupons, and referrals (#74) |
 | `recoveryServices`, `recoveryBookings`, `ptCreditEntries`, `ptSessions` | Recovery slots and personal training (#72) |
 | `offeringPolicy` | The no-show and late-cancellation policy, when the studio set one |
+| `membershipPricing` | The studio's membership tiers (name, monthly price in rupees with GST included, description, perks, whether offered) and its GSTIN, when the studio set them |
+| `waiver` | The studio's own waiver text and version, when the studio set one |
 | `roamingRules`, `networkVisits`, `networkAgreements` | Roaming rules, the usage ledger, and the studio's copies of its agreements with other studios (#75). A partner's member appears only by reference. |
 | `orientationRequests` | Orientation requests |
 | `userAccounts` | Staff and member sign-ins: id, email, role, member, studio, assigned locations (#76), active, created. Never a password hash. |

@@ -61,8 +61,8 @@ describe('templates', () => {
   it('are listed with their versions and locations', async () => {
     const response = await sales.get(`${DEMOS}/templates`);
     expect(response.body.data).toEqual([
-      expect.objectContaining({ id: 'boutique-studio', version: 1, name: 'Boutique studio, single location', locations: 1 }),
-      expect.objectContaining({ id: 'multi-location-chain', version: 1, name: 'Multi-location chain', locations: 3 })
+      expect.objectContaining({ id: 'boutique-studio', version: 2, name: 'Boutique studio, single location', locations: 1 }),
+      expect.objectContaining({ id: 'multi-location-chain', version: 2, name: 'Multi-location chain', locations: 3 })
     ]);
   });
 });
@@ -76,13 +76,13 @@ describe('creating a demo', () => {
     const { tenant, credentials, url } = access;
     expect(tenant).toMatchObject({
       isDemo: true, planCode: 'ENTERPRISE', status: 'active', name: 'Acme Fitness (demo)', slug: expect.stringMatching(/^demo-[0-9a-f]{8}$/),
-      demo: { templateId: 'boutique-studio', templateVersion: 1, prospect: 'Acme Fitness', createdBy: 'PLU-DEMO-SALES', createdByEmail: SALES.email }
+      demo: { templateId: 'boutique-studio', templateVersion: 2, prospect: 'Acme Fitness', createdBy: 'PLU-DEMO-SALES', createdByEmail: SALES.email }
     });
     expect(Date.parse(tenant.demo!.expiresAt) - started).toBeGreaterThan(14 * DAY - 60_000);
     expect(url).toBe(`/t/${tenant.slug}`);
     expect(credentials.map((item) => item.role)).toEqual(['admin', 'staff', 'member']);
     expect(credentials.every((item) => item.email.endsWith(`@${tenant.slug}.example`) && item.password.length >= 16)).toBe(true);
-    expect(await newest()).toMatchObject({ action: 'demo.created', outcome: 'success', tenantId: tenant.id, actorPlatformUserId: 'PLU-DEMO-SALES', details: { templateId: 'boutique-studio', templateVersion: 1 } });
+    expect(await newest()).toMatchObject({ action: 'demo.created', outcome: 'success', tenantId: tenant.id, actorPlatformUserId: 'PLU-DEMO-SALES', details: { templateId: 'boutique-studio', templateVersion: 2 } });
     expect(JSON.stringify(await newest())).not.toContain(credentials[0].password);
 
     for (const role of ['admin', 'staff', 'member']) {

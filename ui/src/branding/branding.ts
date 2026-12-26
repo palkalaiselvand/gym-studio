@@ -1,46 +1,9 @@
 import { createContext, useContext } from 'react';
 import type { Branding } from '../types';
 
+// Gym Studio is sold in India only: prices show in rupees with Indian number formatting (₹1,00,000).
 export const COUNTRIES = [
-  { code: 'US', name: 'United States', currency: 'USD', locale: 'en-US' },
-  { code: 'CA', name: 'Canada', currency: 'CAD', locale: 'en-CA' },
-  { code: 'MX', name: 'Mexico', currency: 'MXN', locale: 'es-MX' },
-  { code: 'BR', name: 'Brazil', currency: 'BRL', locale: 'pt-BR' },
-  { code: 'GB', name: 'United Kingdom', currency: 'GBP', locale: 'en-GB' },
-  { code: 'IE', name: 'Ireland', currency: 'EUR', locale: 'en-IE' },
-  { code: 'DE', name: 'Germany', currency: 'EUR', locale: 'de-DE' },
-  { code: 'FR', name: 'France', currency: 'EUR', locale: 'fr-FR' },
-  { code: 'ES', name: 'Spain', currency: 'EUR', locale: 'es-ES' },
-  { code: 'IT', name: 'Italy', currency: 'EUR', locale: 'it-IT' },
-  { code: 'NL', name: 'Netherlands', currency: 'EUR', locale: 'nl-NL' },
-  { code: 'PT', name: 'Portugal', currency: 'EUR', locale: 'pt-PT' },
-  { code: 'CH', name: 'Switzerland', currency: 'CHF', locale: 'de-CH' },
-  { code: 'SE', name: 'Sweden', currency: 'SEK', locale: 'sv-SE' },
-  { code: 'NO', name: 'Norway', currency: 'NOK', locale: 'nb-NO' },
-  { code: 'DK', name: 'Denmark', currency: 'DKK', locale: 'da-DK' },
-  { code: 'PL', name: 'Poland', currency: 'PLN', locale: 'pl-PL' },
-  { code: 'TR', name: 'Turkey', currency: 'TRY', locale: 'tr-TR' },
-  { code: 'AE', name: 'United Arab Emirates', currency: 'AED', locale: 'en-AE' },
-  { code: 'SA', name: 'Saudi Arabia', currency: 'SAR', locale: 'ar-SA' },
-  { code: 'ZA', name: 'South Africa', currency: 'ZAR', locale: 'en-ZA' },
-  { code: 'NG', name: 'Nigeria', currency: 'NGN', locale: 'en-NG' },
-  { code: 'KE', name: 'Kenya', currency: 'KES', locale: 'en-KE' },
-  { code: 'IN', name: 'India', currency: 'INR', locale: 'en-IN' },
-  { code: 'PK', name: 'Pakistan', currency: 'PKR', locale: 'en-PK' },
-  { code: 'BD', name: 'Bangladesh', currency: 'BDT', locale: 'en-BD' },
-  { code: 'LK', name: 'Sri Lanka', currency: 'LKR', locale: 'en-LK' },
-  { code: 'SG', name: 'Singapore', currency: 'SGD', locale: 'en-SG' },
-  { code: 'MY', name: 'Malaysia', currency: 'MYR', locale: 'en-MY' },
-  { code: 'ID', name: 'Indonesia', currency: 'IDR', locale: 'id-ID' },
-  { code: 'PH', name: 'Philippines', currency: 'PHP', locale: 'en-PH' },
-  { code: 'TH', name: 'Thailand', currency: 'THB', locale: 'th-TH' },
-  { code: 'VN', name: 'Vietnam', currency: 'VND', locale: 'vi-VN' },
-  { code: 'JP', name: 'Japan', currency: 'JPY', locale: 'ja-JP' },
-  { code: 'KR', name: 'South Korea', currency: 'KRW', locale: 'ko-KR' },
-  { code: 'CN', name: 'China', currency: 'CNY', locale: 'zh-CN' },
-  { code: 'HK', name: 'Hong Kong', currency: 'HKD', locale: 'en-HK' },
-  { code: 'AU', name: 'Australia', currency: 'AUD', locale: 'en-AU' },
-  { code: 'NZ', name: 'New Zealand', currency: 'NZD', locale: 'en-NZ' }
+  { code: 'IN', name: 'India', currency: 'INR', locale: 'en-IN' }
 ];
 
 export const DEFAULT_BRANDING: Branding = {
@@ -50,9 +13,9 @@ export const DEFAULT_BRANDING: Branding = {
   primaryColor: '#10b981',
   theme: 'dark',
   fontFamily: 'modern',
-  countryCode: 'US',
-  currency: 'USD',
-  locale: 'en-US'
+  countryCode: 'IN',
+  currency: 'INR',
+  locale: 'en-IN'
 };
 
 export function formatMoney(amount: number, branding: Branding): string {

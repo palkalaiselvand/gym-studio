@@ -1,10 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MembershipLifecyclePanel } from '../src/components/member/MembershipLifecyclePanel';
 import { apiService } from '../src/services/apiService';
 import type { Member } from '../src/types';
-import { daysFromToday, makeMember, TODAY } from './helpers';
+import { daysFromToday, makeMember, makePricing, TODAY } from './helpers';
 
 function setup(member: Member) {
   const onMemberChanged = vi.fn();
@@ -12,6 +12,11 @@ function setup(member: Member) {
   render(<MembershipLifecyclePanel member={member} onMemberChanged={onMemberChanged} onToast={onToast} />);
   return { onMemberChanged, onToast };
 }
+
+// Unless a test loads the studio's plans, they cannot be loaded, and the tiers are listed by id.
+beforeEach(() => {
+  vi.spyOn(apiService, 'getMembershipPricing').mockRejectedValue(new Error('Offline'));
+});
 
 const dialog = () => screen.getByRole('form');
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
@@ -127,6 +132,35 @@ describe('plan changes', () => {
     expect(Array.from((screen.getByLabelText('New plan') as HTMLSelectElement).options).map((option) => option.value)).toEqual(['Basic', 'Silver']);
     await userEvent.click(button('Schedule plan change'));
     expect(downgrade).toHaveBeenCalledWith('MEM-T1', 'Silver');
+  });
+
+  it('lists only the plans the studio offers, by the studio\'s names and prices', async () => {
+    vi.spyOn(apiService, 'getMembershipPricing').mockResolvedValue(makePricing((plan) => ({
+      offered: plan.id !== 'Platinum' && plan.id !== 'Silver', name: plan.id === 'Gold' ? 'Gold Plus' : plan.name
+    })));
+    setup(makeMember({}, { tier: 'Gold' }));
+    await waitFor(() => expect(apiService.getMembershipPricing).toHaveBeenCalled());
+    await userEvent.click(await screen.findByRole('button', { name: 'Upgrade plan' }));
+    await waitFor(() => expect(Array.from((screen.getByLabelText('New plan') as HTMLSelectElement).options).map((option) => option.text)).toEqual(['VIP — ₹4,999/month']));
+    await userEvent.click(button('Close'));
+    await userEvent.click(button('Downgrade plan'));
+    expect(Array.from((screen.getByLabelText('New plan') as HTMLSelectElement).options).map((option) => option.text)).toEqual(['Basic — ₹999/month']);
+    await userEvent.click(button('Close'));
+    // The retention offer skips Silver, which the studio no longer offers.
+    await userEvent.click(button('Cancel'));
+    await userEvent.selectOptions(screen.getByLabelText('Why are you leaving?'), 'price');
+    expect(screen.getByText(/Schedule a switch to Basic for your next term/)).toBeInTheDocument();
+  });
+
+  it('offers no upgrade when the studio offers no higher plan, and ignores plans that arrive after closing', async () => {
+    vi.spyOn(apiService, 'getMembershipPricing').mockResolvedValue(makePricing((plan) => ({ offered: plan.id !== 'VIP' })));
+    setup(makeMember({}, { tier: 'Platinum' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Upgrade plan' })).not.toBeInTheDocument());
+    let resolve: (value: ReturnType<typeof makePricing>) => void = () => {};
+    vi.spyOn(apiService, 'getMembershipPricing').mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    const late = render(<MembershipLifecyclePanel member={makeMember()} onMemberChanged={vi.fn()} onToast={vi.fn()} />);
+    late.unmount();
+    await act(async () => { resolve(makePricing()); });
   });
 
   it('shows a scheduled change and cancels it, reporting failures', async () => {

@@ -28,8 +28,9 @@ describe('membership helpers', () => {
 
 describe('branding helpers', () => {
   it('formats whole and fractional amounts in the branding currency, with a plain fallback', () => {
-    expect(formatMoney(49, DEFAULT_BRANDING)).toBe('$49');
-    expect(formatMoney(49.5, DEFAULT_BRANDING)).toBe('$49.50');
+    expect(formatMoney(1499, DEFAULT_BRANDING)).toBe('₹1,499');
+    expect(formatMoney(150000, DEFAULT_BRANDING)).toBe('₹1,50,000');
+    expect(formatMoney(49.5, DEFAULT_BRANDING)).toBe('₹49.50');
     expect(formatMoney(10, { ...DEFAULT_BRANDING, currency: 'NOT-A-CODE' })).toBe('NOT-A-CODE 10');
   });
 
@@ -61,7 +62,7 @@ describe('branding helpers', () => {
     const Probe = () => { context = useBranding(); return null; };
     render(<Probe />);
     expect(context!.branding).toEqual(DEFAULT_BRANDING);
-    expect(context!.money(5)).toBe('$5');
+    expect(context!.money(5)).toBe('₹5');
     expect(context!.setBranding(DEFAULT_BRANDING)).toBeUndefined();
   });
 });

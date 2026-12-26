@@ -2,15 +2,15 @@
   "name": "SAMPLE FITNESS STUDIO",
   "tagline": "High Performance Training, Wellness & Recovery Sanctuary",
   "description": "Sample Fitness Studio is an athletic training facility offering Olympic weightlifting platforms, functional turf zones, recovery suites, and instructor-led classes for every fitness stage.",
-  "address": "450 Ironworks Way, Suite 120",
-  "cityStateZip": "Metro City, NY 10001",
-  "phone": "+1 (555) 010-0100",
+  "address": "4th Floor, Prestige Arcade, 100 Feet Road, Indiranagar",
+  "cityStateZip": "Bengaluru, Karnataka 560038",
+  "phone": "+91 80 4567 8900",
   "email": "hello@sample-fitness-studio.example",
   "website": "https://sample-fitness-studio.example",
   "hours": {
-    "weekdays": "5:00 AM – 11:00 PM (24/7 for Platinum & VIP)",
-    "saturday": "6:00 AM – 10:00 PM",
-    "sunday": "7:00 AM – 8:00 PM"
+    "weekdays": "5:30 AM – 10:30 PM (all day for Platinum & VIP)",
+    "saturday": "6:00 AM – 9:00 PM",
+    "sunday": "7:00 AM – 1:00 PM"
   },
   "amenities": [
     {
@@ -21,7 +21,7 @@
     },
     {
       "name": "Contrast Therapy & Spa",
-      "description": "Nordic cedar sauna, infrared therapy rooms, and 45°F plunge baths for rapid cellular recovery.",
+      "description": "Nordic cedar sauna, infrared therapy rooms, and 7°C plunge baths for rapid cellular recovery.",
       "icon": "Flame",
       "highlight": true
     },
@@ -186,7 +186,7 @@
       "duration": "30 mins",
       "capacity": 1,
       "tier": "Gold",
-      "price": 18,
+      "price": 499,
       "availability": "Mon-Sun · 6:00 AM-9:00 PM"
     },
     {
@@ -196,7 +196,7 @@
       "duration": "15 mins",
       "capacity": 2,
       "tier": "Platinum",
-      "price": 12,
+      "price": 399,
       "availability": "Tue-Sat · 7:00 AM-8:00 PM"
     },
     {
@@ -206,7 +206,7 @@
       "duration": "20 mins",
       "capacity": 4,
       "tier": "Silver",
-      "price": 15,
+      "price": 299,
       "availability": "Daily · 5:00 AM-10:00 PM"
     }
   ],
@@ -215,7 +215,7 @@
       "id": "PT-1",
       "name": "Starter PT Pack",
       "sessions": 4,
-      "price": 199,
+      "price": 4999,
       "description": "Ideal for tuning goals, exercise form, and a measurable training baseline.",
       "expiresIn": "90 days"
     },
@@ -223,7 +223,7 @@
       "id": "PT-2",
       "name": "Performance Coaching Pack",
       "sessions": 8,
-      "price": 379,
+      "price": 8999,
       "description": "Progressive performance plan for members building strength, mobility, and consistency.",
       "expiresIn": "120 days"
     },
@@ -231,7 +231,7 @@
       "id": "PT-3",
       "name": "Executive Priority Coaching",
       "sessions": 12,
-      "price": 549,
+      "price": 12999,
       "description": "High-touch training cadence with schedule planning and ongoing accountability.",
       "expiresIn": "180 days"
     }
@@ -332,12 +332,12 @@
       "id": "ANN-1",
       "title": "New Cold Plunge & Recovery Zone Grand Opening",
       "date": "Oct 01, 2026",
-      "content": "We have upgraded our Finnish sauna with a twin contrast cold plunge tub maintained at a therapeutic 45°F. Complimentary for Platinum and VIP members.",
+      "content": "We have upgraded our Finnish sauna with a twin contrast cold plunge tub maintained at a therapeutic 7°C. Complimentary for Platinum and VIP members.",
       "tag": "Facility"
     },
     {
       "id": "ANN-2",
-      "title": "Autumn 6-Week Functional Fitness Challenge",
+      "title": "Monsoon 6-Week Functional Fitness Challenge",
       "date": "Oct 10, 2026",
       "content": "Registration is now open! Measure progress via InBody body composition scan and complete challenges for exclusive studio apparel.",
       "tag": "Event"
@@ -361,8 +361,8 @@
   "partnerGyms": [
     {
       "id": "GYM-101",
-      "name": "North Loop Athletic Club",
-      "city": "Brooklyn, NY",
+      "name": "Koramangala Strength Club",
+      "city": "Koramangala, Bengaluru",
       "distanceMiles": 3.8,
       "status": "Active",
       "reciprocityRate": "2 visits / 30 days",
@@ -371,8 +371,8 @@
     },
     {
       "id": "GYM-102",
-      "name": "Harbor Strength Collective",
-      "city": "Queens, NY",
+      "name": "Whitefield Athletic Collective",
+      "city": "Whitefield, Bengaluru",
       "distanceMiles": 6.1,
       "status": "Pilot",
       "reciprocityRate": "1 guest + 1 class pass",
@@ -381,8 +381,8 @@
     },
     {
       "id": "GYM-103",
-      "name": "Summit Mobility Lab",
-      "city": "Manhattan, NY",
+      "name": "HSR Mobility Lab",
+      "city": "HSR Layout, Bengaluru",
       "distanceMiles": 9.4,
       "status": "Testing",
       "reciprocityRate": "1 visit / month",

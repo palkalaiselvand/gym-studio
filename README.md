@@ -80,8 +80,8 @@ See [Pillar 8](product%20requirement/08_saas_platform_multitenancy.md), the [roa
 | `GET` | `/api/auth/users` | List staff accounts (admin) |
 | `POST` | `/api/auth/users` | Create a staff or franchise-owner account (admin) |
 | `PATCH` | `/api/auth/users/:id` | Disable/enable or reset a staff account (admin) |
-| `GET` | `/api/public/t/{slug}/enrollments/plans` | Published membership plans and monthly prices |
-| `GET` | `/api/public/t/{slug}/enrollments/waiver` | Current sample waiver text/version (requires legal review) |
+| `GET` | `/api/public/t/{slug}/enrollments/plans` | The plans the studio offers, in rupees with GST included (and the GST part when the studio has a GSTIN) |
+| `GET` | `/api/public/t/{slug}/enrollments/waiver` | The studio's current waiver text and version (the sample text needs legal review) |
 | `POST` | `/api/public/t/{slug}/enrollments` | Save signed enrollment and create a member account; membership remains pending |
 | `GET` | `/api/members` | List members (admin, staff, franchise owner) |
 | `GET` | `/api/members/:id` | Get an authorized member record |

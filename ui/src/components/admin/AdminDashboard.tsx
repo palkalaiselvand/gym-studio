@@ -11,6 +11,7 @@ import {
   CalendarDays,
   MapPin,
   Palette,
+  IndianRupee,
   Wrench,
   Gift,
   Snowflake,
@@ -23,6 +24,7 @@ import { MemberModal } from './MemberModal';
 import { MemberDeleteModal } from './MemberDeleteModal';
 import { TeamAccessPanel } from './TeamAccessPanel';
 import { BrandingPanel } from './BrandingPanel';
+import { PlansPanel } from './PlansPanel';
 import { LocationsPanel } from './LocationsPanel';
 import { FacilityOperationsPanel } from './FacilityOperationsPanel';
 import { FacilityWorkPanel } from './FacilityWorkPanel';
@@ -83,6 +85,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [memberToDelete, setMemberToDelete] = useState<Member | null>(null);
   const [isTeamAccessOpen, setIsTeamAccessOpen] = useState(false);
   const [isBrandingOpen, setIsBrandingOpen] = useState(false);
+  const [isPlansOpen, setIsPlansOpen] = useState(false);
   const [isScheduleOpen, setIsScheduleOpen] = useState(false);
   const [isLocationsOpen, setIsLocationsOpen] = useState(false);
   const [isFacilityWorkOpen, setIsFacilityWorkOpen] = useState(false);
@@ -268,8 +271,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
         )}
         {canManageTeam && (
+          <button className="btn-secondary" onClick={() => setIsPlansOpen((open) => !open)}>
+            <IndianRupee size={16} /><span>{isPlansOpen ? 'Hide plans & pricing' : 'Plans & pricing'}</span>
+          </button>
+        )}
+        {canManageTeam && (
           <button className="btn-secondary" onClick={() => setIsBrandingOpen((open) => !open)}>
-            <Palette size={16} /><span>{isBrandingOpen ? 'Hide branding' : 'Branding & currency'}</span>
+            <Palette size={16} /><span>{isBrandingOpen ? 'Hide branding' : 'Branding'}</span>
           </button>
         )}
       </div>
@@ -278,7 +286,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <SetupChecklist onOpen={(step) => {
           if (step === 'branding') setIsBrandingOpen(true);
           else if (step === 'staff') setIsTeamAccessOpen(true);
-          else onStartEnrollment();
+          else setIsPlansOpen(true);
         }} />
       )}
       {isScheduleOpen && <ClassSchedulePanel canEdit={canManageMembers} onBack={() => setIsScheduleOpen(false)} onToast={onToast} />}
@@ -296,6 +304,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       )}
       {isTeamAccessOpen && canManageTeam && <TeamAccessPanel onBack={() => setIsTeamAccessOpen(false)} />}
       {isLocationsOpen && canManageTeam && <LocationsPanel onBack={() => setIsLocationsOpen(false)} />}
+      {isPlansOpen && canManageTeam && <PlansPanel onBack={() => setIsPlansOpen(false)} />}
       {isBrandingOpen && canManageTeam && <BrandingPanel onBack={() => setIsBrandingOpen(false)} />}
 
       {/* Metrics Row */}

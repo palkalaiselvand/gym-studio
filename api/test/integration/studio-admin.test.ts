@@ -70,14 +70,15 @@ describe('branding', () => {
   it('serves defaults publicly before any change', async () => {
     const response = await new ApiClient(server.baseUrl).get('/api/public/t/studio/branding');
     expect(response.status).toBe(200);
-    expect(response.body.data).toMatchObject({ name: 'Gym Studio', currency: 'USD' });
+    expect(response.body.data).toMatchObject({ name: 'Gym Studio', countryCode: 'IN', currency: 'INR', locale: 'en-IN' });
   });
 
   it('lets an admin save valid branding, which then formats enrollment prices', async () => {
     expect((await admin.put('/api/branding', { ...valid, name: 'x' })).status).toBe(400);
     const saved = await admin.put('/api/branding', valid);
     expect(saved.status, saved.text).toBe(200);
-    expect(saved.body.data).toMatchObject({ name: 'Suite Studio', primaryColor: '#123abc', currency: 'EUR', locale: 'de-DE' });
+    // Gym Studio is sold in India only: another country is ignored.
+    expect(saved.body.data).toMatchObject({ name: 'Suite Studio', primaryColor: '#123abc', countryCode: 'IN', currency: 'INR', locale: 'en-IN' });
     expect((await new ApiClient(server.baseUrl).get('/api/public/t/studio/branding')).body.data.name).toBe('Suite Studio');
     expect((await staff.put('/api/branding', valid)).status).toBe(403);
   });

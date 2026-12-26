@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Download, ImageOff, Palette, Save, Upload } from 'lucide-react';
 import { apiService } from '../../services/apiService';
-import { COUNTRIES, applyBranding, formatMoney, useBranding } from '../../branding/branding';
+import { applyBranding, formatMoney, useBranding } from '../../branding/branding';
 import type { Branding } from '../../types';
 
 interface BrandingPanelProps {
@@ -21,11 +21,6 @@ export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack }) => {
   const update = (changes: Partial<Branding>) => {
     setDraft((current) => ({ ...current, ...changes }));
     setSaved(false);
-  };
-
-  const changeCountry = (code: string) => {
-    const country = COUNTRIES.find((entry) => entry.code === code);
-    if (country) update({ countryCode: country.code, currency: country.currency, locale: country.locale });
   };
 
   const chooseLogo = (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -110,12 +105,10 @@ export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack }) => {
         </div>
 
         <div className="form-row">
-          <label className="form-group">
-            <span className="form-label">Country (sets currency and number format)</span>
-            <select className="form-select" value={draft.countryCode} onChange={(event) => changeCountry(event.target.value)}>
-              {COUNTRIES.map((country) => <option key={country.code} value={country.code}>{country.name} ({country.currency})</option>)}
-            </select>
-          </label>
+          <div className="form-group">
+            <span className="form-label">Currency</span>
+            <p className="enrollment-muted" style={{ margin: 0 }}>Indian rupee (₹), with Indian number formatting. Set prices under Plans &amp; pricing.</p>
+          </div>
           <label className="form-group">
             <span className="form-label">Primary color</span>
             <input
@@ -180,7 +173,7 @@ export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack }) => {
           </div>
         </div>
 
-        <p className="enrollment-muted">Preview: <strong>{draft.name}</strong> · {draft.tagline} · a $49 plan displays as {formatMoney(49, draft)}</p>
+        <p className="enrollment-muted">Preview: <strong>{draft.name}</strong> · {draft.tagline} · a monthly price of 1,499 rupees displays as {formatMoney(1499, draft)}</p>
 
         <button className="btn-primary" type="submit" disabled={isSaving}><Save size={16} /><span>Save branding</span></button>
       </form>

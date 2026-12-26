@@ -6,7 +6,7 @@
 // dropped after the file, so the tests never touch each other's data or the database's own tables.
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { auditEvent } from '../../src/application/platform.js';
 import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
@@ -50,9 +50,14 @@ if (!url) {
     });
   });
 } else {
+  // Each test's schemas are dropped once it ends (after the contract suite's own afterEach has closed its store), one
+  // schema per statement: one drop of every schema would lock all their objects at once (see dropSchemas). Dropping
+  // them all at the end of the file instead took one hook past its time limit on a busy CI runner (about 400 schemas).
+  afterEach(async () => {
+    await dropSchemas(schemas.splice(0));
+  });
   afterAll(async () => {
-    // One schema per statement: one drop of every schema would lock all their objects at once (see dropSchemas).
-    await dropSchemas(schemas);
+    await dropSchemas(schemas.splice(0));
   });
 
   describe('repository contract: PostgreSQL adapter', () => {
