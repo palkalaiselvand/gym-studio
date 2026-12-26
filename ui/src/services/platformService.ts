@@ -2,6 +2,8 @@
 // vendor's accounts have their own cookie and CSRF token, and neither side may use the other's. Every failure is an
 // Error whose message is fit to show.
 import type {
+  CreatedTenant,
+  NewTenantRequest,
   Plan,
   PlanCode,
   PlanOverrides,
@@ -15,6 +17,9 @@ import type {
   PlatformUserCredentials
 } from '../types';
 import { API_BASE_URL } from './apiBaseUrl';
+
+/** The lifecycle changes, each a POST to /tenants/{id}/{change}. */
+export type TenantStatusChange = 'suspend' | 'reactivate' | 'offboard' | 'delete';
 
 /** Set while signed in. */
 let csrfToken: string | null = null;
@@ -99,6 +104,12 @@ export const platformService = {
   getTenant: (tenantId: string) => get<PlatformTenant>(`/tenants/${id(tenantId)}`),
   changeTenantPlan: (tenantId: string, planCode: PlanCode) => put<PlatformTenant>(`/tenants/${id(tenantId)}/plan`, { planCode }),
   changeTenantLimits: (tenantId: string, overrides: PlanOverrides) => put<PlatformTenant>(`/tenants/${id(tenantId)}/limits`, overrides),
+  /** Changes a tenant's lifecycle status (#27, #28). */
+  changeTenantStatus: (tenantId: string, change: TenantStatusChange) => post<PlatformTenant>(`/tenants/${id(tenantId)}/${change}`),
+  /** An offboarding tenant's final export: its data as one JSON document. */
+  getTenantExport: (tenantId: string) => get<unknown>(`/tenants/${id(tenantId)}/export`),
+  /** Onboards a studio; the answer holds its first admin's invitation link, this once. */
+  createTenant: (tenant: NewTenantRequest) => post<CreatedTenant>('/tenants', tenant),
 
   getPlans: () => get<Plan[]>('/plans'),
   savePlan: (code: PlanCode, plan: PlanUpdate) => put<Plan>(`/plans/${id(code)}`, plan),

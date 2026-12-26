@@ -24,6 +24,7 @@ export function makeTenant(overrides: Partial<PlatformTenant> = {}): PlatformTen
     id: 't-iron', slug: 'iron-works', name: 'Iron Works', status: 'active', isDemo: false, createdAt: '2026-12-01T10:00:00.000Z',
     planCode: 'GROWTH', overrides: { maxSeats: null, maxLocations: null, maxActiveMembers: null },
     limits: { maxSeats: 10, maxLocations: 3, maxActiveMembers: 5000 }, usage: { seats: 4, locations: 2, members: 120 },
+    statusChangedAt: null, deletableAfter: null,
     ...overrides
   };
 }

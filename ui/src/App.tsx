@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import type { AuthenticatedUser, Member, StudioDetails, ToastMessage } from './types';
+import type { AuthenticatedUser, Member, StudioDetails, TenantSession, TenantStatus, ToastMessage } from './types';
 import { apiService } from './services/apiService';
 import { Header } from './components/Header';
 import { AdminDashboard } from './components/admin/AdminDashboard';
@@ -7,7 +7,8 @@ import { MemberPortal } from './components/member/MemberPortal';
 import { EnrollmentWizard } from './components/member/EnrollmentWizard';
 import { LoginScreen } from './components/LoginScreen';
 import { Toast } from './components/Toast';
-import { isJoinAddress, showJoinAddress, tenantSlug } from './services/tenantAddress';
+import { AcceptInvite } from './components/AcceptInvite';
+import { inviteToken, isJoinAddress, leaveInviteAddress, showJoinAddress, tenantSlug } from './services/tenantAddress';
 import type { EnrollmentResult } from './types';
 
 export const App: React.FC = () => {
@@ -19,7 +20,12 @@ export const App: React.FC = () => {
   const [isLoading, setIsLoading] = useState<boolean>(true);
   // /t/{slug}/join opens enrollment; the address follows the wizard (see openEnrollment).
   const [isEnrollmentOpen, setIsEnrollmentOpen] = useState(isJoinAddress);
-  const [isStudioMissing, setIsStudioMissing] = useState(false);
+  // Set when the address names no studio, or one that is offboarding or deleted.
+  const [unavailable, setUnavailable] = useState<'missing' | 'closed' | null>(null);
+  // The signed-in session's studio status: a suspended studio's staff can read but not change (#27).
+  const [tenantStatus, setTenantStatus] = useState<TenantStatus>('active');
+  // /t/{slug}/invite/{token} opens the invitation, whoever is signed in.
+  const [invitation, setInvitation] = useState(inviteToken);
   // Why the signed-in user's data could not be loaded. The app shows this instead of an empty or old list.
   const [loadError, setLoadError] = useState('');
   const toastIdSequence = useRef(0);
@@ -61,8 +67,9 @@ export const App: React.FC = () => {
   const restoreSession = useCallback(async () => {
     const online = await apiService.checkHealth();
     setIsApiOnline(online);
-    if (!await apiService.tenantExists()) {
-      setIsStudioMissing(true);
+    const availability = await apiService.studioAvailability();
+    if (availability !== 'available') {
+      setUnavailable(availability);
       setIsLoading(false);
       return;
     }
@@ -70,6 +77,7 @@ export const App: React.FC = () => {
       const session = await apiService.getCurrentUser();
       // A session of another studio is not used at this studio's address: its visitor signs in here.
       if (session && session.tenantSlug === tenantSlug()) {
+        setTenantStatus(session.tenantStatus);
         await openUserView(session.user);
       } else {
         setUser(null);
@@ -98,6 +106,7 @@ export const App: React.FC = () => {
   const handleLogin = async (email: string, password: string) => {
     const session = await apiService.login(email, password);
     setIsApiOnline(true);
+    setTenantStatus(session.tenantStatus);
     await openUserView(session.user);
   };
 
@@ -112,6 +121,18 @@ export const App: React.FC = () => {
     } catch (error) {
       addToast('Sign-out failed', error instanceof Error ? error.message : 'Unable to end the session.', 'error');
     }
+  };
+
+  const leaveInvitation = () => {
+    leaveInviteAddress();
+    setInvitation(null);
+  };
+
+  const handleInviteAccepted = async (session: TenantSession) => {
+    leaveInvitation();
+    setIsApiOnline(true);
+    setTenantStatus(session.tenantStatus);
+    await openUserView(session.user);
   };
 
   const openEnrollment = (open: boolean) => {
@@ -253,16 +274,23 @@ export const App: React.FC = () => {
       />
 
       <main className="main-content">
-        {isStudioMissing ? (
+        {unavailable === 'missing' ? (
           <div className="empty-state">
             <h3>Studio not found</h3>
             <p>No studio is registered at this address. Check the link your studio gave you.</p>
+          </div>
+        ) : unavailable === 'closed' ? (
+          <div className="empty-state">
+            <h3>This studio is no longer available</h3>
+            <p>Its account has been closed. Contact the studio if you have questions about your membership.</p>
           </div>
         ) : isEnrollmentOpen ? (
           <EnrollmentWizard
             onClose={() => openEnrollment(false)}
             onCompleted={handleEnrollmentCompleted}
           />
+        ) : invitation && !isLoading ? (
+          <AcceptInvite token={invitation} onAccepted={(accepted) => { void handleInviteAccepted(accepted); }} onLeave={leaveInvitation} />
         ) : isLoading ? (
           <div className="empty-state">
             <h3>Connecting to Gym Studio Database...</h3>
@@ -286,6 +314,7 @@ export const App: React.FC = () => {
             canRenewMemberships={user.role === 'admin' || user.role === 'staff'}
             canActivateMembers={user.role === 'admin' || user.role === 'staff'}
             canManageTeam={user.role === 'admin'}
+            isSuspended={tenantStatus === 'suspended'}
             onStartEnrollment={() => openEnrollment(true)}
             onUpdateMember={handleUpdateMember}
             onDeleteMember={handleDeleteMember}

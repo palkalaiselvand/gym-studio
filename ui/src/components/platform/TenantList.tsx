@@ -18,6 +18,7 @@ export const TenantList: React.FC = () => {
   return (
     <>
       <PageHeading>{title}</PageHeading>
+      {user.role === 'platform-admin' && <p><ConsoleLink to="/platform/tenants/new" className="pc-button pc-primary">New studio</ConsoleLink></p>}
       {!found ? <LoadState of={tenants} what={title} /> : (
         <>
           <div className="pc-toolbar">

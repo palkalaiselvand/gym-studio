@@ -48,6 +48,11 @@ const ROUTES: Record<string, string> = {
   'GET /api/auth/users': 'list holds none of A\'s accounts',
   'POST /api/auth/users': 'creates in B only, even with an email A uses',
   'PATCH /api/auth/users/:id': '404 for A\'s staff account',
+  'GET /api/auth/invites': 'list holds none of A\'s invitations',
+  'POST /api/auth/invites': 'invites into B only, even with an email A uses',
+  'DELETE /api/auth/invites/:id': 'leaves A\'s invitation working',
+  'GET /api/setup': 'B\'s own checklist, not A\'s',
+  'PUT /api/setup': 'saves B\'s checklist only',
   'POST /api/auth/login': 'session: the default tenant\'s sign-in (session-tenant.test.ts)',
   'GET /api/auth/me': 'session: answers for the session\'s own tenant (session-tenant.test.ts)',
   'POST /api/auth/logout': 'session: ends the session in its own tenant (session-tenant.test.ts)',
@@ -97,6 +102,8 @@ const ROUTES: Record<string, string> = {
   'PUT /api/license': 'deployment-wide license of the retired model: no tenant data (removed in 6.6)',
   'POST /api/license/import': 'deployment-wide license of the retired model: no tenant data (removed in 6.6)',
   'POST /api/public/t/:slug/auth/login': 'session: signs in to the URL\'s tenant (session-tenant.test.ts)',
+  'GET /api/public/t/:slug/invites/:token': 'B\'s address: 404 for A\'s invitation link',
+  'POST /api/public/t/:slug/invites/:token/accept': 'B\'s address: 404 for A\'s invitation link, which still works at A',
   'GET /api/public/t/:slug/branding': 'B\'s address: B\'s branding, not A\'s',
   'GET /api/public/t/:slug/studio': 'B\'s address: B\'s studio, not A\'s',
   'GET /api/public/t/:slug/classes': 'B\'s address: none of A\'s classes',
@@ -118,6 +125,12 @@ const ROUTES: Record<string, string> = {
   'GET /api/platform/tenants/:id': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
   'PUT /api/platform/tenants/:id/plan': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
   'PUT /api/platform/tenants/:id/limits': 'platform: refuses tenant sessions; tenant metadata and counts only (plans.test.ts)',
+  'POST /api/platform/tenants': 'platform: refuses tenant sessions; creates a new tenant only (onboarding.test.ts)',
+  'POST /api/platform/tenants/:id/suspend': 'platform: refuses tenant sessions; tenant status only (lifecycle.test.ts)',
+  'POST /api/platform/tenants/:id/reactivate': 'platform: refuses tenant sessions; tenant status only (lifecycle.test.ts)',
+  'POST /api/platform/tenants/:id/offboard': 'platform: refuses tenant sessions; tenant status only (lifecycle.test.ts)',
+  'POST /api/platform/tenants/:id/delete': 'platform: refuses tenant sessions; tenant status only (lifecycle.test.ts)',
+  'GET /api/platform/tenants/:id/export': 'platform: refuses tenant sessions; the named offboarding tenant\'s data only (lifecycle.test.ts)',
   'GET /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
   'POST /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
   'POST /api/platform/users/:id/disable': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
@@ -357,6 +370,29 @@ function isolationCases(): void {
 
     const exported = (await bAdmin.get('/api/support/export')).body.data;
     for (const records of [exported.rooms, exported.instructors, exported.classSubstitutions]) expect(noneOf(records, known)).toEqual([]);
+  });
+
+  it('keeps invitations and the setup checklist apart: B neither sees, withdraws, nor uses A\'s', async () => {
+    const email = uniqueEmail('invited');
+    const aInvite = await aAdmin.post('/api/auth/invites', { email, role: 'staff' });
+    expect(aInvite.status, aInvite.text).toBe(201);
+    const { id, url } = aInvite.body.data as { id: string; url: string };
+    const token = url.split('/').pop()!;
+    const bInvite = await bAdmin.post('/api/auth/invites', { email, role: 'staff' });
+    expect(bInvite.status, bInvite.text).toBe(201);
+    expect((await bAdmin.get('/api/auth/invites')).body.data.map((invite: { id: string }) => invite.id)).toEqual([bInvite.body.data.id]);
+    expect((await bAdmin.delete(`/api/auth/invites/${id}`)).status).toBe(200);
+    expect((await new ApiClient(server.baseUrl).get(`${B}/invites/${token}`)).status).toBe(404);
+    expect((await new ApiClient(server.baseUrl).post(`${B}/invites/${token}/accept`, { password: STAFF_PASSWORD })).status).toBe(404);
+    const preview = await new ApiClient(server.baseUrl).get(`/api/public/t/${(await repos.tenants.findById(server.ctx.tenantId))!.slug}/invites/${token}`);
+    expect(preview.status, preview.text).toBe(200);
+    expect((await aAdmin.delete(`/api/auth/invites/${id}`)).status).toBe(200);
+    expect((await bAdmin.delete(`/api/auth/invites/${bInvite.body.data.id}`)).status).toBe(200);
+
+    expect((await bAdmin.put('/api/setup', { done: ['branding'], dismissed: true })).status).toBe(200);
+    expect((await aAdmin.get('/api/setup')).body.data).toEqual({ done: [], dismissed: false });
+    expect((await bAdmin.get('/api/setup')).body.data).toEqual({ done: ['branding'], dismissed: true });
+    expect((await bAdmin.put('/api/setup', { done: [], dismissed: false })).status).toBe(200);
   });
 
   it('refuses A\'s access pass to B\'s staff', async () => {

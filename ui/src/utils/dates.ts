@@ -12,3 +12,8 @@ export function addMonths(dateText: string, months: number): string {
   date.setUTCDate(Math.min(day, lastDay));
   return date.toISOString().slice(0, 10);
 }
+
+/** A moment as the browser's clock shows it, such as "Dec 29, 2026, 4:05 PM". */
+export function formatDateTime(iso: string): string {
+  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+}

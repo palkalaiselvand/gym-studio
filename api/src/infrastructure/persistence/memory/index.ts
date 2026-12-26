@@ -37,13 +37,15 @@ import type {
   LocationRepository,
   StudioProfile,
   TenantRecord,
+  TenantInviteRecord,
+  TenantInviteRepository,
   TenantRepository,
   TenantSettingsRepository,
   UnitOfWork,
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { DuplicateKeyError, reservationKey, RoomConflictError } from '../../../application/persistence.js';
+import { DuplicateKeyError, isOpenInvite, reservationKey, RoomConflictError } from '../../../application/persistence.js';
 import type { PlatformUserRecord } from '../../../application/platform.js';
 import { roomClash } from '../../../application/schedule.js';
 import type { TenantContext } from '../../../application/tenancy.js';
@@ -58,6 +60,7 @@ import type {
   Plan,
   PlatformAuditEvent,
   Room,
+  SetupProgress,
   StudioClass,
 } from '../../../types.js';
 import { initialPlans, planRepository, tenantUsageRepository } from './plans.js';
@@ -229,6 +232,7 @@ function tenantTables(refusal?: string) {
     enrollments: new Table<EnrollmentRecord>('enrollment', 'id', [['memberId', (row) => row.memberId]], refusal),
     users: new Table<UserAccount>('user', 'id', [['email', (row) => row.email]], refusal),
     sessions: new Table<SessionRecord>('session', 'tokenHash', [], refusal),
+    invites: new Table<TenantInviteRecord>('invitation', 'id', [['tokenHash', (row) => row.tokenHash]], refusal),
     settings: new Table<Setting>('setting', 'key', [], refusal),
     accessPasses: new Table<AccessPassRecord>('access pass', 'memberId', [], refusal),
     facilityAssets: new Table<FacilityAsset>('facility asset', 'id', [['tagCode', (row) => row.tagCode]], refusal),
@@ -520,6 +524,22 @@ function userRepository(tables: TablesFor, journal: Journal): UserRepository {
   };
 }
 
+function inviteRepository(tables: TablesFor, journal: Journal): TenantInviteRepository {
+  const t = (ctx: TenantContext) => tables(ctx).invites;
+  return {
+    async insert(ctx, invite) { t(ctx).insert(invite.id, invite, journal); },
+    async findByTokenHash(ctx, tokenHash) { return t(ctx).findOne((invite) => invite.tokenHash === tokenHash); },
+    async listOpen(ctx, now) {
+      return t(ctx).find((invite) => isOpenInvite(invite, now))
+        .sort((left, right) => left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
+    },
+    async claim(ctx, id, now) {
+      return t(ctx).update(id, (invite) => (isOpenInvite(invite, now) ? { ...invite, usedAt: now } : null), journal);
+    },
+    async delete(ctx, id) { t(ctx).delete(id, journal); }
+  };
+}
+
 function sessionRepository(tables: TablesFor, journal: Journal): SessionRepository {
   const t = (ctx: TenantContext) => tables(ctx).sessions;
   return {
@@ -527,6 +547,7 @@ function sessionRepository(tables: TablesFor, journal: Journal): SessionReposito
     async findByTokenHash(ctx, tokenHash) { return t(ctx).get(tokenHash); },
     async deleteByTokenHash(ctx, tokenHash) { t(ctx).delete(tokenHash, journal); },
     async deleteForUser(ctx, userId) { t(ctx).deleteWhere((session) => session.userId === userId, journal); },
+    async deleteAll(ctx) { t(ctx).deleteWhere(() => true, journal); },
     async deleteExpiredForUser(ctx, userId, now) {
       t(ctx).deleteWhere((session) => session.userId === userId && session.expiresAt < now, journal);
     }
@@ -536,6 +557,7 @@ function sessionRepository(tables: TablesFor, journal: Journal): SessionReposito
 const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
+const SETUP_PROGRESS_KEY = 'setup-progress';
 const LICENSE_KEY = 'license';
 const SIGNED_LICENSE_KEY = 'signed-license';
 
@@ -552,7 +574,9 @@ function settingsRepository(tables: TablesFor, journal: Journal): TenantSettings
     async insertAccessPassKey(ctx, value) { t(ctx).insert(ACCESS_PASS_KEY, { value }, journal); },
     async deleteAccessPassKey(ctx) { t(ctx).delete(ACCESS_PASS_KEY, journal); },
     async getStudioProfile(ctx) { return settingValue(t(ctx), STUDIO_PROFILE_KEY) as StudioProfile | null; },
-    async saveStudioProfile(ctx, value) { t(ctx).upsert(STUDIO_PROFILE_KEY, { value }, journal); }
+    async saveStudioProfile(ctx, value) { t(ctx).upsert(STUDIO_PROFILE_KEY, { value }, journal); },
+    async getSetupProgress(ctx) { return settingValue(t(ctx), SETUP_PROGRESS_KEY) as SetupProgress | null; },
+    async saveSetupProgress(ctx, value) { t(ctx).upsert(SETUP_PROGRESS_KEY, { value }, journal); }
   };
 }
 
@@ -761,6 +785,7 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     enrollments: enrollmentRepository(tables, journal),
     users: userRepository(tables, journal),
     sessions: sessionRepository(tables, journal),
+    invites: inviteRepository(tables, journal),
     settings: settingsRepository(tables, journal),
     license: licenseRepository(state.license, journal),
     accessPasses: accessPassRepository(tables, journal),

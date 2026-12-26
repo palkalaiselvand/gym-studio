@@ -74,6 +74,7 @@ const schema = z.object({
     message: 'Set DATABASE_URL to the PostgreSQL database the API uses (see api/.env.example)', abort: true
   }).refine((value) => hasProtocol(value, ['postgres:', 'postgresql:']), 'DATABASE_URL must be a PostgreSQL address, such as postgresql://user:password@host:5432/database'),
   DATABASE_SCHEMA: setting('public').pipe(z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/, 'DATABASE_SCHEMA must be a lower-case name of letters, digits, and underscores')),
+  TENANT_RETENTION_DAYS: setting('30').pipe(z.string().regex(/^\d{1,4}$/, 'TENANT_RETENTION_DAYS must be a number of days (1 to 3650)').transform(Number).refine((days) => days >= 1 && days <= 3650, 'TENANT_RETENTION_DAYS must be a number of days (1 to 3650)')),
   STUDIO_ID: setting('apex-main').pipe(z.string().regex(/^[\w-]{1,64}$/, 'STUDIO_ID must be up to 64 letters, digits, hyphens, and underscores'))
 });
 

@@ -66,6 +66,7 @@ export const ACTION_NAMES: Record<PlatformAuditAction, string> = {
   'tenant.suspended': 'Suspended a tenant',
   'tenant.reactivated': 'Reactivated a tenant',
   'tenant.offboarded': 'Offboarded a tenant',
+  'tenant.exported': 'Downloaded a tenant’s final export',
   'tenant.deleted': 'Deleted a tenant',
   'demo.created': 'Created a demo',
   'demo.reset': 'Reset a demo',
@@ -90,4 +91,10 @@ export function describeDetails(details: PlatformAuditEvent['details']): string[
     if (!(previousKey in details)) return [`${humanize(key)}: ${show(value)}`];
     return details[previousKey] === value ? [] : [`${humanize(key)}: ${show(details[previousKey])} → ${show(value)}`];
   });
+}
+
+/** The address a name suggests: "Lotus Yoga, Pune" becomes lotus-yoga-pune. */
+export function slugFrom(name: string): string {
+  return name.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50).replace(/-+$/, '');
 }

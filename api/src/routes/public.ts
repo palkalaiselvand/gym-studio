@@ -3,9 +3,11 @@
 // unprefixed routes' own; those routes stay as the default tenant's aliases until milestone 6.5. Only public
 // endpoints are here: everything that needs a session takes its tenant from the session.
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { isClosed, UNAVAILABLE } from '../application/lifecycle.js';
 import { repositories } from '../application/persistence.js';
 import { optionalAuth } from '../auth.js';
 import { login } from './auth.js';
+import { acceptInvite, previewInvite } from './invites.js';
 import { getPublicBranding } from './branding.js';
 import { listClasses } from './classes.js';
 import { enroll, getWaiver, listPlans } from './enrollments.js';
@@ -24,6 +26,10 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
     const tenant = SLUG.test(slug) ? await repositories().tenants.findBySlug(slug) : null;
     if (!tenant) {
       res.status(404).json({ success: false, error: 'Studio not found' });
+      return;
+    }
+    if (isClosed(tenant.status)) {
+      res.status(410).json({ success: false, error: UNAVAILABLE });
       return;
     }
     req.tenantId = tenant.id;
@@ -49,6 +55,8 @@ function sessionOfThisTenant(req: Request, res: Response, next: NextFunction): v
 }
 
 router.post('/auth/login', login);
+router.get('/invites/:token', previewInvite);
+router.post('/invites/:token/accept', acceptInvite);
 router.get('/branding', getPublicBranding);
 router.get('/studio', getStudioDetails);
 router.get('/classes', listClasses);
