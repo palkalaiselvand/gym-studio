@@ -3,6 +3,7 @@ import type { Request, Response } from 'express';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DuplicateKeyError } from '../../src/application/persistence.js';
 import { handleError, HttpError, respondToError } from '../../src/http/errors.js';
+import { log } from '../../src/logger.js';
 
 const req = { id: 'request-1', method: 'GET', originalUrl: '/api/members?search=Private%20Name' } as Request;
 
@@ -17,7 +18,7 @@ function response(headersSent = false) {
 }
 
 beforeEach(() => {
-  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(log, 'error').mockImplementation(() => {});
 });
 
 afterEach(() => {
@@ -30,8 +31,8 @@ describe('handleError', () => {
       const { res, sent } = response();
       handleError(thrown, req, res, vi.fn());
       expect(sent).toEqual({ status: 500, body: { success: false, error: 'The request could not be completed' } });
-      // The query is left out of the log.
-      expect(console.error).toHaveBeenLastCalledWith('[request-1] GET /api/members: The request could not be completed', thrown);
+      // The route, never the address: its query can hold a member's name.
+      expect(log.error).toHaveBeenLastCalledWith('The request could not be completed', thrown, { method: 'GET', route: 'no route' });
     }
   });
 
@@ -39,7 +40,7 @@ describe('handleError', () => {
     const { res, sent } = response();
     handleError(new HttpError(400, 'Choose a date'), req, res, vi.fn());
     expect(sent).toEqual({ status: 400, body: { success: false, error: 'Choose a date' } });
-    expect(console.error).not.toHaveBeenCalled();
+    expect(log.error).not.toHaveBeenCalled();
   });
 
   it('leaves an answer that has started to Express', () => {

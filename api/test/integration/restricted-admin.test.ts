@@ -120,7 +120,7 @@ describe('a suspended studio', () => {
   });
 });
 
-describe('a production deployment without a license', () => {
+describe('a production deployment', () => {
   let server: TestServer;
   let admin: ApiClient;
 
@@ -134,9 +134,9 @@ describe('a production deployment without a license', () => {
   });
 
   it('lets the admin make changes: only the studio’s status restricts them now', async () => {
-    expect((await new ApiClient(server.baseUrl).get('/api/license')).body.data.status).toBe('unlicensed');
     expect((await admin.put('/api/studio', { tagline: 'Allowed' })).status).toBe(200);
-    expect((await admin.put('/api/license', { sku: 'ENTERPRISE' })).status).toBe(405);
+    // The license and its routes are gone (#43).
+    expect((await new ApiClient(server.baseUrl).get('/api/license')).status).toBe(404);
   });
 
   it('marks the session cookie Secure', async () => {

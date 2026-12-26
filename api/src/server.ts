@@ -2,17 +2,14 @@ import express from 'express';
 import cors from 'cors';
 import 'dotenv/config';
 import { initializeData } from './application/data-setup.js';
-import { getPersistence, setPersistence } from './application/persistence.js';
-import { loadConfig, type Config } from './config.js';
+import { getPersistence } from './application/persistence.js';
 import { handleError } from './http/errors.js';
 import { assignRequestId, refuseUnstorableText } from './http/request.js';
-import { createPostgresPersistence } from './infrastructure/persistence/postgres/index.js';
 import locationsRouter from './routes/locations.js';
 import setupRouter from './routes/setup.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
-import licenseRouter from './routes/license.js';
 import classesRouter from './routes/classes.js';
 import enrollmentsRouter from './routes/enrollments.js';
 import authRouter from './routes/auth.js';
@@ -29,19 +26,12 @@ import platformUsersRouter from './routes/platformUsers.js';
 import platformPlansRouter from './routes/platformPlans.js';
 import platformTenantsRouter from './routes/platformTenants.js';
 import platformDemosRouter from './routes/platformDemos.js';
+import platformDiagnosticsRouter from './routes/platformDiagnostics.js';
+import { log } from './logger.js';
+import { configOrExit, connect } from './runtime.js';
 import { runScheduledJobs } from './scheduled-jobs.js';
 
-/** The checked settings. The API does not start with wrong ones. */
-function configOrExit(): Config {
-  try {
-    return loadConfig(process.env);
-  } catch (error) {
-    console.error('❌ Failed to start server:', (error as Error).message);
-    process.exit(1);
-  }
-}
-
-const config = configOrExit();
+const config = configOrExit('server');
 const app = express();
 app.set('trust proxy', config.trustProxyHops);
 
@@ -69,7 +59,6 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/members', membersRouter);
 app.use('/api/studio', studioRouter);
 app.use('/api/branding', brandingRouter);
-app.use('/api/license', licenseRouter);
 app.use('/api/classes', classesRouter);
 app.use('/api/enrollments', enrollmentsRouter);
 app.use('/api/auth', authRouter);
@@ -89,6 +78,7 @@ app.use('/api/platform/users', platformUsersRouter);
 app.use('/api/platform/plans', platformPlansRouter);
 app.use('/api/platform/tenants', platformTenantsRouter);
 app.use('/api/platform/demos', platformDemosRouter);
+app.use('/api/platform/diagnostics', platformDiagnosticsRouter);
 
 // 404 Handler
 app.use((_req, res) => {
@@ -102,31 +92,24 @@ app.use(handleError);
 async function startServer() {
   const { port } = config;
   try {
-    console.log('🚀 Connecting to PostgreSQL...');
-    // Composition root: this module chooses the persistence adapter and registers it before startup.
-    // Routes, services, and jobs reach storage only through the ports in application/persistence.ts.
-    setPersistence(createPostgresPersistence({ connectionString: config.databaseUrl, schema: config.databaseSchema }));
-    await initializeData();
-    await runScheduledJobs();
-    const jobsTimer = setInterval(() => { void runScheduledJobs(); }, 60_000);
-    jobsTimer.unref();
+    connect(config);
+    await initializeData({ runMigrations: config.runMigrations });
+    if (config.runScheduledJobs) {
+      await runScheduledJobs();
+      const jobsTimer = setInterval(() => { void runScheduledJobs(); }, 60_000);
+      jobsTimer.unref();
+    }
 
     app.listen(port, (error) => {
       // Express reports a failure to listen (for example, a port in use) here.
       if (error) {
-        console.error(`❌ Failed to listen on port ${port}:`, error);
+        log.error(`Failed to listen on port ${port}`, error);
         process.exit(1);
       }
-      console.log(`\n======================================================`);
-      console.log(`🏋️  Gym Studio API Server Running on port ${port}`);
-      console.log(`📍  URL: http://localhost:${port}`);
-      console.log(`🩺  Health: http://localhost:${port}/api/health`);
-      console.log(`📋  Members: http://localhost:${port}/api/members`);
-      console.log(`🏢  Studio: http://localhost:${port}/api/studio`);
-      console.log(`======================================================\n`);
+      log.info('Gym Studio API listening', { port, health: `http://localhost:${port}/api/health` });
     });
   } catch (error) {
-    console.error('❌ Failed to start server:', error);
+    log.error('Failed to start server', error);
     process.exit(1);
   }
 }

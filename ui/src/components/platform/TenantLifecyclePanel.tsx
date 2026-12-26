@@ -34,8 +34,8 @@ const CHANGES: Record<TenantStatusChange, Change> = {
     )
   },
   delete: {
-    label: 'Mark as deleted', title: (name) => `Mark ${name} as deleted?`, isDanger: true, done: (name) => `${name} is marked as deleted.`,
-    explanation: <p>Only once its retention window has ended. It can no longer be reactivated, and its data stays in the database until it is permanently removed.</p>
+    label: 'Delete', title: (name) => `Delete ${name} and all its data?`, isDanger: true, done: (name) => `${name} and all its data were deleted.`,
+    explanation: <p>Only once its retention window has ended. Every record of the studio is removed at once, and it can no longer be reactivated. Only its name, address, and the audit log stay. Download the final export first if it is needed.</p>
   }
 };
 

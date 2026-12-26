@@ -16,11 +16,10 @@ WORKDIR /app
 COPY api/package.json api/package-lock.json ./api/
 RUN npm ci --omit=dev --prefix api && npm cache clean --force
 COPY --from=build /app/api/dist ./api/dist
-COPY api/scripts/ ./api/scripts/
 COPY --from=build /app/database/seeds ./database/seeds
-# /backups is for the retired self-hosted backup scripts (deployment/), removed in milestone 6.6.
-RUN mkdir -p /backups && chown -R ${APP_UID}:${APP_GID} /backups
 WORKDIR /app/api
 USER ${APP_UID}:${APP_GID}
 EXPOSE 5000
+# One image, three commands (docs/deployment.md): the API (default), `node dist/worker.js` for the scheduled jobs,
+# and `node dist/migrate.js` for the migration release step.
 CMD ["node", "dist/server.js"]

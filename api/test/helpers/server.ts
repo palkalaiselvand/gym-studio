@@ -40,10 +40,15 @@ const API_ENV_KEYS = [
   'TRUST_PROXY_HOPS',
   'STUDIO_ID',
   'NODE_ENV',
-  'LICENSE_PUBLIC_KEY',
   'APP_VERSION',
   'MONGODB_URI',
-  'SEED_PROFILE'
+  'SEED_PROFILE',
+  'RUN_MIGRATIONS',
+  'LOG_LEVEL',
+  'TENANT_REQUESTS_PER_MINUTE',
+  'PUBLIC_REQUESTS_PER_MINUTE',
+  'RUN_SCHEDULED_JOBS',
+  'MIGRATION_DATABASE_URL'
 ];
 
 export interface TestServer {
@@ -74,6 +79,9 @@ export async function startServer(extraEnv: Record<string, string> = {}): Promis
   for (const key of API_ENV_KEYS) delete env[key];
   Object.assign(env, {
     NODE_ENV: 'test',
+    // A suite sends many requests from one address in a minute; the rate limit tests set their own.
+    TENANT_REQUESTS_PER_MINUTE: '999999',
+    PUBLIC_REQUESTS_PER_MINUTE: '999999',
     PORT: String(port),
     // Without a test database the API refuses to start, which fails the test with its output.
     ...(testDatabaseUrl ? { DATABASE_URL: testDatabaseUrl } : {}),

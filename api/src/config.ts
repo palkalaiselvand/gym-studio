@@ -26,6 +26,13 @@ export interface Config {
   trustProxyHops: number;
   databaseUrl: string;
   databaseSchema: string;
+  /**
+   * Whether the API applies schema migrations at startup (6.6, #42). A deployment that runs them as a release step
+   * (`npm run migrate`) sets RUN_MIGRATIONS=false; the API then refuses to start on a schema that is behind.
+   */
+  runMigrations: boolean;
+  /** Whether the API runs the scheduled jobs. A deployment with a worker (`npm run worker`) sets RUN_SCHEDULED_JOBS=false. */
+  runScheduledJobs: boolean;
 }
 
 /** The seed set in database/seeds/<profile>/; unset means demo. */
@@ -62,6 +69,9 @@ const isOrigin = (value: string): boolean => hasProtocol(value, ['http:', 'https
 /** An optional setting: blank counts as unset, and `fallback` stands in for it. */
 const setting = (fallback: string) => z.string().optional().transform((value) => value?.trim() || fallback);
 const PORT_MESSAGE = 'PORT must be a port number (1 to 65535)';
+const perMinute = (name: string, fallback: string) => setting(fallback).pipe(z.string().regex(/^\d{1,6}$/, `${name} must be a number of requests (1 to 999999)`)
+  .transform(Number).refine((count) => count >= 1, `${name} must be a number of requests (1 to 999999)`));
+const flag = (name: string) => setting('true').pipe(z.enum(['true', 'false'], `${name} must be true or false`)).transform((value) => value === 'true');
 
 const schema = z.object({
   NODE_ENV: setting('development').pipe(z.enum(['development', 'test', 'production'], 'NODE_ENV must be development, test, or production')),
@@ -75,6 +85,10 @@ const schema = z.object({
   }).refine((value) => hasProtocol(value, ['postgres:', 'postgresql:']), 'DATABASE_URL must be a PostgreSQL address, such as postgresql://user:password@host:5432/database'),
   DATABASE_SCHEMA: setting('public').pipe(z.string().regex(/^[a-z_][a-z0-9_]{0,62}$/, 'DATABASE_SCHEMA must be a lower-case name of letters, digits, and underscores')),
   TENANT_RETENTION_DAYS: setting('30').pipe(z.string().regex(/^\d{1,4}$/, 'TENANT_RETENTION_DAYS must be a number of days (1 to 3650)').transform(Number).refine((days) => days >= 1 && days <= 3650, 'TENANT_RETENTION_DAYS must be a number of days (1 to 3650)')),
+  TENANT_REQUESTS_PER_MINUTE: perMinute('TENANT_REQUESTS_PER_MINUTE', '1200'),
+  PUBLIC_REQUESTS_PER_MINUTE: perMinute('PUBLIC_REQUESTS_PER_MINUTE', '300'),
+  RUN_MIGRATIONS: flag('RUN_MIGRATIONS'),
+  RUN_SCHEDULED_JOBS: flag('RUN_SCHEDULED_JOBS'),
   STUDIO_ID: setting('apex-main').pipe(z.string().regex(/^[\w-]{1,64}$/, 'STUDIO_ID must be up to 64 letters, digits, hyphens, and underscores'))
 });
 
@@ -99,13 +113,15 @@ export function loadConfig(env: Environment): Config {
   if (problems.length > 0) {
     throw new Error(`The configuration is not valid:\n${problems.map((line) => `  - ${line}`).join('\n')}`);
   }
-  const { PORT, UI_ORIGINS, TRUST_PROXY_HOPS, DATABASE_URL, DATABASE_SCHEMA } = parsed.data!;
+  const { PORT, UI_ORIGINS, TRUST_PROXY_HOPS, DATABASE_URL, DATABASE_SCHEMA, RUN_MIGRATIONS, RUN_SCHEDULED_JOBS } = parsed.data!;
   return {
     port: PORT,
     // As a browser sends them: lower case, without a default port or a slash at the end.
     uiOrigins: new Set(UI_ORIGINS.map((origin) => new URL(origin).origin)),
     trustProxyHops: Number(TRUST_PROXY_HOPS),
     databaseUrl: DATABASE_URL,
-    databaseSchema: DATABASE_SCHEMA
+    databaseSchema: DATABASE_SCHEMA,
+    runMigrations: RUN_MIGRATIONS,
+    runScheduledJobs: RUN_SCHEDULED_JOBS
   };
 }

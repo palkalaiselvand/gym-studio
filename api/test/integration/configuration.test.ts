@@ -133,12 +133,12 @@ describe('startup', () => {
 
   it('refuses to start when the database cannot be reached', async () => {
     const DATABASE_URL = `postgresql://gym@127.0.0.1:${await freePort()}/gym`;
-    await expect(startServer({ DATABASE_URL })).rejects.toThrow(/API exited during startup[\s\S]*Failed to start server:[\s\S]*ECONNREFUSED/);
+    await expect(startServer({ DATABASE_URL })).rejects.toThrow(/API exited during startup[\s\S]*ECONNREFUSED[\s\S]*Failed to start server/);
   });
 
   it('lists every wrong setting at once', async () => {
     await expect(startServer({ UI_ORIGINS: '*', NODE_ENV: 'prod' }))
-      .rejects.toThrow(/The configuration is not valid:\s+- NODE_ENV must be [^\n]+\s+- UI_ORIGINS must list origins/);
+      .rejects.toThrow(/The configuration is not valid:[\s\S]*- NODE_ENV must be [\s\S]*- UI_ORIGINS must list origins/);
   });
 
   it('refuses to start without a database', async () => {

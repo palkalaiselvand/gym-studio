@@ -3,6 +3,8 @@
 import type { NextFunction, Request, Response } from 'express';
 import { DuplicateKeyError } from '../application/persistence.js';
 import { LimitReachedError } from '../application/plans.js';
+import { log } from '../logger.js';
+import { routeOf } from './request.js';
 
 /**
  * A refusal the client should read. Thrown inside a unit of work, it also rolls back every write the work
@@ -33,8 +35,8 @@ export function respondToError(req: Request, res: Response, error: unknown, fail
     res.status(409).json({ success: false, error: duplicate });
     return;
   }
-  // The path without its query, which can hold a member's name.
-  console.error(`[${req.id}] ${req.method} ${req.originalUrl.split('?')[0]}: ${failure}`, error);
+  // The route as written (/api/members/:id), never the address: its query can hold a member's name.
+  log.error(failure, error, { method: req.method, route: routeOf(req) });
   res.status(500).json({ success: false, error: failure });
 }
 

@@ -13,13 +13,18 @@ import { dropSchemas, newTestSchema, testDatabaseUrl } from './database.js';
 //    Tests that need different settings set them before importing src/.
 const schema = newTestSchema();
 for (const key of [
-  'PORT', 'ADMIN_EMAIL', 'ADMIN_PASSWORD', 'PLATFORM_ADMIN_EMAIL', 'PLATFORM_ADMIN_PASSWORD', 'UI_ORIGINS', 'TRUST_PROXY_HOPS', 'STUDIO_ID', 'LICENSE_PUBLIC_KEY', 'APP_VERSION',
-  'MONGODB_URI', 'SEED_PROFILE', 'DATABASE_URL', 'DATABASE_SCHEMA', 'DATA_DIR'
+  'PORT', 'ADMIN_EMAIL', 'ADMIN_PASSWORD', 'PLATFORM_ADMIN_EMAIL', 'PLATFORM_ADMIN_PASSWORD', 'UI_ORIGINS', 'TRUST_PROXY_HOPS', 'STUDIO_ID', 'APP_VERSION',
+  'MONGODB_URI', 'SEED_PROFILE', 'DATABASE_URL', 'DATABASE_SCHEMA', 'DATA_DIR', 'RUN_MIGRATIONS', 'RUN_SCHEDULED_JOBS', 'MIGRATION_DATABASE_URL'
 ]) {
   delete process.env[key];
 }
 Object.assign(process.env, {
   NODE_ENV: 'test',
+  // In-process tests read what is logged through spies (silenceConsole) or their own stream (logging.test.ts).
+  LOG_LEVEL: 'silent',
+  // Tests send many requests from one address in a minute; rate-limits.test.ts sets its own.
+  TENANT_REQUESTS_PER_MINUTE: '999999',
+  PUBLIC_REQUESTS_PER_MINUTE: '999999',
   // A file that does not exist, so api/.env is never loaded.
   DOTENV_CONFIG_PATH: path.join(tmpdir(), `gym-api-tests-no-such-${randomUUID()}.env`)
 });

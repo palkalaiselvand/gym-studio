@@ -77,7 +77,7 @@ describe('export and diagnostics', () => {
   it('export only the caller\'s tenant', async () => {
     const exported = (await tenantBAdmin.get('/api/support/export')).body.data;
     expect(exported.members.map((member: Member) => member.id)).toEqual(['MEM-B-1']);
-    expect(exported.studios).toEqual([expect.objectContaining({ name: 'Tenant B Studio' })]);
+    expect(exported.studioProfile).toEqual(expect.objectContaining({ name: 'Tenant B Studio' }));
     expect(exported.classes).toEqual([]);
     expect(exported.userAccounts.map((user: { email: string }) => user.email)).toEqual([B_ADMIN.email]);
     const defaultExport = (await admin.get('/api/support/export')).body.data;
@@ -87,7 +87,7 @@ describe('export and diagnostics', () => {
 
   it('count only the caller\'s tenant\'s records', async () => {
     const counts = (await tenantBAdmin.get('/api/support/diagnostics')).body.data.recordCounts;
-    expect(counts).toMatchObject({ members: 1, studios: 1, classes: 0, assets: 0, userAccounts: 1 });
+    expect(counts).toMatchObject({ members: 1, locations: 1, classes: 0, assets: 0, userAccounts: 1 });
     expect((await admin.get('/api/support/diagnostics')).body.data.recordCounts.members).toBeGreaterThan(1);
   });
 });

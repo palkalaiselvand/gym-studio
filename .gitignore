@@ -39,3 +39,4 @@ ui/coverage/
 # Test results
 api/test-results/
 ui/test-results/
+deployment/reference.env

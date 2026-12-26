@@ -6,6 +6,7 @@ import { auditEvent, type PlatformUserRecord } from '../../src/application/platf
 import { systemContext } from '../../src/application/tenancy.js';
 import type { Plan } from '../../src/types.js';
 import type { ContractAdapter } from './repository-contract.js';
+import { tenantRecord } from '../helpers/tenants.js';
 
 const TENANT_1 = '00000000-0000-4000-8000-0000000000d1';
 const TENANT_2 = '00000000-0000-4000-8000-0000000000d2';
@@ -32,6 +33,70 @@ export function platformContract(adapter: ContractAdapter): void {
 
   afterEach(async () => {
     await persistence.close();
+  });
+
+  describe('job runs (#45)', () => {
+    const run = (name: 'membership-lifecycle' | 'demo-purge', minute: number, outcome: 'succeeded' | 'failed') =>
+      ({ name, startedAt: `2026-12-26T10:0${minute}:00.000Z`, finishedAt: `2026-12-26T10:0${minute}:01.000Z`, outcome });
+
+    it('keep each job\'s latest run, and its last success through later failures', async () => {
+      expect(await repos.jobRuns.list()).toEqual([]);
+      await repos.jobRuns.record(run('membership-lifecycle', 1, 'failed'));
+      expect(await repos.jobRuns.list()).toEqual([{ name: 'membership-lifecycle', lastRun: run('membership-lifecycle', 1, 'failed'), lastSucceededAt: null }]);
+      await repos.jobRuns.record(run('membership-lifecycle', 2, 'succeeded'));
+      await repos.jobRuns.record(run('membership-lifecycle', 3, 'failed'));
+      await repos.jobRuns.record(run('demo-purge', 4, 'succeeded'));
+      const listed = await repos.jobRuns.list();
+      expect(listed.sort((a, b) => a.name.localeCompare(b.name))).toEqual([
+        { name: 'demo-purge', lastRun: run('demo-purge', 4, 'succeeded'), lastSucceededAt: '2026-12-26T10:04:01.000Z' },
+        { name: 'membership-lifecycle', lastRun: run('membership-lifecycle', 3, 'failed'), lastSucceededAt: '2026-12-26T10:02:01.000Z' }
+      ]);
+      listed[0].lastRun.outcome = 'failed';
+      expect((await repos.jobRuns.list()).find((status) => status.name === 'demo-purge')!.lastRun.outcome).toBe('succeeded');
+    });
+  });
+
+  describe('rate limit counters (#38)', () => {
+    it('count per key and window, forget a key, and drop old windows', async () => {
+      const [early, late] = ['2026-12-26T10:00:00.000Z', '2026-12-26T10:15:00.000Z'];
+      expect(await repos.rateLimits.count('k', early)).toBe(0);
+      expect(await repos.rateLimits.hit('k', early)).toBe(1);
+      expect(await repos.rateLimits.hit('k', early)).toBe(2);
+      expect(await repos.rateLimits.hit('k', late)).toBe(1);
+      expect(await repos.rateLimits.hit('other', early)).toBe(1);
+      expect(await Promise.all(Array.from({ length: 5 }, () => repos.rateLimits.hit('busy', early)))).toHaveLength(5);
+      expect(await repos.rateLimits.count('busy', early)).toBe(5);
+      await repos.rateLimits.deleteBefore(late);
+      expect(await repos.rateLimits.count('k', early)).toBe(0);
+      expect(await repos.rateLimits.count('k', late)).toBe(1);
+      await repos.rateLimits.clear('k');
+      expect(await repos.rateLimits.count('k', late)).toBe(0);
+    });
+  });
+
+  describe('request metrics (#38)', () => {
+    it('count requests and errors per tenant and hour, oldest first, and go with their tenant', async () => {
+      await repos.tenants.insert(tenantRecord(TENANT_1, 'metrics-one'));
+      await repos.tenants.insert(tenantRecord(TENANT_2, 'metrics-two'));
+      const [h1, h2] = ['2026-12-26T09:00:00.000Z', '2026-12-26T10:00:00.000Z'];
+      await repos.metrics.recordRequest(TENANT_1, h2, false);
+      await repos.metrics.recordRequest(TENANT_1, h1, true);
+      await repos.metrics.recordRequest(TENANT_1, h2, true);
+      await repos.metrics.recordRequest(TENANT_2, h2, false);
+      expect(await repos.metrics.listForTenant(TENANT_1, h1)).toEqual([
+        { tenantId: TENANT_1, hour: h1, requests: 1, errors: 1 },
+        { tenantId: TENANT_1, hour: h2, requests: 2, errors: 1 }
+      ]);
+      expect(await repos.metrics.listForTenant(TENANT_1, h2)).toEqual([{ tenantId: TENANT_1, hour: h2, requests: 2, errors: 1 }]);
+      await repos.metrics.deleteBefore(h2);
+      expect(await repos.metrics.listForTenant(TENANT_1, h1)).toEqual([{ tenantId: TENANT_1, hour: h2, requests: 2, errors: 1 }]);
+      await repos.metrics.deleteForTenant(TENANT_2);
+      expect(await repos.metrics.listForTenant(TENANT_2, h1)).toEqual([]);
+      await repos.metrics.recordRequest(TENANT_2, h2, false);
+      await repos.tenants.delete(TENANT_1);
+      expect(await repos.metrics.listForTenant(TENANT_1, h1)).toEqual([]);
+      expect(await repos.metrics.listForTenant(TENANT_2, h1)).toHaveLength(1);
+    });
   });
 
   describe('platform users', () => {

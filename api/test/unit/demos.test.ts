@@ -12,6 +12,7 @@ import { signInAdmin } from '../helpers/fixtures.js';
 import { failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { PLATFORM_ADMIN } from '../helpers/server.js';
 import { tenantRecord } from '../helpers/tenants.js';
+import { log } from '../../src/logger.js';
 
 const DEMOS = '/api/platform/demos';
 const DAY = 24 * 60 * 60 * 1000;
@@ -280,6 +281,8 @@ describe('expiry and the purge job (#33)', () => {
   it('never selects a tenant that is not a demo, and logs a demo it cannot remove without stopping', async () => {
     const realId = '00000000-0000-4000-8000-0000000000e7';
     await repos.tenants.insert(tenantRecord(realId, 'old-real-tenant', { createdAt: '2020-01-01T00:00:00.000Z' }));
+    const unmadeId = '00000000-0000-4000-8000-0000000000e8';
+    await repos.tenants.insert(tenantRecord(unmadeId, 'old-demo-without-metadata', { isDemo: true, createdAt: '2020-01-01T00:00:00.000Z' }));
     const stuck = await create();
     const gone = await create();
     for (const { tenant } of [stuck, gone]) {
@@ -288,9 +291,10 @@ describe('expiry and the purge job (#33)', () => {
     failWhen(repos.tenantData, 'deleteAll', (ctx: { tenantId: string }) => ctx.tenantId === stuck.tenant.id);
     expect(await purgeExpiredDemos(repos, unitOfWork())).toBeGreaterThanOrEqual(1);
     expect(await repos.tenants.findById(realId)).not.toBeNull();
+    expect(await repos.tenants.findById(unmadeId)).not.toBeNull();
     expect(await repos.tenants.findById(gone.tenant.id)).toBeNull();
     expect(await repos.tenants.findById(stuck.tenant.id)).not.toBeNull();
-    expect(console.error).toHaveBeenCalledWith(`The expired demo ${stuck.tenant.id} could not be removed`, expect.any(Error));
+    expect(log.error).toHaveBeenCalledWith('An expired demo could not be removed', expect.any(Error), { tenant_id: stuck.tenant.id });
     vi.restoreAllMocks();
     silenceConsole();
     expect(await purgeExpiredDemos(repos, unitOfWork())).toBeGreaterThanOrEqual(1);
@@ -300,8 +304,8 @@ describe('expiry and the purge job (#33)', () => {
   it('keeps each scheduled job apart: one that fails is logged and the other still runs', async () => {
     failWhen(repos.tenants, 'list');
     await runScheduledJobs();
-    expect(console.error).toHaveBeenCalledWith('Failed to process scheduled membership lifecycle changes', expect.any(Error));
-    expect(console.error).toHaveBeenCalledWith('Failed to purge expired demos', expect.any(Error));
+    expect(log.error).toHaveBeenCalledWith('Failed to process scheduled membership lifecycle changes', expect.any(Error));
+    expect(log.error).toHaveBeenCalledWith('Failed to purge expired demos', expect.any(Error));
   });
 });
 

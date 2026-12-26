@@ -83,7 +83,8 @@ Pending work is tracked on the GitHub Project [Gym Studio SaaS Roadmap](https://
 
 - Do not drift to Phase 7 payment or settlement work unless the task is explicitly about payment processing.
 - The PostgreSQL and multi-tenancy migration **is** the active Phase 6 task. Implement it one milestone at a time (6.0 → 6.6) as listed in the roadmap. Don't jump ahead (for example adding RLS before the repository ports exist) or add microservices or cross-service patterns.
-- Do not extend the retired self-hosted tooling (license files, installer, air-gapped bundles, NeDB backup/update scripts) except to remove it in milestone 6.6.
+- The retired self-hosted tooling (license files, installer, air-gapped bundles, NeDB backup/update scripts) was removed in milestone 6.6. Do not bring it back; vendor hosting is in `docs/deployment.md`.
+- Log with `log` from `api/src/logger.ts`, never `console`, and never log a request body, a password, a token, an email address, or member data.
 - Do not add “nice-to-have” features that are not part of the current roadmap phase unless they are required for correctness in the current feature slice.
 - Use the product requirement documents as the source of truth for business behavior. Use the architecture doc to understand the intended future direction, not the current runtime shape.
 

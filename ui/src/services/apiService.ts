@@ -31,8 +31,6 @@ import type {
   LocationCreate,
   LocationUpdate,
   TenantPlanSummary,
-  LicenseConfig,
-  SignedLicenseFile
 } from '../types';
 import { API_BASE_URL } from './apiBaseUrl';
 import { tenantSlug } from './tenantAddress';
@@ -432,25 +430,6 @@ export const apiService = {
     if (!Array.isArray(assets) || !Array.isArray(tickets)) throw new Error('The equipment and maintenance data is invalid.');
     this.isApiOnline = true;
     return { assets, tickets, summary: summary as Record<string, unknown> | undefined };
-  },
-
-  async getLicense(): Promise<LicenseConfig> {
-    const response = await apiFetch('/license', { signal: AbortSignal.timeout(3000) });
-    const data = await readResponse<LicenseConfig>(response);
-    this.isApiOnline = true;
-    return data;
-  },
-
-  async importLicense(file: SignedLicenseFile): Promise<LicenseConfig> {
-    const response = await apiFetch('/license/import', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(file),
-      signal: AbortSignal.timeout(5000)
-    });
-    const data = await readResponse<LicenseConfig>(response);
-    this.isApiOnline = true;
-    return data;
   },
 
   async downloadCustomerExport(): Promise<Blob> {

@@ -21,7 +21,7 @@ import { createAccountSchema, loginSchema, staffInviteSchema, updateAccountSchem
 import { SignInThrottle } from '../http/sign-in-throttle.js';
 
 const router = Router();
-const throttle = new SignInThrottle();
+const throttle = new SignInThrottle('tenant');
 export const EMAIL_TAKEN = 'An account already exists for this email address';
 const STAFF_ROLES = ['staff', 'franchise-owner'] as const;
 
@@ -106,7 +106,7 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
 export async function login(req: Request, res: Response) {
   try {
     const visitor = throttle.key(req);
-    if (throttle.refuse(visitor, res)) return;
+    if (await throttle.refuse(visitor, res)) return;
     const { email, password } = readBody(req, loginSchema);
 
     // The public router has already refused an address whose studio is closed or an expired demo.
@@ -114,11 +114,11 @@ export async function login(req: Request, res: Response) {
     const user = await repositories().users.findActiveByEmail(ctx, email);
     const passwordMatches = await verifyPassword(password, user?.passwordHash || DUMMY_PASSWORD_HASH);
     if (!user || !passwordMatches) {
-      throttle.recordFailure(visitor);
+      await throttle.recordFailure(visitor);
       return res.status(401).json({ success: false, error: 'Invalid email or password' });
     }
 
-    throttle.clear(visitor);
+    await throttle.clear(visitor);
     await repositories().sessions.deleteExpiredForUser(ctx, user.id, new Date().toISOString());
     return res.json({ success: true, data: await signIn(ctx, user, res) });
   } catch (error) {

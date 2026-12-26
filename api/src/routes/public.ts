@@ -14,6 +14,8 @@ import { enroll, getWaiver, listPlans } from './enrollments.js';
 import { listAssets } from './facility.js';
 import { getStudioDetails } from './studio.js';
 import { respondToError } from '../http/errors.js';
+import { setLogField } from '../logger.js';
+import { publicLimit } from '../http/rate-limit.js';
 
 const router = Router({ mergeParams: true });
 const SLUG = /^[a-z0-9-]{1,100}$/;
@@ -21,6 +23,7 @@ const SLUG = /^[a-z0-9-]{1,100}$/;
 /** Resolves the URL's slug to its tenant, which the routes below act for. */
 router.use(async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (await publicLimit(req, res)) return;
     const slug = String(req.params.slug);
     // An address no tenant can have needs no lookup.
     const tenant = SLUG.test(slug) ? await repositories().tenants.findBySlug(slug) : null;
@@ -34,6 +37,7 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
       return;
     }
     req.tenantId = tenant.id;
+    setLogField('tenant_id', tenant.id);
     next();
   } catch (error) {
     respondToError(req, res, error, 'Studio could not be loaded');

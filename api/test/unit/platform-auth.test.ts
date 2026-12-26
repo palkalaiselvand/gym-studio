@@ -9,6 +9,7 @@ import { ApiClient, PLATFORM_COOKIE, signInPlatform } from '../helpers/client.js
 import { activeMember, signInAdmin } from '../helpers/fixtures.js';
 import { failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { ADMIN, PLATFORM_ADMIN } from '../helpers/server.js';
+import { log } from '../../src/logger.js';
 
 const LOGIN = '/api/platform/auth/login';
 const SALES = { email: 'sales@vendor.test', password: 'platform-sales-password-1' };
@@ -243,9 +244,9 @@ describe('GET /api/platform/audit', () => {
   it('still refuses when the attempt cannot be recorded, and logs that', async () => {
     const sales = await signInPlatform(server.baseUrl, SALES);
     failWhen(repos.platformAudit, 'insert');
-    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logged = vi.spyOn(log, 'error').mockImplementation(() => {});
     expect((await sales.get('/api/platform/audit')).status).toBe(403);
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('audit.viewed (denied) could not be stored'), expect.any(Error));
+    expect(logged).toHaveBeenCalledWith('The platform audit entry audit.viewed (denied) could not be stored', expect.any(Error), { route: '/api/platform/audit/' });
   });
 });
 

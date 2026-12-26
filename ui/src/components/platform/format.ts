@@ -74,7 +74,9 @@ export const ACTION_NAMES: Record<PlatformAuditAction, string> = {
   'demo.credentials-regenerated': 'Made new demo sign-ins',
   'demo.reset': 'Reset a demo',
   'demo.deleted': 'Deleted a demo',
-  'demo.purged': 'Removed an expired demo'
+  'demo.purged': 'Removed an expired demo',
+  'diagnostics.viewed': 'Viewed the platform diagnostics',
+  'tenant.metrics-viewed': 'Viewed a tenant\'s metrics'
 };
 export const ACTIONS = Object.keys(ACTION_NAMES) as PlatformAuditAction[];
 

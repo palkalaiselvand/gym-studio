@@ -27,7 +27,6 @@ import type {
   EnrollmentRepository,
   FacilityAssetRepository,
   InstructorRepository,
-  LicenseRepository,
   MaintenanceTicketRepository,
   MemberRepository,
   OrientationRequestRepository,
@@ -49,7 +48,8 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { DuplicateKeyError, reservationKey, RoomConflictError } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey, RoomConflictError, TENANT_COLLECTIONS, type TenantCollection, type TenantDataDump } from '../../../application/persistence.js';
+import type { JobRunRepository, JobStatus, MetricsRepository, RateLimitRepository } from '../../../application/operations.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
   ClassWaitlistEntry,
@@ -62,6 +62,7 @@ import { APP_ROLE, MIGRATIONS } from './migrations.js';
 import { planRepository, tenantUsageRepository } from './plans.js';
 import { platformAuditRepository, platformSessionRepository, platformUserRepository } from './platform.js';
 import { json, record, records, type Queryable } from './queries.js';
+import { log } from '../../../logger.js';
 
 export interface PostgresOptions {
   /** A postgres:// URL. */
@@ -133,8 +134,26 @@ export const TENANT_TABLES_IN_DELETE_ORDER = [
   'locations', 'tenant_settings'
 ];
 
+/** Each tenant collection's table. */
+export const COLLECTION_TABLES: Record<TenantCollection, string> = {
+  members: 'members', locations: 'locations', classes: 'classes', classBookings: 'class_bookings', classWaitlist: 'class_waitlist',
+  rooms: 'rooms', instructors: 'instructors', classSubstitutions: 'class_substitutions', enrollments: 'enrollments', users: 'tenant_users',
+  sessions: 'tenant_sessions', invites: 'tenant_invites', settings: 'tenant_settings', accessPasses: 'access_passes',
+  facilityAssets: 'facility_assets', maintenanceTickets: 'maintenance_tickets', orientationRequests: 'orientation_requests'
+};
+
 function tenantDataRepository(on: TenantScope): TenantDataRepository {
   return {
+    async exportAll(ctx) {
+      const dump = {} as TenantDataDump;
+      for (const collection of TENANT_COLLECTIONS) {
+        const table = COLLECTION_TABLES[collection];
+        dump[collection] = collection === 'settings'
+          ? (await on(ctx).query(`SELECT key, value FROM ${table} WHERE tenant_id = $1 ORDER BY key`, [])).rows
+          : await records(on(ctx), `SELECT data FROM ${table} WHERE tenant_id = $1`, []);
+      }
+      return dump;
+    },
     async deleteAll(ctx) {
       for (const table of TENANT_TABLES_IN_DELETE_ORDER) await on(ctx).query(`DELETE FROM ${table} WHERE tenant_id = $1`, []);
     }
@@ -332,8 +351,6 @@ const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
 const SETUP_PROGRESS_KEY = 'setup-progress';
-const LICENSE_KEY = 'license';
-const SIGNED_LICENSE_KEY = 'signed-license';
 
 async function value(db: Queryable, sql: string, params: unknown[]): Promise<any> {
   const result = await db.query<{ value: unknown }>(sql, params);
@@ -383,15 +400,54 @@ function inviteRepository(on: TenantScope): TenantInviteRepository {
   };
 }
 
-function licenseRepository(db: Queryable): LicenseRepository {
-  const get = 'SELECT value FROM deployment_settings WHERE key = $1';
-  const save = `INSERT INTO deployment_settings (key, value, imported_at) VALUES ($1, $2::jsonb, $3)
-                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, imported_at = EXCLUDED.imported_at`;
+function rateLimitRepository(db: Queryable): RateLimitRepository {
   return {
-    getLegacyLicense: () => value(db, get, [LICENSE_KEY]),
-    async saveLegacyLicense(license) { await db.query(save, [LICENSE_KEY, json(license), null]); },
-    getSignedLicense: () => value(db, get, [SIGNED_LICENSE_KEY]),
-    async saveSignedLicense(file, importedAt) { await db.query(save, [SIGNED_LICENSE_KEY, json(file), importedAt]); }
+    async hit(key, windowStart) {
+      // One statement, so concurrent requests on any instance each count once.
+      const result = await db.query<{ count: number }>(
+        `INSERT INTO rate_limit_counters (key, window_start, count) VALUES ($1, $2, 1)
+         ON CONFLICT (key, window_start) DO UPDATE SET count = rate_limit_counters.count + 1 RETURNING count`, [key, windowStart]);
+      return result.rows[0].count;
+    },
+    async count(key, windowStart) {
+      const result = await db.query<{ count: number }>('SELECT count FROM rate_limit_counters WHERE key = $1 AND window_start = $2', [key, windowStart]);
+      return result.rows[0]?.count ?? 0;
+    },
+    async clear(key) { await db.query('DELETE FROM rate_limit_counters WHERE key = $1', [key]); },
+    async deleteBefore(time) { await db.query('DELETE FROM rate_limit_counters WHERE window_start < $1', [time]); }
+  };
+}
+
+function metricsRepository(db: Queryable): MetricsRepository {
+  return {
+    async recordRequest(tenantId, hour, isError) {
+      const errors = isError ? 1 : 0;
+      await db.query(
+        `INSERT INTO tenant_request_metrics (tenant, hour, requests, errors) VALUES ($1, $2, 1, $3)
+         ON CONFLICT (tenant, hour) DO UPDATE SET requests = tenant_request_metrics.requests + 1, errors = tenant_request_metrics.errors + $3`,
+        [tenantId, hour, errors]);
+    },
+    async listForTenant(tenantId, since) {
+      const result = await db.query<{ hour: Date; requests: number; errors: number }>(
+        'SELECT hour, requests, errors FROM tenant_request_metrics WHERE tenant = $1 AND hour >= $2 ORDER BY hour', [tenantId, since]);
+      return result.rows.map((row) => ({ tenantId, hour: row.hour.toISOString(), requests: row.requests, errors: row.errors }));
+    },
+    async deleteBefore(hour) { await db.query('DELETE FROM tenant_request_metrics WHERE hour < $1', [hour]); },
+    async deleteForTenant(tenantId) { await db.query('DELETE FROM tenant_request_metrics WHERE tenant = $1', [tenantId]); }
+  };
+}
+
+function jobRunRepository(db: Queryable): JobRunRepository {
+  return {
+    async record(run) {
+      // The last success stays when this run failed: NULLIF turns the new row's JSON null back into "no value".
+      await db.query(
+        `INSERT INTO job_runs (data) VALUES (jsonb_build_object('name', $1::text, 'lastRun', $2::jsonb, 'lastSucceededAt', $3::text))
+         ON CONFLICT (name) DO UPDATE SET data = EXCLUDED.data || jsonb_build_object('lastSucceededAt',
+           COALESCE(NULLIF(EXCLUDED.data->'lastSucceededAt', 'null'::jsonb), job_runs.data->'lastSucceededAt'))`,
+        [run.name, json(run), run.outcome === 'succeeded' ? run.finishedAt : null]);
+    },
+    list: () => records<JobStatus>(db, 'SELECT data FROM job_runs ORDER BY name', [])
   };
 }
 
@@ -510,6 +566,9 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     tenants: tenantRepository(platform),
     tenantData: tenantDataRepository(on),
     plans: planRepository(platform),
+    jobRuns: jobRunRepository(platform),
+    rateLimits: rateLimitRepository(platform),
+    metrics: metricsRepository(platform),
     usage: tenantUsageRepository(on),
     platformUsers: platformUserRepository(platform),
     platformSessions: platformSessionRepository(platform),
@@ -527,7 +586,6 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     sessions: sessionRepository(on),
     invites: inviteRepository(on),
     settings: settingsRepository(on),
-    license: licenseRepository(platform),
     accessPasses: accessPassRepository(on),
     facilityAssets: facilityAssetRepository(on),
     maintenanceTickets: maintenanceTicketRepository(on),
@@ -608,7 +666,7 @@ export function createPostgresPersistence({ connectionString, schema, maxConnect
   // A pooled connection that fails while idle (for example, the server restarted) is dropped by the pool;
   // without a listener the error event would end the process.
   pool.on('error', (error) => {
-    console.error('PostgreSQL connection lost:', error.message);
+    log.error('PostgreSQL connection lost', error);
   });
 
   const transactions = new AsyncLocalStorage<Transaction>();
@@ -621,6 +679,17 @@ export function createPostgresPersistence({ connectionString, schema, maxConnect
     repositories,
     unitOfWork: transactionalUnitOfWork(pool, transactions, repositories),
     init: () => migrate(pool, schema),
+    async schemaVersion() {
+      // As the runtime role: the check runs before the API serves requests, also when it may not migrate.
+      const applied = await inTransaction(pool, scopeTo(null), async (client) => {
+        // A schema never migrated has no record of migrations at all.
+        const exists = await client.query("SELECT to_regclass('schema_migrations') IS NOT NULL AS found");
+        if (!exists.rows[0].found) return 0;
+        const result = await client.query<{ applied: number | null }>('SELECT max(version) AS applied FROM schema_migrations');
+        return result.rows[0].applied ?? 0;
+      });
+      return { applied, latest: MIGRATIONS.length };
+    },
     close: () => pool.end()
   };
 }

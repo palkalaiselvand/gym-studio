@@ -8,8 +8,7 @@
 // - Tenant-owned repositories take a TenantContext first and see only that tenant's records. A tenant's
 //   records can be written only once the tenant exists (TenantRepository).
 // - Platform repositories take no TenantContext and hold platform metadata, never member data:
-//   TenantRepository, PlanRepository, and the ones in platform.ts. LicenseRepository is a deployment-wide store of the retired licensing model and is
-//   removed in milestone 6.6.
+//   TenantRepository, PlanRepository, and the ones in platform.ts.
 // - Records are values: changing a record a repository returned, or one a caller passed in, never changes
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
 // - `insertMany` is all or nothing: when one record is rejected, none is stored.
@@ -44,6 +43,7 @@ import type {
   StudioDetails
 } from '../types.js';
 import type { PlanRepository, TenantUsageRepository } from './plans.js';
+import type { JobRunRepository, MetricsRepository, RateLimitRepository, SchemaVersion } from './operations.js';
 import type { PlatformAuditRepository, PlatformSessionRepository, PlatformUserRepository } from './platform.js';
 import type { TenantContext, TenantStatus, UserRole } from './tenancy.js';
 
@@ -185,8 +185,23 @@ export interface TenantRepository {
   delete(id: string): Promise<void>;
 }
 
-/** All of one tenant's data at once (#33: purging demos). */
+/**
+ * Every collection a tenant owns. An adapter's exportAll and deleteAll cover each one; the contract suite fills them
+ * all and checks both, so a collection added to an adapter but not here, or the other way round, fails it.
+ */
+export const TENANT_COLLECTIONS = [
+  'members', 'locations', 'classes', 'classBookings', 'classWaitlist', 'rooms', 'instructors', 'classSubstitutions', 'enrollments',
+  'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests'
+] as const;
+export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
+
+/** One tenant's stored rows, by collection, as stored: settings as `{ key, value }`. Holds secrets; never send it as is. */
+export type TenantDataDump = Record<TenantCollection, unknown[]>;
+
+/** All of one tenant's data at once (#33 purging demos, #39 export, #40 hard delete). */
 export interface TenantDataRepository {
+  /** Every record the tenant owns, in every collection. */
+  exportAll(ctx: TenantContext): Promise<TenantDataDump>;
   /** Removes every record the tenant owns, in every table. */
   deleteAll(ctx: TenantContext): Promise<void>;
 }
@@ -416,14 +431,6 @@ export interface TenantSettingsRepository {
   saveSetupProgress(ctx: TenantContext, progress: SetupProgress): Promise<void>;
 }
 
-/** Deployment-wide license state of the retired self-hosted model (removed in milestone 6.6). */
-export interface LicenseRepository {
-  getLegacyLicense(): Promise<unknown>;
-  saveLegacyLicense(license: unknown): Promise<void>;
-  getSignedLicense(): Promise<unknown>;
-  saveSignedLicense(file: unknown, importedAt: string): Promise<void>;
-}
-
 export interface AccessPassRepository {
   count(ctx: TenantContext): Promise<number>;
   /** Stores the member's current pass, replacing any earlier one, as not yet consumed. */
@@ -478,6 +485,9 @@ export interface PlatformRepositories {
   platformUsers: PlatformUserRepository;
   platformSessions: PlatformSessionRepository;
   platformAudit: PlatformAuditRepository;
+  jobRuns: JobRunRepository;
+  rateLimits: RateLimitRepository;
+  metrics: MetricsRepository;
 }
 
 export interface Repositories extends PlatformRepositories {
@@ -496,7 +506,6 @@ export interface Repositories extends PlatformRepositories {
   sessions: SessionRepository;
   invites: TenantInviteRepository;
   settings: TenantSettingsRepository;
-  license: LicenseRepository;
   accessPasses: AccessPassRepository;
   facilityAssets: FacilityAssetRepository;
   maintenanceTickets: MaintenanceTicketRepository;
@@ -512,7 +521,7 @@ export interface Repositories extends PlatformRepositories {
  * - Units of work for the same tenant never interleave: each one sees the effects of those before it.
  * - The repositories passed to `work` serve only the tenant of `ctx`.
  * - Atomicity: every adapter commits all of the work or none of it, including writes to the
- *   deployment-wide LicenseRepository. Work that fails must rethrow, so the adapter rolls back.
+ *   platform repositories. Work that fails must rethrow, so the adapter rolls back.
  * - A unit of work started inside another one is rejected.
  */
 export interface UnitOfWork {
@@ -536,6 +545,8 @@ export interface Persistence {
   readonly unitOfWork: UnitOfWork;
   /** Prepares the store (indexes, migrations) before the API serves requests. Safe to run again. */
   init(): Promise<void>;
+  /** The applied and the latest schema version; null for a store without migrations. */
+  schemaVersion(): Promise<SchemaVersion | null>;
   /** Releases connections. The adapter cannot be used afterwards. */
   close(): Promise<void>;
 }

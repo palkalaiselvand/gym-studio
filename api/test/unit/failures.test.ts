@@ -9,6 +9,7 @@ import { ApiClient } from '../helpers/client.js';
 import { activeMember, createStaff, enrollmentBody, MEMBER_PASSWORD, signInAdmin, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { failNthCall, failWhen, silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { ADMIN } from '../helpers/server.js';
+import { log } from '../../src/logger.js';
 
 type RepoName = keyof Repositories;
 
@@ -128,7 +129,7 @@ const cases: FailureCase[] = [
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'locations', method: 'save' },
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'settings', method: 'saveStudioProfile' },
   { route: 'GET /api/support/diagnostics', as: () => admin, repo: 'members', method: 'count' },
-  { route: 'GET /api/support/export', as: () => admin, repo: 'members', method: 'list' },
+  { route: 'GET /api/support/export', as: () => admin, repo: 'tenantData', method: 'exportAll' },
   // Checks of the plan's features and limits.
   { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'plans', method: 'findByCode' },
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ partnerGyms: [] }), repo: 'plans', method: 'findByCode' },
@@ -163,7 +164,7 @@ describe('error details', () => {
     const response = await failure.as().request(verb, path, payload);
     expect(response.status, response.text).toBe(500);
     expect(response.text).not.toContain('secret detail');
-    expect(console.error).toHaveBeenCalledWith(expect.stringContaining(`[${response.headers.get('x-request-id')}] ${verb} /api/`), error);
+    expect(log.error).toHaveBeenCalledWith(response.body.error, error, { method: verb, route: expect.stringMatching(/^\/api\//) });
   });
 });
 
@@ -215,7 +216,7 @@ describe('error messages that cannot be read', () => {
 
   it.each([
     ['/api/support/diagnostics', 'members', 'count', 'Support diagnostics could not be generated'],
-    ['/api/support/export', 'members', 'list', 'Customer data export could not be generated']
+    ['/api/support/export', 'tenantData', 'exportAll', 'Customer data export could not be generated']
   ] as const)('GET %s falls back to a fixed message when something other than an Error is thrown', async (path, repo, method, message) => {
     failWhen(repos[repo] as object, method as never, undefined, 'not an Error object');
     const response = await admin.get(path);
@@ -258,7 +259,7 @@ describe('middleware failures', () => {
   it('logs a failed background lifecycle run without crashing', async () => {
     failWhen(repos.tenants, 'list');
     server.runLifecycleTick();
-    await vi.waitFor(() => expect(console.error).toHaveBeenCalledWith('Failed to process scheduled membership lifecycle changes', expect.any(Error)));
+    await vi.waitFor(() => expect(log.error).toHaveBeenCalledWith('Failed to process scheduled membership lifecycle changes', expect.any(Error)));
   });
 });
 

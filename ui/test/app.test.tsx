@@ -23,7 +23,6 @@ beforeEach(() => {
   vi.spyOn(apiService, 'getMembers').mockResolvedValue([anna, ben]);
   vi.spyOn(apiService, 'getMember').mockResolvedValue(anna);
   vi.spyOn(apiService, 'getFacilitySummary').mockResolvedValue({ assets: [], tickets: [] });
-  vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'active' } as never);
   vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
   vi.spyOn(apiService, 'getAccessPass').mockResolvedValue({ token: 't', expiresAt: '2027-01-01T00:00:00.000Z' });
   vi.spyOn(apiService, 'getClassBookings').mockResolvedValue([]);

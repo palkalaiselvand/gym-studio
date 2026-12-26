@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '1.5';
+export type ApiContractVersion = '2.0';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -433,29 +433,6 @@ export interface LoyaltySummary {
   referralsThisMonth: number;
 }
 
-export type LicenseSku = 'STARTER' | 'GROWTH' | 'ENTERPRISE';
-export type LicenseState = 'active' | 'trial' | 'grace-period' | 'expired' | 'unlicensed';
-
-export interface LicenseConfig {
-  licenseId: string;
-  sku: LicenseSku;
-  status: LicenseState;
-  issuedAt: string;
-  expiresAt: string | null;
-  gracePeriodDays: number;
-  maxStudios: number;
-  maxMembers: number;
-  customerName: string;
-  features: string[];
-  customDomain: string | null;
-  emailFrom: string | null;
-}
-
-export interface SignedLicenseFile {
-  payload: Omit<LicenseConfig, 'status'> & { expiresAt: string };
-  signature: string;
-}
-
 export type FacilityAssetCategory = 'Cardio' | 'Strength' | 'Recovery' | 'Infrastructure' | 'Access Control';
 export type FacilityAssetStatus = 'Operational' | 'Degraded' | 'Out of Service' | 'Under Maintenance' | 'Decommissioned';
 export type MaintenanceSeverity = 'P1' | 'P2' | 'P3';
@@ -593,7 +570,42 @@ export type PlatformAuditAction =
   | 'demo.credentials-regenerated'
   | 'demo.reset'
   | 'demo.deleted'
-  | 'demo.purged';
+  | 'demo.purged'
+  | 'diagnostics.viewed'
+  | 'tenant.metrics-viewed';
+
+/** GET /api/platform/tenants/:id/metrics: one customer's last 24 hours, oldest first, and its usage (#38). */
+export interface TenantMetrics {
+  tenantId: string;
+  /** Requests and server errors (5xx) in each hour, from its start. */
+  hours: Array<{ hour: string; requests: number; errors: number }>;
+  totals: { requests: number; errors: number };
+  usage: PlatformTenant['usage'];
+  limits: PlatformTenant['limits'];
+}
+
+/** A scheduled job's latest run (6.6, #45). */
+export interface JobRunSummary {
+  name: 'membership-lifecycle' | 'demo-purge' | 'housekeeping';
+  startedAt: string;
+  finishedAt: string;
+  outcome: 'succeeded' | 'failed';
+}
+
+/** GET /api/platform/diagnostics: the service as a whole, for platform admins only (#45). */
+export interface PlatformDiagnostics {
+  generatedAt: string;
+  applicationVersion: string;
+  nodeVersion: string;
+  runtime: string;
+  uptimeSeconds: number;
+  /** schemaVersion is null for a store without migrations. */
+  database: { storage: string; schemaVersion: { applied: number; latest: number } | null };
+  /** A job is healthy when it succeeded in the last 10 minutes; it runs every minute. */
+  jobs: Array<{ name: JobRunSummary['name']; lastRun: JobRunSummary | null; lastSucceededAt: string | null; isHealthy: boolean }>;
+  /** Customer tenants by status; demos are counted apart. */
+  tenants: { total: number; byStatus: Record<TenantStatus, number>; demos: number };
+}
 
 /** One platform action or attempt. It names accounts and tenants by id only, and never holds member data or secrets. */
 export interface PlatformAuditEvent {

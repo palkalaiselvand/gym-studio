@@ -1,7 +1,6 @@
 import { Router, Request, Response } from 'express';
-import { getPersistence, repositories } from '../application/persistence.js';
+import { repositories } from '../application/persistence.js';
 import { tenantExport } from '../application/export.js';
-import { getLicense } from '../license.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import { respondToError } from '../http/errors.js';
 
@@ -11,11 +10,10 @@ router.get('/diagnostics', requireAuth, requireRoles('admin'), async (req: Reque
   try {
     const ctx = tenantContext(req);
     const repos = repositories();
-    const [license, members, studios, classes, bookings, waitlist, enrollments, assets, tickets, users, passes] =
+    const [tenant, members, locations, classes, bookings, waitlist, enrollments, assets, tickets, users, passes] =
       await Promise.all([
-        getLicense(),
+        repos.tenants.findById(ctx.tenantId),
         repos.members.count(ctx),
-        // Each location is a studio site; the license's studio cap counts them.
         repos.locations.count(ctx),
         repos.classes.count(ctx),
         repos.classBookings.count(ctx),
@@ -33,22 +31,11 @@ router.get('/diagnostics', requireAuth, requireRoles('admin'), async (req: Reque
       data: {
         generatedAt: new Date().toISOString(),
         applicationVersion: process.env.APP_VERSION || '1.0.0',
-        nodeVersion: process.version,
-        runtime: process.env.NODE_ENV || 'development',
-        storage: getPersistence().name,
-        uptimeSeconds: Math.floor(process.uptime()),
-        license: {
-          status: license.status,
-          sku: license.sku,
-          expiresAt: license.expiresAt
-        },
-        configuration: {
-          licenseVerificationConfigured: Boolean(process.env.LICENSE_PUBLIC_KEY),
-          bootstrapAdminConfigured: Boolean(process.env.ADMIN_EMAIL && process.env.ADMIN_PASSWORD)
-        },
+        // This studio only (#45): the runtime, the database, and other tenants are the platform's diagnostics.
+        studio: { slug: tenant!.slug, status: tenant!.status, planCode: tenant!.planCode, isDemo: tenant!.isDemo },
         recordCounts: {
           members,
-          studios,
+          locations,
           classes,
           bookings,
           waitlist,
@@ -58,7 +45,6 @@ router.get('/diagnostics', requireAuth, requireRoles('admin'), async (req: Reque
           userAccounts: users,
           accessPasses: passes
         },
-        logAvailability: 'Application logs are written to the deployment runtime; use the documented container log command.'
       }
     });
   } catch (error) {

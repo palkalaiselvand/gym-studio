@@ -9,6 +9,7 @@ import type { DemoRecord, Repositories, TenantRecord, UnitOfWork, UserAccount } 
 import { auditEvent } from './platform.js';
 import { NO_OVERRIDES } from './plans.js';
 import { systemContext, type TenantContext } from './tenancy.js';
+import { log } from '../logger.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 export const DEMO_LIFETIME_DAYS = 14;
@@ -29,7 +30,8 @@ const newPassword = (): string => randomBytes(15).toString('base64url');
 
 /** True once the demo is past its expiry and the purge grace. */
 export function isPurgeable(tenant: TenantRecord, now: Date): boolean {
-  return tenant.isDemo && Date.parse(tenant.demo!.expiresAt) + PURGE_GRACE_DAYS * DAY_MS <= now.getTime();
+  // Only a tenant the factory made: one marked as a demo without its metadata is never removed.
+  return tenant.isDemo && !!tenant.demo && Date.parse(tenant.demo.expiresAt) + PURGE_GRACE_DAYS * DAY_MS <= now.getTime();
 }
 
 /** Gives each demo account a new password, creating any that is missing. Their sessions end. */
@@ -127,7 +129,7 @@ export async function purgeExpiredDemos(repos: Repositories, unitOfWork: UnitOfW
       });
       purged += 1;
     } catch (error) {
-      console.error(`The expired demo ${tenant.id} could not be removed`, error);
+      log.error('An expired demo could not be removed', error, { tenant_id: tenant.id });
     }
   }
   return purged;

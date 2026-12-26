@@ -23,7 +23,8 @@ services:
       context: .
       dockerfile: deployment/api.Dockerfile
     environment:
-      # development: the retired license model would deny admin writes in production without a key.
+      # One process does everything locally: it migrates at startup and runs the scheduled jobs. The production
+      # reference (deployment/compose.reference.yaml) splits those into a release step and a worker.
       NODE_ENV: development
       PORT: 5000
       DATABASE_URL: postgresql://gym:gym@db:5432/gym

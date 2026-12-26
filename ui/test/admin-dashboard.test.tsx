@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminDashboard } from '../src/components/admin/AdminDashboard';
 import { apiService } from '../src/services/apiService';
-import type { LicenseConfig, Member } from '../src/types';
+import type { Member } from '../src/types';
 import { daysFromToday, makeMember, makePlanSummary, TODAY } from './helpers';
 
 const members: Member[] = [
@@ -44,7 +44,6 @@ const shown = () => screen.getAllByRole('row').slice(1).map((tr) => within(tr).g
 
 beforeEach(() => {
   vi.spyOn(apiService, 'getFacilitySummary').mockResolvedValue({ assets: [], tickets: [], summary: {} });
-  vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'active' } as LicenseConfig);
   vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
   vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([]);
   vi.spyOn(apiService, 'getClassPlan').mockResolvedValue({ classes: [], rooms: [], instructors: [], substitutions: [], locations: [] });
@@ -253,12 +252,6 @@ describe('suspension banner', () => {
     expect(screen.queryByText(/account is suspended/)).not.toBeInTheDocument();
   });
 
-  it('no longer reads the retired license', async () => {
-    const license = vi.spyOn(apiService, 'getLicense');
-    renderDashboard();
-    await screen.findByText('Membership Management');
-    expect(license).not.toHaveBeenCalled();
-  });
 });
 
 describe('class schedule', () => {

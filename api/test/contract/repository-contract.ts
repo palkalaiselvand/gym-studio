@@ -12,6 +12,7 @@ import {
   DuplicateKeyError,
   reservationKey,
   RoomConflictError,
+  TENANT_COLLECTIONS,
   type ClassBooking,
   type EnrollmentRecord,
   type LocationRecord,
@@ -966,18 +967,6 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
-  describe('license (retired, deployment-wide)', () => {
-    it('stores the legacy and the signed license, replacing earlier ones', async () => {
-      expect(await repos.license.getLegacyLicense()).toBeNull();
-      expect(await repos.license.getSignedLicense()).toBeNull();
-      await repos.license.saveLegacyLicense({ sku: 'STARTER' });
-      await repos.license.saveLegacyLicense({ sku: 'GROWTH' });
-      await repos.license.saveSignedLicense({ payload: { licenseId: 'L1' }, signature: 'one' }, '2026-12-15T00:00:00.000Z');
-      await repos.license.saveSignedLicense({ payload: { licenseId: 'L2' }, signature: 'two' }, '2026-12-16T00:00:00.000Z');
-      expect(await repos.license.getLegacyLicense()).toEqual({ sku: 'GROWTH' });
-      expect(await repos.license.getSignedLicense()).toEqual({ payload: { licenseId: 'L2' }, signature: 'two' });
-    });
-  });
 
   describe('access passes', () => {
     beforeEach(() => parents(ctx));
@@ -1252,7 +1241,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.members.insertMany(ctx, [kept, changed, removed]);
       await repos.classes.insertMany(ctx, [studioClass('CLS-A', { capacity: 5, spotsLeft: 2 })]);
       await repos.settings.saveBranding(ctx, { studioName: 'Before' } as any);
-      await repos.license.saveLegacyLicense({ sku: 'BEFORE' });
+      await repos.plans.save({ ...(await repos.plans.findByCode('GROWTH'))!, includedSeats: 11 });
 
       await expect(persistence.unitOfWork.run(ctx, async (tx) => {
         await tx.members.insert(ctx, { ...kept, id: 'MEM-ADDED' });
@@ -1264,7 +1253,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
         await tx.settings.saveStudioProfile(ctx, { name: 'After' } as never);
         await tx.locations.insert(ctx, location('LOC-ADDED', ctx.tenantId));
         await tx.locations.save(ctx, location(MAIN, ctx.tenantId, { name: 'Changed' }));
-        await tx.license.saveLegacyLicense({ sku: 'AFTER' });
+        await tx.plans.save({ ...(await tx.plans.findByCode('GROWTH'))!, includedSeats: 99 });
         await tx.users.insert(ctx, user('USR-1', 'one@example.test'));
         await tx.users.insert(ctx, user('USR-2', 'one@example.test'));
       })).rejects.toThrow(DuplicateKeyError);
@@ -1275,7 +1264,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.settings.getAccessPassKey(ctx)).toBeNull();
       expect(await repos.settings.getStudioProfile(ctx)).toBeNull();
       expect(await repos.locations.list(ctx)).toEqual([location(MAIN, ctx.tenantId)]);
-      expect(await repos.license.getLegacyLicense()).toEqual({ sku: 'BEFORE' });
+      expect((await repos.plans.findByCode('GROWTH'))!.includedSeats).toBe(11);
       expect(await repos.users.count(ctx)).toBe(0);
     });
   });
@@ -1351,6 +1340,27 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.tenants.findById(tenantB.tenantId)).toBeNull();
       expect(await repos.members.count(ctx)).toBe(seedMembers.length + 1);
       expect(await repos.settings.getAccessPassKey(ctx)).toBe(`key-${ctx.tenantId}`);
+    });
+
+    it('exports every collection a tenant owns, and none of another tenant\'s records (#39)', async () => {
+      await fill(ctx);
+      await repos.invites.insert(ctx, {
+        id: 'INV-1', tokenHash: 'invite-hash', email: 'x@example.test', role: 'staff', expiresAt: '2099-01-01T00:00:00.000Z',
+        usedAt: null, createdAt: '2026-12-01T00:00:00.000Z', createdBy: 'USR-1'
+      });
+      const dump = await repos.tenantData.exportAll(ctx);
+      expect(Object.keys(dump).sort()).toEqual([...TENANT_COLLECTIONS].sort());
+      for (const collection of TENANT_COLLECTIONS) expect(dump[collection].length, collection).toBeGreaterThan(0);
+      expect(dump.members).toHaveLength(seedMembers.length + 1);
+      expect(byId(dump.classes as StudioClass[])).toEqual(byId(seedClasses));
+      expect(dump.settings).toEqual(expect.arrayContaining([
+        { key: 'branding', value: { studioName: `Studio ${ctx.tenantId}` } },
+        { key: 'access-pass-signing-key', value: `key-${ctx.tenantId}` }
+      ]));
+      // The other tenant owns only its main location (beforeEach).
+      const other = await repos.tenantData.exportAll(tenantB);
+      expect(Object.entries(other).filter(([, rows]) => rows.length > 0).map(([collection]) => collection)).toEqual(['locations']);
+      expect(other.locations).toEqual([location(MAIN, tenantB.tenantId)]);
     });
 
     it('shows a tenant none of another tenant\'s records', async () => {

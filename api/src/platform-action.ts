@@ -13,13 +13,15 @@ import { HttpError, respondToError } from './http/errors.js';
 import { isWrite } from './http/session-cookie.js';
 import { requirePlatformAuth } from './platform-auth.js';
 import type { PlatformAuditAction, PlatformAuditEvent, PlatformRole } from './types.js';
+import { log } from './logger.js';
+import { routeOf } from './http/request.js';
 
 /** Records an attempt that changed nothing. The answer to the client stands even when that fails. */
 export async function recordAttempt(req: Request, entry: AuditEntry): Promise<void> {
   try {
     await repositories().platformAudit.insert(auditEvent(entry));
   } catch (error) {
-    console.error(`[${req.id}] The platform audit entry ${entry.action} (${entry.outcome}) could not be stored`, error);
+    log.error(`The platform audit entry ${entry.action} (${entry.outcome}) could not be stored`, error, { route: routeOf(req) });
   }
 }
 

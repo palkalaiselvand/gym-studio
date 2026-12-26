@@ -10,7 +10,8 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import { auditEvent } from '../../src/application/platform.js';
 import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
-import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
+import { prepareSchema } from '../../src/application/data-setup.js';
+import { COLLECTION_TABLES, createPostgresPersistence, TENANT_TABLES_IN_DELETE_ORDER } from '../../src/infrastructure/persistence/postgres/index.js';
 import { getStudio } from '../../src/application/studio.js';
 import { dropSchemas } from '../helpers/database.js';
 import { limitsContract } from './limits-contract.js';
@@ -19,6 +20,7 @@ import { platformContract } from './platform-contract.js';
 import { repositoryContract, type ContractAdapter } from './repository-contract.js';
 import type { PlanCode } from '../../src/types.js';
 import { tenantRecord } from '../helpers/tenants.js';
+import { log } from '../../src/logger.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const ctx = systemContext('contract');
@@ -88,6 +90,25 @@ if (!url) {
       await persistence.init();
       const applied = await admin<{ version: number; name: string }>(`SELECT version, name FROM ${schema}.schema_migrations ORDER BY version`);
       expect(applied).toEqual(MIGRATIONS.map(({ version, name }) => ({ version, name })));
+      expect(await persistence.schemaVersion()).toEqual({ applied: MIGRATIONS.length, latest: MIGRATIONS.length });
+      await persistence.close();
+    });
+
+    it('reports a schema the release step has not migrated yet (#42)', async () => {
+      const schema = newSchema();
+      await admin(`CREATE SCHEMA ${schema}; SET search_path TO ${schema};
+        ${MIGRATIONS.slice(0, 15).map((migration) => migration.sql).join('\n')}
+        CREATE TABLE schema_migrations (version integer PRIMARY KEY, name text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now());
+        GRANT SELECT ON schema_migrations TO ${APP_ROLE};
+        INSERT INTO schema_migrations (version, name) SELECT n, 'earlier' FROM generate_series(1, 15) AS n;`);
+      const persistence = createPostgresPersistence({ connectionString: url, schema });
+      expect(await persistence.schemaVersion()).toEqual({ applied: 15, latest: MIGRATIONS.length });
+      await expect(prepareSchema(persistence, false)).rejects.toThrow(
+        `The database schema is at version 15, and this build needs version ${MIGRATIONS.length}. Run the migrations first (npm run migrate).`);
+      await prepareSchema(persistence, true);
+      await prepareSchema(persistence, false);
+      await admin(`TRUNCATE ${schema}.schema_migrations`);
+      expect(await persistence.schemaVersion()).toEqual({ applied: 0, latest: MIGRATIONS.length });
       await persistence.close();
     });
 
@@ -250,15 +271,6 @@ if (!url) {
       await persistence.close();
     });
 
-    it('records when the signed license was imported', async () => {
-      const schema = newSchema();
-      const persistence = createPostgresPersistence({ connectionString: url, schema });
-      await persistence.init();
-      await persistence.repositories.license.saveSignedLicense({ signature: 'sig' }, '2026-12-15T00:00:00.000Z');
-      const [row] = await admin<{ imported_at: Date }>(`SELECT imported_at FROM ${schema}.deployment_settings WHERE key = 'signed-license'`);
-      expect(row.imported_at.toISOString()).toBe('2026-12-15T00:00:00.000Z');
-      await persistence.close();
-    });
 
     it('rejects a tenant id that is not a UUID instead of reading another tenant', async () => {
       const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });
@@ -271,13 +283,13 @@ if (!url) {
       const schema = newSchema();
       const persistence = createPostgresPersistence({ connectionString: url, schema });
       await persistence.init();
-      const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const errors = vi.spyOn(log, 'error').mockImplementation(() => {});
       const terminated = await admin(
         'SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = $1',
         [`gym-studio-api:${schema}`]
       );
       expect(terminated).toHaveLength(1);
-      await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('PostgreSQL connection lost:', expect.any(String)));
+      await vi.waitFor(() => expect(errors).toHaveBeenCalledWith('PostgreSQL connection lost', expect.any(Error)));
       errors.mockRestore();
       // The pool replaces the lost connection.
       expect(await persistence.repositories.members.count(ctx)).toBe(0);
@@ -347,6 +359,9 @@ if (!url) {
         [schema, APP_ROLE]
       );
       const tenantOwned = tables.filter((table) => table.tenant_owned);
+      // Export (#39) and removal (#33, #40) cover every tenant-owned table, including any a later migration adds.
+      expect(Object.values(COLLECTION_TABLES).sort()).toEqual(tenantOwned.map((table) => table.name));
+      expect([...TENANT_TABLES_IN_DELETE_ORDER].sort()).toEqual(tenantOwned.map((table) => table.name));
       expect(tenantOwned.map((table) => table.name)).toEqual([
         'access_passes', 'class_bookings', 'class_substitutions', 'class_waitlist', 'classes', 'enrollments', 'facility_assets',
         'instructors', 'locations', 'maintenance_tickets', 'members', 'orientation_requests', 'rooms', 'tenant_invites', 'tenant_sessions', 'tenant_settings', 'tenant_users'
@@ -354,7 +369,9 @@ if (!url) {
       // Every table the repositories use, including any a later migration adds, follows the rules: all four
       // statements, except on the platform tables, which get only the ones the adapter runs.
       const LIMITED: Record<string, boolean[]> = {
-        schema_migrations: [false, false, false, false],
+        // Read only, so an API that does not migrate can check the schema is current (#42).
+        schema_migrations: [true, false, false, false],
+        job_runs: [true, true, true, false],
         platform_users: [true, true, true, false],
         platform_sessions: [true, true, false, true],
         platform_audit_events: [true, true, false, false],
@@ -418,8 +435,8 @@ if (!url) {
         .rejects.toThrow(/row-level security/);
       await expect(asRuntimeRole(schema, tenantB.tenantId, `UPDATE members SET tenant_id = '${ctx.tenantId}' WHERE id = 'MEM-B'`))
         .rejects.toThrow(/row-level security/);
-      // The migration record is off limits.
-      await expect(asRuntimeRole(schema, tenantB.tenantId, 'SELECT * FROM schema_migrations')).rejects.toThrow(/permission denied/);
+      // The migration record can be read, never changed.
+      await expect(asRuntimeRole(schema, tenantB.tenantId, "INSERT INTO schema_migrations (version, name) VALUES (999, 'x')")).rejects.toThrow(/permission denied/);
 
       expect(await admin(`SELECT data->>'id' AS id FROM ${schema}.members ORDER BY 1`)).toEqual([{ id: 'MEM-A' }, { id: 'MEM-B' }]);
       await persistence.close();
@@ -457,6 +474,35 @@ if (!url) {
         await persistence.close();
         await dropSchemas([schema]);
       } finally {
+        await dropOwner();
+      }
+    });
+
+    it('serves through a runtime login that owns nothing, once the release step has migrated as the owner (#42)', async () => {
+      const { ownerUrl, dropOwner } = await createOwner();
+      const runtime = `test_runtime_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+      const runtimeUrl = new URL(url!);
+      runtimeUrl.username = runtime;
+      runtimeUrl.password = 'runtime-password';
+      await admin(`CREATE ROLE ${runtime} LOGIN PASSWORD 'runtime-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE ${APP_ROLE}`);
+      try {
+        const schema = newSchema();
+        const release = createPostgresPersistence({ connectionString: ownerUrl.toString(), schema });
+        await release.init();
+        await release.close();
+        const app = createPostgresPersistence({ connectionString: runtimeUrl.toString(), schema });
+        await prepareSchema(app, false);
+        await app.repositories.tenants.insert(tenantRecord(ctx.tenantId, 'studio'));
+        await app.repositories.members.insert(ctx, { id: 'MEM-RUNTIME' } as never);
+        expect(await app.repositories.members.count(ctx)).toBe(1);
+        await app.close();
+        // It cannot change the schema.
+        const client = new pg.Client({ connectionString: runtimeUrl.toString(), options: `-c search_path=${schema}` });
+        await client.connect();
+        await expect(client.query('CREATE TABLE intruder (id integer)')).rejects.toThrow(/permission denied/);
+        await client.end();
+      } finally {
+        await admin(`DROP OWNED BY ${runtime}; DROP ROLE ${runtime}`);
         await dropOwner();
       }
     });

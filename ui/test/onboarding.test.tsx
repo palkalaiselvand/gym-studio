@@ -150,8 +150,7 @@ describe('an invitation link', () => {
     vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue(null);
     vi.spyOn(apiService, 'getMembers').mockResolvedValue([]);
     vi.spyOn(apiService, 'getFacilitySummary').mockResolvedValue({ assets: [], tickets: [] });
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'active' } as never);
-    vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
+      vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
     vi.spyOn(apiService, 'getStudioDetails').mockResolvedValue(makeStudio());
     vi.spyOn(apiService, 'getInvite').mockResolvedValue(PREVIEW);
     vi.spyOn(apiService, 'acceptInvite').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active', isDemo: false });
@@ -332,8 +331,7 @@ describe('the first-run checklist', () => {
     vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active', isDemo: false });
     vi.spyOn(apiService, 'getMembers').mockResolvedValue([]);
     vi.spyOn(apiService, 'getFacilitySummary').mockResolvedValue({ assets: [], tickets: [] });
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'active' } as never);
-    vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
+      vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
     vi.spyOn(apiService, 'getPlanSummary').mockResolvedValue(makePlanSummary());
     vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([]);
     vi.spyOn(apiService, 'getInvites').mockResolvedValue([]);
