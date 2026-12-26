@@ -3,7 +3,6 @@ import type {
   EnrollmentResult,
   EnrollmentSubmission,
   EnrollmentWaiver,
-  AuthenticatedUser,
   Branding,
   CancelledClassNotice,
   ClassDetails,
@@ -27,6 +26,7 @@ import type {
   StudioClass,
   StudioDetails,
   StudioLocation,
+  TenantSession,
   LocationCreate,
   LocationUpdate,
   TenantPlanSummary,
@@ -113,33 +113,37 @@ export const apiService = {
   },
 
   /** False when no studio is registered at the address (the public API answers 404); true when offline. */
-  async tenantExists(): Promise<boolean> {
+  /**
+   * Whether the address names a studio: 'missing' when none has it, 'closed' when its studio is offboarding or
+   * deleted (#28). An unreachable API counts as available, so the app can say what is wrong instead.
+   */
+  async studioAvailability(): Promise<'available' | 'missing' | 'closed'> {
     try {
       const response = await apiFetch(publicPath('/branding'), { signal: AbortSignal.timeout(3000) });
-      return response.status !== 404;
+      return response.status === 404 ? 'missing' : response.status === 410 ? 'closed' : 'available';
     } catch {
-      return true;
+      return 'available';
     }
   },
 
   /** The signed-in user, and the slug of the studio the session belongs to. */
-  async getCurrentUser(): Promise<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string } | null> {
+  async getCurrentUser(): Promise<TenantSession | null> {
     const response = await apiFetch('/auth/me');
     if (response.status === 401) return null;
-    const data = await readResponse<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }>(response);
+    const data = await readResponse<TenantSession>(response);
     csrfToken = data.csrfToken;
     this.isApiOnline = true;
     return data;
   },
 
   /** Signs in to the studio the address names. */
-  async login(email: string, password: string): Promise<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }> {
+  async login(email: string, password: string): Promise<TenantSession> {
     const response = await apiFetch(publicPath('/auth/login'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
     });
-    const data = await readResponse<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }>(response);
+    const data = await readResponse<TenantSession>(response);
     csrfToken = data.csrfToken;
     this.isApiOnline = true;
     return data;
@@ -158,13 +162,13 @@ export const apiService = {
   },
 
   /** Creates the invited account with the chosen password, and signs it in. */
-  async acceptInvite(token: string, password: string): Promise<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }> {
+  async acceptInvite(token: string, password: string): Promise<TenantSession> {
     const response = await apiFetch(publicPath(`/invites/${encodeURIComponent(token)}/accept`), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password })
     });
-    const data = await readResponse<{ user: AuthenticatedUser; csrfToken: string; tenantSlug: string }>(response);
+    const data = await readResponse<TenantSession>(response);
     csrfToken = data.csrfToken;
     this.isApiOnline = true;
     return data;

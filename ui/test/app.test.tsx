@@ -13,7 +13,7 @@ const anna = makeMember({ id: 'M-ANNA', name: 'Anna Admin-View' });
 const ben = makeMember({ id: 'M-BEN', name: 'Ben Pending', duplicateReview: { status: 'review_required', candidateMemberIds: [] } }, { status: 'pending', paymentStatus: 'pending' });
 
 function session(user: AuthenticatedUser | null) {
-  vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue(user ? { user, csrfToken: 'c', tenantSlug: 'studio' } : null);
+  vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue(user ? { user, csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active' } : null);
 }
 
 beforeEach(() => {
@@ -124,7 +124,7 @@ describe('when data cannot be loaded', () => {
 
   it('shows the error after signing in, and signing out leaves it', async () => {
     session(null);
-    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio' });
+    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active' });
     vi.spyOn(apiService, 'logout').mockResolvedValue(undefined);
     vi.spyOn(apiService, 'getMembers').mockRejectedValue(new Error('The directory is down'));
     render(<App />);
@@ -141,7 +141,7 @@ describe('when data cannot be loaded', () => {
 describe('signing in and out', () => {
   it('signs in and loads the dashboard, then signs out', async () => {
     session(null);
-    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio' });
+    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active' });
     const logout = vi.spyOn(apiService, 'logout').mockResolvedValue(undefined);
     render(<App />);
     await userEvent.type(await screen.findByLabelText('Email address'), 'staff@example.com');
@@ -317,7 +317,7 @@ describe('member actions', () => {
 
 describe('the studio address', () => {
   it('shows "studio not found" when no studio is registered at the address', async () => {
-    vi.spyOn(apiService, 'tenantExists').mockResolvedValue(false);
+    vi.spyOn(apiService, 'studioAvailability').mockResolvedValue('missing');
     const current = vi.spyOn(apiService, 'getCurrentUser');
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Studio not found' })).toBeInTheDocument();
@@ -325,7 +325,7 @@ describe('the studio address', () => {
   });
 
   it('does not use a session of another studio at this address', async () => {
-    vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'another-studio' });
+    vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'another-studio', tenantStatus: 'active' });
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   });

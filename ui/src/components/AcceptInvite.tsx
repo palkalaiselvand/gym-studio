@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { KeyRound, LoaderCircle, MailCheck } from 'lucide-react';
 import { apiService } from '../services/apiService';
-import type { AuthenticatedUser, InvitePreview, InviteRole } from '../types';
+import type { InvitePreview, InviteRole, TenantSession } from '../types';
 
 const ROLE_NAMES: Record<InviteRole, string> = { admin: 'an administrator', staff: 'staff', 'franchise-owner': 'a franchise owner' };
 
 interface AcceptInviteProps {
   token: string;
-  onAccepted: (user: AuthenticatedUser) => void;
+  onAccepted: (session: TenantSession) => void;
   onLeave: () => void;
 }
 
@@ -37,8 +37,7 @@ export const AcceptInvite: React.FC<AcceptInviteProps> = ({ token, onAccepted, o
     setError('');
     setIsSubmitting(true);
     try {
-      const session = await apiService.acceptInvite(token, password);
-      onAccepted(session.user);
+      onAccepted(await apiService.acceptInvite(token, password));
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : 'The invitation could not be accepted.');
       setIsSubmitting(false);

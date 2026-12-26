@@ -112,19 +112,3 @@ export async function setStarterFeatures(server: ApiServer, features: PlanFeatur
   expect(response.status, response.text).toBe(200);
 }
 
-/** Writes the development-only unsigned license (allowed outside production without LICENSE_PUBLIC_KEY). */
-export async function setLicense(admin: ApiClient, overrides: Record<string, unknown> = {}) {
-  const response = await admin.put('/api/license', {
-    sku: 'STARTER',
-    customerName: 'Suite Studio',
-    status: 'active',
-    expiresAt: `${addDays(todayUtc(), 365)}T00:00:00.000Z`,
-    gracePeriodDays: 7,
-    maxStudios: 1,
-    maxMembers: 500,
-    features: STARTER_FEATURES,
-    ...overrides
-  });
-  expect(response.status, response.text).toBe(200);
-  return response.body.data;
-}

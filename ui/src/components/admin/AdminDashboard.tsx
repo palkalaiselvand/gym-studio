@@ -12,7 +12,7 @@ import {
   MapPin,
   Palette
 } from 'lucide-react';
-import type { FacilityAsset, LicenseConfig, MaintenanceTicket, Member, MembershipStatus } from '../../types';
+import type { FacilityAsset, MaintenanceTicket, Member, MembershipStatus } from '../../types';
 import { apiService } from '../../services/apiService';
 import { StatsOverview } from './StatsOverview';
 import { MemberModal } from './MemberModal';
@@ -33,6 +33,8 @@ interface AdminDashboardProps {
   canRenewMemberships: boolean;
   canActivateMembers: boolean;
   canManageTeam: boolean;
+  /** The studio's account is suspended (#27): staff can read but not change. */
+  isSuspended?: boolean;
   onStartEnrollment: () => void;
   onUpdateMember: (id: string, memberData: Partial<Member>) => Promise<void>;
   onDeleteMember: (id: string) => void;
@@ -49,6 +51,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   canRenewMemberships,
   canActivateMembers,
   canManageTeam,
+  isSuspended = false,
   onStartEnrollment,
   onUpdateMember,
   onDeleteMember,
@@ -77,7 +80,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   // Null until loaded, and after a failed load.
   const [facility, setFacility] = useState<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[] } | null>(null);
   const [facilityError, setFacilityError] = useState('');
-  const [license, setLicense] = useState<LicenseConfig | null>(null);
 
   const loadFacility = useCallback(() => {
     apiService.getFacilitySummary()
@@ -86,26 +88,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   }, []);
 
   useEffect(loadFacility, [loadFacility]);
-
-  useEffect(() => {
-    if (!canManageTeam) return;
-    let active = true;
-    const refreshLicense = () => {
-      void apiService.getLicense()
-        .then((currentLicense) => {
-          if (active) setLicense(currentLicense);
-        })
-        .catch((error: unknown) => {
-          console.error('Deployment license status could not be loaded', error);
-        });
-    };
-    refreshLicense();
-    const timer = window.setInterval(refreshLicense, 60_000);
-    return () => {
-      active = false;
-      window.clearInterval(timer);
-    };
-  }, [canManageTeam]);
 
   // Filtered members calculation
   const filteredMembers = useMemo(() => {
@@ -211,9 +193,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   return (
     <div>
-      {canManageTeam && license && (license.status === 'expired' || license.status === 'unlicensed' || license.status === 'grace-period') && (
+      {isSuspended && (
         <div
-          role={license.status === 'expired' || license.status === 'unlicensed' ? 'alert' : 'status'}
+          role="alert"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -228,11 +210,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         >
           <AlertTriangle size={18} />
           <span style={{ flex: 1 }}>
-            {license.status === 'grace-period'
-              ? 'License grace period is active; renewal is due soon.'
-              : 'License renewal required. Administrative changes are restricted; member access and safety-critical operations remain available.'}
+            Your studio’s account is suspended. You can look things up, check members in, verify passes, and handle
+            facility issues, but other changes are unavailable. Members can still use the studio. Contact your provider.
           </span>
-          <button className="btn-secondary-sm" onClick={() => setIsBrandingOpen(true)}>Manage license</button>
         </div>
       )}
       {/* Top Banner / Heading */}
@@ -280,7 +260,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {isScheduleOpen && <ClassSchedulePanel canEdit={canManageMembers} onBack={() => setIsScheduleOpen(false)} onToast={onToast} />}
       {isTeamAccessOpen && canManageTeam && <TeamAccessPanel onBack={() => setIsTeamAccessOpen(false)} />}
       {isLocationsOpen && canManageTeam && <LocationsPanel onBack={() => setIsLocationsOpen(false)} />}
-      {isBrandingOpen && canManageTeam && <BrandingPanel onBack={() => setIsBrandingOpen(false)} onLicenseUpdated={setLicense} />}
+      {isBrandingOpen && canManageTeam && <BrandingPanel onBack={() => setIsBrandingOpen(false)} />}
 
       {/* Metrics Row */}
       <StatsOverview members={members} />

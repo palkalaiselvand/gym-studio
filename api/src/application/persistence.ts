@@ -167,7 +167,7 @@ export interface TenantRepository {
    * Sets the given fields and leaves the others unchanged; does nothing when there is no such tenant. Rejects a plan
    * that does not exist.
    */
-  update(id: string, changes: Partial<Pick<TenantRecord, 'name' | 'status' | 'planCode' | 'overrides'>>): Promise<void>;
+  update(id: string, changes: Partial<Pick<TenantRecord, 'name' | 'status' | 'statusChangedAt' | 'planCode' | 'overrides'>>): Promise<void>;
 }
 
 export interface MemberRepository {
