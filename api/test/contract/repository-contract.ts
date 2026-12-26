@@ -1326,6 +1326,33 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.orientationRequests.list(tenant)).toEqual([]);
     }
 
+    it('removes all of one tenant\'s records, and then the tenant, leaving other tenants as they were', async () => {
+      await fill(ctx);
+      await fill(tenantB);
+      await repos.invites.insert(tenantB, {
+        id: 'INV-1', tokenHash: 'invite-hash', email: 'x@example.test', role: 'staff', expiresAt: '2099-01-01T00:00:00.000Z',
+        usedAt: null, createdAt: '2026-12-01T00:00:00.000Z', createdBy: 'USR-1'
+      });
+      await expect(repos.tenants.delete(tenantB.tenantId)).rejects.toThrow();
+      await repos.tenantData.deleteAll(tenantB);
+      expect(await repos.members.count(tenantB)).toBe(0);
+      expect(await repos.classes.list(tenantB)).toEqual([]);
+      expect(await repos.rooms.list(tenantB)).toEqual([]);
+      expect(await repos.classBookings.list(tenantB)).toEqual([]);
+      expect(await repos.users.count(tenantB)).toBe(0);
+      expect(await repos.sessions.findByTokenHash(tenantB, 'hash-1')).toBeNull();
+      expect(await repos.settings.getBranding(tenantB)).toBeNull();
+      expect(await repos.settings.getStudioProfile(tenantB)).toBeNull();
+      expect(await repos.facilityAssets.list(tenantB)).toEqual([]);
+      expect(await repos.orientationRequests.list(tenantB)).toEqual([]);
+      expect(await repos.invites.findByTokenHash(tenantB, 'invite-hash')).toBeNull();
+      expect(await repos.locations.list(tenantB)).toEqual([]);
+      await repos.tenants.delete(tenantB.tenantId);
+      expect(await repos.tenants.findById(tenantB.tenantId)).toBeNull();
+      expect(await repos.members.count(ctx)).toBe(seedMembers.length + 1);
+      expect(await repos.settings.getAccessPassKey(ctx)).toBe(`key-${ctx.tenantId}`);
+    });
+
     it('shows a tenant none of another tenant\'s records', async () => {
       await fill(ctx);
       await expectEmpty(tenantB);

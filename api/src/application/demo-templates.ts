@@ -81,11 +81,11 @@ export async function loadTemplate(ctx: TenantContext, repos: Repositories, temp
   const members = shiftDates(template.members, days);
   const { classes, facilityAssets = [], maintenanceTickets = [], ...seed } = shiftDates(template.studio, days);
   const studioName = template.studioName ?? seed.name;
-  const createdAt = now.toISOString();
 
   const { address, cityStateZip, phone, email, hours } = seed;
   const locations: LocationRecord[] = template.locations.map((location, index) => ({
-    id: `LOC-${randomUUID()}`, name: location.name, timezone: location.timezone, createdAt,
+    // One millisecond apart, so the locations list in the template's order, the first being the main one.
+    id: `LOC-${randomUUID()}`, name: location.name, timezone: location.timezone, createdAt: new Date(now.getTime() + index).toISOString(),
     ...(index === 0
       ? { address, cityStateZip, phone, email, hours }
       : { address: location.address!, cityStateZip, phone, email, hours })

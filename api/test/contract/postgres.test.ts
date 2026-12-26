@@ -14,6 +14,7 @@ import { createPostgresPersistence } from '../../src/infrastructure/persistence/
 import { getStudio } from '../../src/application/studio.js';
 import { dropSchemas } from '../helpers/database.js';
 import { limitsContract } from './limits-contract.js';
+import { templatesContract } from './templates-contract.js';
 import { platformContract } from './platform-contract.js';
 import { repositoryContract, type ContractAdapter } from './repository-contract.js';
 import type { PlanCode } from '../../src/types.js';
@@ -57,6 +58,7 @@ if (!url) {
     repositoryContract(adapter);
     platformContract(adapter);
     limitsContract(adapter);
+    templatesContract(adapter);
   });
 
   describe('the PostgreSQL adapter', () => {
