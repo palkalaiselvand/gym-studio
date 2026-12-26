@@ -61,7 +61,8 @@ describe('platformService', () => {
     const mock = mockFetch({
       'GET /platform/tenants': ok([]), 'GET /platform/tenants/t1': ok({}), 'PUT /platform/tenants/t1/plan': ok({}), 'PUT /platform/tenants/t1/limits': ok({}),
       'GET /platform/users': ok([]), 'POST /platform/users': ok({}), 'POST /platform/users/u1/disable': ok({}),
-      'PUT /platform/users/u1/role': ok({}), 'POST /platform/users/u1/reset-password': ok({}), 'GET /platform/audit': ok({})
+      'PUT /platform/users/u1/role': ok({}), 'POST /platform/users/u1/reset-password': ok({}), 'GET /platform/audit': ok({}),
+      'GET /platform/diagnostics': ok({}), 'GET /platform/tenants/t1/metrics': ok({})
     });
     await platformService.getTenants();
     await platformService.getTenant('t1');
@@ -76,6 +77,9 @@ describe('platformService', () => {
     expect(requests(mock)).toHaveLength(10);
     expect(String(mock.mock.calls[9][0])).toMatch(/\/audit\?action=plan\.updated&limit=10&before=e1$/);
     expect(JSON.parse((mock.mock.calls[3][1] as RequestInit).body as string)).toEqual({ maxSeats: 5, maxLocations: null, maxActiveMembers: null });
+    await platformService.getDiagnostics();
+    await platformService.getTenantMetrics('t1');
+    expect(requests(mock).slice(10)).toEqual(['GET /platform/diagnostics', 'GET /platform/tenants/t1/metrics']);
   });
 
   it('sends each demo request to its address', async () => {

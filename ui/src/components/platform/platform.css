@@ -75,6 +75,11 @@
 .pc-facts dt { color: var(--pc-slate); font-size: 0.85rem; }
 .pc-facts dd { font-weight: 600; }
 
+/* Traffic bars: the number beside each bar says the same, for anyone who cannot see it. */
+.pc-bar-cell { width: 40%; min-width: 6rem; }
+.pc-bar { display: block; min-width: 2px; height: 0.75rem; border-radius: 4px; background: var(--pc-action); }
+.pc-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
 /* Tables */
 .pc-table { overflow-x: auto; border-radius: 16px; background: #fff; }
 .pc-table table { width: 100%; border-collapse: collapse; font-size: 0.925rem; text-align: left; }

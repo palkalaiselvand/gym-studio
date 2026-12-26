@@ -13,11 +13,13 @@ import type {
   PlanUpdate,
   PlatformAuditPage,
   PlatformAuditQuery,
+  PlatformDiagnostics,
   PlatformRole,
   PlatformSession,
   PlatformTenant,
   PlatformUser,
-  PlatformUserCredentials
+  PlatformUserCredentials,
+  TenantMetrics
 } from '../types';
 import { API_BASE_URL } from './apiBaseUrl';
 
@@ -112,6 +114,8 @@ export const platformService = {
   changeTenantStatus: (tenantId: string, change: TenantStatusChange) => post<PlatformTenant>(`/tenants/${id(tenantId)}/${change}`),
   /** An offboarding tenant's final export: its data as one JSON document. */
   getTenantExport: (tenantId: string) => get<unknown>(`/tenants/${id(tenantId)}/export`),
+  /** A tenant's requests and server errors per hour for the last 24 hours (#38). */
+  getTenantMetrics: (tenantId: string) => get<TenantMetrics>(`/tenants/${id(tenantId)}/metrics`),
   /** Onboards a studio; the answer holds its first admin's invitation link, this once. */
   createTenant: (tenant: NewTenantRequest) => post<CreatedTenant>('/tenants', tenant),
 
@@ -134,6 +138,9 @@ export const platformService = {
   disableUser: (userId: string) => post<PlatformUser>(`/users/${id(userId)}/disable`),
   changeUserRole: (userId: string, role: PlatformRole) => put<PlatformUser>(`/users/${id(userId)}/role`, { role }),
   resetUserPassword: (userId: string) => post<PlatformUserCredentials>(`/users/${id(userId)}/reset-password`),
+
+  /** The service as a whole: version, database, scheduled jobs, tenant counts (#45). */
+  getDiagnostics: () => get<PlatformDiagnostics>('/diagnostics'),
 
   getAuditLog(query: PlatformAuditQuery): Promise<PlatformAuditPage> {
     const params = new URLSearchParams();

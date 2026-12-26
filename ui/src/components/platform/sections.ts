@@ -1,14 +1,15 @@
 // The console's screens. The navigation, the addresses (/platform/{path}), and the check of the role all come from
 // this list. The API decides what a role may do; this keeps the console from offering what it would refuse.
 //
-// To add a screen (demo management, diagnostics, ...), add an entry and its component. `rest` holds the parts of the
+// To add a screen, add an entry and its component. `rest` holds the parts of the
 // address after the path: /platform/tenants/{id} gives ['{id}'].
 import type { FC } from 'react';
-import { Building2, KeyRound, Layers, Presentation, ScrollText, Users, type LucideIcon } from 'lucide-react';
+import { Activity, Building2, KeyRound, Layers, Presentation, ScrollText, Users, type LucideIcon } from 'lucide-react';
 import type { PlatformRole } from '../../types';
 import { AuditSection } from './AuditSection';
 import { ChangePassword } from './ChangePassword';
 import { DemosSection } from './DemosSection';
+import { DiagnosticsSection } from './DiagnosticsSection';
 import { PlansSection } from './PlansSection';
 import { TenantsSection } from './TenantsSection';
 import { UsersSection } from './UsersSection';
@@ -41,6 +42,7 @@ export const SECTIONS: readonly ConsoleSection[] = [
   { path: 'plans', label: 'Plans', icon: Layers, roles: ADMINS, Component: PlansSection },
   { path: 'users', label: 'Platform users', icon: Users, roles: ADMINS, Component: UsersSection },
   { path: 'audit', label: 'Audit log', icon: ScrollText, roles: ADMINS, Component: AuditSection },
+  { path: 'diagnostics', label: 'Diagnostics', icon: Activity, roles: ADMINS, Component: DiagnosticsSection },
   { path: 'password', label: 'Change password', icon: KeyRound, roles: EVERYONE, Component: ChangePassword, isHidden: true }
 ];
 

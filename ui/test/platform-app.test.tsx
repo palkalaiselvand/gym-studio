@@ -124,7 +124,7 @@ describe('changing the password', () => {
 describe('navigation', () => {
   it('offers administrators every screen, marks the open one, and follows back and forward', async () => {
     await openConsole('/platform', ADMIN, 'Tenants');
-    expect(navigation()).toEqual(['Tenants', 'Demos', 'Plans', 'Platform users', 'Audit log']);
+    expect(navigation()).toEqual(['Tenants', 'Demos', 'Plans', 'Platform users', 'Audit log', 'Diagnostics']);
     expect(screen.getByRole('link', { name: 'Tenants' })).toHaveAttribute('aria-current', 'page');
     await userEvent.click(screen.getByRole('link', { name: 'Plans' }));
     expect(window.location.pathname).toBe('/platform/plans');
