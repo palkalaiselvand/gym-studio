@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { apiService } from '../../services/apiService';
 import type { TenantPlanSummary } from '../../types';
 
-/** "1 of 3 seats used" (#23). Give it the number of active accounts, so it counts again when that changes. */
+/** "1 of 3 seats used" (#23). Give it the number of active accounts and open invitations, so it counts again when that changes. */
 export const SeatUsage: React.FC<{ activeAccounts: number }> = ({ activeAccounts }) => {
   const [plan, setPlan] = useState<TenantPlanSummary | 'failed' | null>(null);
 
@@ -22,8 +22,8 @@ export const SeatUsage: React.FC<{ activeAccounts: number }> = ({ activeAccounts
       <strong>{seats} of {maxSeats} seats used.</strong>{' '}
       <span className="enrollment-muted">
         {seats < maxSeats
-          ? 'Every active administrator, staff, and franchise owner account takes a seat. Members do not.'
-          : 'To add or enable an account, disable another one or contact your provider to add seats.'}
+          ? 'Every active administrator, staff, and franchise owner account, and every open invitation, takes a seat. Members do not.'
+          : 'To add, invite, or enable an account, disable another one, withdraw an invitation, or contact your provider to add seats.'}
       </span>
     </p>
   );

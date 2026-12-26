@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '1.2';
+export type ApiContractVersion = '1.3';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -664,7 +664,7 @@ export interface PlanLimits {
 
 /** How much of its limits a tenant uses. It can be over a limit that was lowered since: what exists stays. */
 export interface TenantUsage {
-  /** Active admin, staff, and franchise-owner accounts. */
+  /** Active admin, staff, and franchise-owner accounts, and invitations that are still open (each reserves a seat). */
   seats: number;
   locations: number;
   /** Every member record, whatever its status. */
@@ -721,3 +721,77 @@ export type LocationCreate = Pick<StudioLocation, 'name'>
 
 /** Fields left out stay as they are. */
 export type LocationUpdate = Partial<LocationCreate>;
+
+// ---------------------------------------------------------------------------------------------------
+// Tenant onboarding and invitations (issues #25, #26)
+
+/** The roles a tenant account can be invited to. */
+export type InviteRole = 'admin' | 'staff' | 'franchise-owner';
+
+/** POST /api/platform/tenants: a new tenant, its first location, and an invitation for its first admin. */
+export interface NewTenantRequest {
+  name: string;
+  /** Lower-case letters, digits, and hyphens; the studio's address is /t/{slug}. */
+  slug: string;
+  planCode: PlanCode;
+  /** Optional; null for any limit means the plan's. */
+  overrides?: PlanOverrides;
+  location: {
+    name: string;
+    address: string;
+    /** IANA name, such as Asia/Kolkata. */
+    timezone: string;
+    /** Sets the studio's currency and number format. */
+    countryCode: string;
+  };
+  ownerEmail: string;
+}
+
+/** An invitation as it is created: the only time its link is shown. The link works once, until `expiresAt`. */
+export interface IssuedInvite {
+  id: string;
+  email: string;
+  role: InviteRole;
+  expiresAt: string;
+  /** /t/{slug}/invite/{token}, on the studio's own address. */
+  url: string;
+}
+
+/** POST /api/platform/tenants answer. */
+export interface CreatedTenant {
+  tenant: PlatformTenant;
+  invite: IssuedInvite;
+}
+
+/** An open invitation as the studio's admin sees it; never its link. */
+export interface PendingInvite {
+  id: string;
+  email: string;
+  role: InviteRole;
+  expiresAt: string;
+  createdAt: string;
+}
+
+/** POST /api/auth/invites */
+export interface StaffInviteRequest {
+  email: string;
+  role: InviteRole;
+}
+
+/** GET /api/public/t/{slug}/invites/{token}: what the invitation page shows before a password is set. */
+export interface InvitePreview {
+  email: string;
+  role: InviteRole;
+  studioName: string;
+}
+
+/** The first-run steps a new studio's admin works through (GET and PUT /api/setup). */
+export type SetupStep = 'branding' | 'plans' | 'waiver' | 'staff';
+
+export interface SetupProgress {
+  /** Steps the admin marked done, in no particular order. */
+  done: SetupStep[];
+  /** True once the admin hides the checklist. */
+  dismissed: boolean;
+}
+

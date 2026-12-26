@@ -23,6 +23,7 @@ import { LocationsPanel } from './LocationsPanel';
 import { FacilityOperationsPanel } from './FacilityOperationsPanel';
 import { OrientationRequestsPanel } from './OrientationRequestsPanel';
 import { ClassSchedulePanel } from './ClassSchedulePanel';
+import { SetupChecklist } from './SetupChecklist';
 import { useBranding } from '../../branding/branding';
 
 interface AdminDashboardProps {
@@ -269,6 +270,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         )}
       </div>
 
+      {canManageTeam && (
+        <SetupChecklist onOpen={(step) => {
+          if (step === 'branding') setIsBrandingOpen(true);
+          else if (step === 'staff') setIsTeamAccessOpen(true);
+          else onStartEnrollment();
+        }} />
+      )}
       {isScheduleOpen && <ClassSchedulePanel canEdit={canManageMembers} onBack={() => setIsScheduleOpen(false)} onToast={onToast} />}
       {isTeamAccessOpen && canManageTeam && <TeamAccessPanel onBack={() => setIsTeamAccessOpen(false)} />}
       {isLocationsOpen && canManageTeam && <LocationsPanel onBack={() => setIsLocationsOpen(false)} />}

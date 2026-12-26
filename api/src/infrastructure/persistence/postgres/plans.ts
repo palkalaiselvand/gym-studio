@@ -17,7 +17,9 @@ export function tenantUsageRepository(on: TenantScope): TenantUsageRepository {
     async get(ctx) {
       const result = await on(ctx).query<TenantUsage>(`SELECT
         (SELECT count(*)::int FROM tenant_users
-         WHERE tenant_id = $1 AND data @> '{"active": true}' AND data->>'role' <> 'member') AS seats,
+         WHERE tenant_id = $1 AND data @> '{"active": true}' AND data->>'role' <> 'member')
+        + (SELECT count(*)::int FROM tenant_invites
+           WHERE tenant_id = $1 AND data->>'usedAt' IS NULL AND (data->>'expiresAt')::timestamptz > now()) AS seats,
         (SELECT count(*)::int FROM locations WHERE tenant_id = $1) AS locations,
         (SELECT count(*)::int FROM members WHERE tenant_id = $1) AS members`);
       return result.rows[0];

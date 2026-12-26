@@ -6,13 +6,13 @@ Roadmap source: [product requirement/07_iterative_implementation_roadmap.md](./p
 
 Stack: React/TS SPA (`ui/`), Express/TS API (`api/`), PostgreSQL behind repository ports (milestones 6.1–6.2; `DATABASE_URL`). Build with `npm run build:api` and `npm run build:ui`. Lint with `npm run lint --prefix ui`. Test with `npm run test:coverage` (Vitest; API integration, unit, and repository contract tests in `api/test/`, 100% coverage gate; the API tests need PostgreSQL: Docker, or `TEST_DATABASE_URL`) and `npm run typecheck:test --prefix api`. CI pipeline: `.github/workflows/` (see "CI pipeline" in `CLAUDE.md`).
 
-Last updated: 2026-12-26 (platform accounts, audit log, plans, seats, locations, and the platform console (#18–#24); class management (#69–#71); real smoke and regression suites (#64). Next: #25)
+Last updated: 2026-12-26 (tenant onboarding from the console, invitation links, staff invitations, and the first-run checklist (#25, #26), on top of platform accounts, audit log, plans, seats, locations, and the console (#18–#24); class management (#69–#71); real smoke and regression suites (#64). Next: #27)
 
 **Work tracking:** pending work is on the GitHub Project [Gym Studio SaaS Roadmap](https://github.com/users/palkalaiselvand/projects/2): milestones #1–#8 and one issue per pull request (#10–#85). Order: 6.3 (#10–#17) → 6.4 (#18–#28) → 6.5 (#29–#36) → 6.6 (#37–#45) → Phase 6 exit gate (#46–#55). Quality items (#56–#68) ship as small PRs in between; post-Phase 6 depth (#69–#78) and Phase 7 (#79–#85) are in Backlog. Move an issue to In Progress when starting it and put `Closes #<issue>` in its pull request. Migration-adding PRs land one at a time, because migration versions are sequential.
 
 ## Next session: start here
 
-1. **Milestone 6.4 is under way.** Done: platform accounts and audit log (#18, #19), the platform console at `/platform` (#20), platform user management (#21), plans with limits and features (#22), seats and location caps (#23, #24). Next: tenant onboarding by a platform admin (#25), then invites (#26), lifecycle states (#27), and offboarding (#28). Read Pillar 8 Epics 8.2–8.4 first. Every new route needs an entry in `api/test/unit/isolation.test.ts`.
+1. **Milestone 6.4 is under way.** Done: platform accounts and audit log (#18, #19), the platform console at `/platform` (#20), platform user management (#21), plans with limits and features (#22), seats and location caps (#23, #24). Onboarding (#25) and invitations (#26) are done. Next: lifecycle states and suspension (#27), then offboarding (#28). Read Pillar 8 Epics 8.2–8.4 first. Every new route needs an entry in `api/test/unit/isolation.test.ts`.
 2. 100% coverage (API and UI) must hold throughout. Failure tests spy on the live repositories (`server.repos`); because the PostgreSQL unit of work passes the same repository objects, spies also catch calls made inside transactions. States the ports cannot express are set with `server.sql(...)` (records are in each table's `data` JSONB column).
 3. **The integration tests (`api/test/integration/`) are the 6.0 parity baseline.** After 6.2 they pass on PostgreSQL with one intended change: the diagnostics test expects `storage: "PostgreSQL"`. Do not edit tests to fit a refactor; if a test has to change, the behavior changed.
 4. Open known defects (item 9 under "Known gaps") are good small follow-ups, each through its own PR. The slow UI tests (see the 2026-12-18 verification) are worth fixing first: they time out more often under load.
@@ -94,7 +94,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - **6.1** Repository ports. **Done** 2026-12-15. Only the NeDB adapter imports the driver.
    - **6.2** PostgreSQL adapter and contract suite. **Done** 2026-12-18: the in-memory adapter and contract suite, the PostgreSQL adapter and migrations, the runtime switch (NeDB retired), and class booking, cancellation, and waitlist writes in units of work.
    - **6.3** Multi-tenancy and isolation suite. **Done** 2026-12-18: (a) tenants table, foreign keys, per-tenant jobs (#9); (b) row-level security (#10); (c) locations and the studio split (#11); references between tenant records (#12); (d) sessions carry their tenant (#13), public endpoints per tenant (#14), per-tenant caps and configuration (#16), the UI at `/t/{slug}` (#15); (e) the isolation suite (#17).
-   - **6.4** Platform console, onboarding, plans and seats, suspension.
+   - **6.4** Platform console, onboarding, plans and seats, suspension. Done so far: #18–#26. Left: suspension (#27) and offboarding (#28).
    - **6.5** Demo tenant factory.
    - **6.6** SaaS operations, and removal of license, installer, and air-gapped code.
 2. **Open platform-owner decisions** (Pillar 8 §9): seat counts per plan, hosting provider and region, demo windows, legal prerequisites (DPA, terms, privacy policy) before the first paying tenant holds real member data.
@@ -112,6 +112,16 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
    - (`ui/test/admin-dashboard.test.tsx`) **Mis-encoded separator in the member directory:** the phone/ID separator renders as `â€¢` instead of `•` (`AdminDashboard.tsx`).
    - (found by reading the code 2026-12-24; no test yet) **Membership changes overwrite the admin notes.** Pause, resume, upgrade, downgrade, cancel-plan-change, and cancel each write a system message to `membership.notes`, the field staff edit as "Admin Notes", so a member who pauses their membership erases what staff wrote.
 10. **Dependency audit (pre-existing, not fixed):** `npm audit` in `api/` reports `body-parser` (high, via Express 4), `qs` (moderate), and `mongodb` (critical). `mongodb` is listed in `api/package.json` but nothing in `api/src` imports it, so it can likely be removed. Express 5 is the architecture's target.
+
+## Scope note (2026-12-26: tenant onboarding and invitations, #25 and #26)
+
+- **Onboarding (#25):** `POST /api/platform/tenants` (platform admins only) creates, in one unit of work, the tenant on its plan with any limit overrides, its first location, branding for its country (currency and locale from `COUNTRIES`), an empty studio record, and a single-use invitation for its first admin. The address must be 3–50 lower-case letters, digits, and hyphens, free, and not reserved (`admin`, `api`, `app`, `platform`, `support`, `www`). The answer holds the invitation link (`/t/{slug}/invite/{token}`) once; no email is sent. The audit entry `tenant.created` names the tenant and plan, never the owner's email. The console has a "New studio" form at `/platform/tenants/new`.
+- **Invitations (#26):** migration 14 adds `tenant_invites` (token stored by SHA-256 hash, `expiresAt` 72 hours out, `usedAt`), under forced row-level security, in both adapters, with contract tests including four racing uses of one link. `GET /api/public/t/{slug}/invites/{token}` shows who a link is for; `POST .../accept` creates that account with the chosen password (12–128 characters), uses up the link, and signs the account in to that tenant only. Unknown, malformed, used, expired, and withdrawn links all answer the same 404. Tenant admins invite admins, staff, and franchise owners (`GET`/`POST`/`DELETE /api/auth/invites`), from the Team access panel. **An open invitation takes a seat** (seat usage counts active staff accounts plus open invitations), so inviting needs a free seat, and withdrawing one frees it.
+- **First-run checklist (#26):** `GET`/`PUT /api/setup` keeps which steps a studio's admin marked done (branding, membership plans and prices, waiver, staff invitations) and whether they hid the list; the dashboard shows it to admins until it is hidden or every step is done. The admin marks steps themselves. **Plans, prices, and the waiver text are still the shared catalog** (`PLANS` and `WAIVER_TEXT` in `routes/enrollments.ts`): the checklist asks the admin to review them on the join page, but a studio cannot edit its own yet. No issue covers that yet.
+- `ApiContractVersion` is now `1.3`.
+
+### Verification (2026-12-26, #25 and #26)
+- API: 35 files, 991 passed, 100% on all four metrics (PostgreSQL 16). UI: 20 files, 304 passed, 100%. `npm run build`, UI lint, and both test type-checks pass.
 
 ## Scope note (2026-12-26: two lines of work brought together)
 

@@ -6,6 +6,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import { repositories } from '../application/persistence.js';
 import { optionalAuth } from '../auth.js';
 import { login } from './auth.js';
+import { acceptInvite, previewInvite } from './invites.js';
 import { getPublicBranding } from './branding.js';
 import { listClasses } from './classes.js';
 import { enroll, getWaiver, listPlans } from './enrollments.js';
@@ -49,6 +50,8 @@ function sessionOfThisTenant(req: Request, res: Response, next: NextFunction): v
 }
 
 router.post('/auth/login', login);
+router.get('/invites/:token', previewInvite);
+router.post('/invites/:token/accept', acceptInvite);
 router.get('/branding', getPublicBranding);
 router.get('/studio', getStudioDetails);
 router.get('/classes', listClasses);

@@ -195,7 +195,11 @@ describe('OrientationRequestsPanel', () => {
 describe('TeamAccessPanel', () => {
   beforeEach(() => {
     vi.spyOn(apiService, 'getPlanSummary').mockResolvedValue(makePlanSummary());
+    vi.spyOn(apiService, 'getInvites').mockResolvedValue([]);
   });
+
+  /** The form that creates an account with a password, apart from the invitation form above it. */
+  const createForm = () => within(screen.getByRole('heading', { name: 'Create a staff account' }).closest('form') as HTMLElement);
 
   const account = (id: string, active = true, role: StaffAccount['role'] = 'staff'): StaffAccount => ({ id, email: `${id}@x.co`, role, studioId: 's', active, createdAt: 'c' });
 
@@ -240,13 +244,13 @@ describe('TeamAccessPanel', () => {
     const create = vi.spyOn(apiService, 'createStaffAccount').mockResolvedValue(account('new'));
     render(<TeamAccessPanel onBack={vi.fn()} />);
     await screen.findByText('No staff accounts have been created.');
-    await userEvent.type(screen.getByLabelText('Email'), 'new@x.co');
-    await userEvent.type(screen.getByLabelText(/initial password/i), 'long-enough-password');
-    await userEvent.selectOptions(screen.getByLabelText('Role'), 'franchise-owner');
+    await userEvent.type(createForm().getByLabelText('Email'), 'new@x.co');
+    await userEvent.type(createForm().getByLabelText(/initial password/i), 'long-enough-password');
+    await userEvent.selectOptions(createForm().getByLabelText('Role'), 'franchise-owner');
     await userEvent.click(screen.getByRole('button', { name: /create account/i }));
     expect(create).toHaveBeenCalledWith({ email: 'new@x.co', password: 'long-enough-password', role: 'franchise-owner' });
     expect(await screen.findByText('new@x.co')).toBeInTheDocument();
-    expect(screen.getByLabelText('Email')).toHaveValue('');
+    expect(createForm().getByLabelText('Email')).toHaveValue('');
     expect(list).toHaveBeenCalledTimes(2);
   });
 
@@ -262,10 +266,10 @@ describe('TeamAccessPanel', () => {
     render(<TeamAccessPanel onBack={vi.fn()} />);
     await screen.findByText('No staff accounts have been created.');
     const submit = async () => {
-      await userEvent.clear(screen.getByLabelText('Email'));
-      await userEvent.type(screen.getByLabelText('Email'), 'dup@x.co');
-      await userEvent.clear(screen.getByLabelText(/initial password/i));
-      await userEvent.type(screen.getByLabelText(/initial password/i), 'long-enough-password');
+      await userEvent.clear(createForm().getByLabelText('Email'));
+      await userEvent.type(createForm().getByLabelText('Email'), 'dup@x.co');
+      await userEvent.clear(createForm().getByLabelText(/initial password/i));
+      await userEvent.type(createForm().getByLabelText(/initial password/i), 'long-enough-password');
       await userEvent.click(screen.getByRole('button', { name: /create account/i }));
     };
     await submit();

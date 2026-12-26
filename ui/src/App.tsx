@@ -7,7 +7,8 @@ import { MemberPortal } from './components/member/MemberPortal';
 import { EnrollmentWizard } from './components/member/EnrollmentWizard';
 import { LoginScreen } from './components/LoginScreen';
 import { Toast } from './components/Toast';
-import { isJoinAddress, showJoinAddress, tenantSlug } from './services/tenantAddress';
+import { AcceptInvite } from './components/AcceptInvite';
+import { inviteToken, isJoinAddress, leaveInviteAddress, showJoinAddress, tenantSlug } from './services/tenantAddress';
 import type { EnrollmentResult } from './types';
 
 export const App: React.FC = () => {
@@ -20,6 +21,8 @@ export const App: React.FC = () => {
   // /t/{slug}/join opens enrollment; the address follows the wizard (see openEnrollment).
   const [isEnrollmentOpen, setIsEnrollmentOpen] = useState(isJoinAddress);
   const [isStudioMissing, setIsStudioMissing] = useState(false);
+  // /t/{slug}/invite/{token} opens the invitation, whoever is signed in.
+  const [invitation, setInvitation] = useState(inviteToken);
   // Why the signed-in user's data could not be loaded. The app shows this instead of an empty or old list.
   const [loadError, setLoadError] = useState('');
   const toastIdSequence = useRef(0);
@@ -112,6 +115,17 @@ export const App: React.FC = () => {
     } catch (error) {
       addToast('Sign-out failed', error instanceof Error ? error.message : 'Unable to end the session.', 'error');
     }
+  };
+
+  const leaveInvitation = () => {
+    leaveInviteAddress();
+    setInvitation(null);
+  };
+
+  const handleInviteAccepted = async (accepted: AuthenticatedUser) => {
+    leaveInvitation();
+    setIsApiOnline(true);
+    await openUserView(accepted);
   };
 
   const openEnrollment = (open: boolean) => {
@@ -263,6 +277,8 @@ export const App: React.FC = () => {
             onClose={() => openEnrollment(false)}
             onCompleted={handleEnrollmentCompleted}
           />
+        ) : invitation && !isLoading ? (
+          <AcceptInvite token={invitation} onAccepted={(accepted) => { void handleInviteAccepted(accepted); }} onLeave={leaveInvitation} />
         ) : isLoading ? (
           <div className="empty-state">
             <h3>Connecting to Gym Studio Database...</h3>
