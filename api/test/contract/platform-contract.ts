@@ -90,6 +90,9 @@ export function platformContract(adapter: ContractAdapter): void {
       expect(await repos.metrics.listForTenant(TENANT_1, h2)).toEqual([{ tenantId: TENANT_1, hour: h2, requests: 2, errors: 1 }]);
       await repos.metrics.deleteBefore(h2);
       expect(await repos.metrics.listForTenant(TENANT_1, h1)).toEqual([{ tenantId: TENANT_1, hour: h2, requests: 2, errors: 1 }]);
+      await repos.metrics.deleteForTenant(TENANT_2);
+      expect(await repos.metrics.listForTenant(TENANT_2, h1)).toEqual([]);
+      await repos.metrics.recordRequest(TENANT_2, h2, false);
       await repos.tenants.delete(TENANT_1);
       expect(await repos.metrics.listForTenant(TENANT_1, h1)).toEqual([]);
       expect(await repos.metrics.listForTenant(TENANT_2, h1)).toHaveLength(1);

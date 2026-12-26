@@ -26,7 +26,11 @@ describe('admin data export', () => {
     expect(response.headers.get('content-type')).toMatch(/application\/json/);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('content-disposition')).toMatch(/^attachment; filename="gym-studio-export-.+\.json"$/);
-    expect(response.body.schemaVersion).toBe(1);
+    // Format version 2 (#39): every collection the studio owns, and the studio it is.
+    expect(response.body).toMatchObject({
+      format: 'gym-studio-tenant-export', schemaVersion: 2,
+      tenant: { slug: 'studio', name: 'Default studio', status: 'active', planCode: 'STARTER', isDemo: false }
+    });
     expect(Object.keys(response.body.data).sort()).toEqual([
       'branding',
       'classBookings',
@@ -41,7 +45,8 @@ describe('admin data export', () => {
       'members',
       'orientationRequests',
       'rooms',
-      'studios',
+      'setupProgress',
+      'studioProfile',
       'userAccounts'
     ]);
   });
@@ -52,10 +57,9 @@ describe('admin data export', () => {
     expect(data.members.length).toBe(8); // 7 seeded + 1 enrolled
     expect(data.enrollments).toEqual([expect.objectContaining({ memberId: member.memberId, status: 'ACTIVE' })]);
     expect(data.classBookings).toEqual([expect.objectContaining({ memberId: member.memberId, classId: 'CLS-3' })]);
-    expect(data.studios).toHaveLength(1);
-    expect(data.locations).toEqual([expect.objectContaining({ name: 'Main location', timezone: 'Asia/Kolkata', address: data.studios[0].address })]);
+    expect(data.studioProfile).toMatchObject({ name: expect.any(String) });
+    expect(data.locations).toEqual([expect.objectContaining({ name: 'Main location', timezone: 'Asia/Kolkata' })]);
     expect(data.classes).toHaveLength(5);
-    expect(data.studios[0].classes).toHaveLength(5);
     expect(data.rooms).toHaveLength(5);
     expect(data.instructors.length).toBeGreaterThan(0);
     expect(data.classSubstitutions).toEqual([]);
@@ -67,9 +71,9 @@ describe('admin data export', () => {
   it('excludes secrets: password hashes, sessions, access-pass tokens, signing keys', async () => {
     const response = await admin.get('/api/support/export');
     expect(response.text).not.toMatch(/passwordHash|tokenHash|csrfToken|access-pass-signing-key/);
-    expect(response.body.excluded).toEqual(
-      expect.arrayContaining(['password hashes', 'sessions', 'access-pass tokens'])
-    );
+    expect(response.body.excluded).toEqual([
+      'password hashes', 'the access-pass signing key', 'sessions', 'open invitations and their links', 'access-pass tokens'
+    ]);
     for (const user of response.body.data.userAccounts) {
       expect(Object.keys(user).sort()).toEqual(['active', 'createdAt', 'email', 'id', 'memberId', 'role', 'studioId']);
     }

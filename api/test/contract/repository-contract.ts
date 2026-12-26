@@ -12,6 +12,7 @@ import {
   DuplicateKeyError,
   reservationKey,
   RoomConflictError,
+  TENANT_COLLECTIONS,
   type ClassBooking,
   type EnrollmentRecord,
   type LocationRecord,
@@ -1339,6 +1340,27 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.tenants.findById(tenantB.tenantId)).toBeNull();
       expect(await repos.members.count(ctx)).toBe(seedMembers.length + 1);
       expect(await repos.settings.getAccessPassKey(ctx)).toBe(`key-${ctx.tenantId}`);
+    });
+
+    it('exports every collection a tenant owns, and none of another tenant\'s records (#39)', async () => {
+      await fill(ctx);
+      await repos.invites.insert(ctx, {
+        id: 'INV-1', tokenHash: 'invite-hash', email: 'x@example.test', role: 'staff', expiresAt: '2099-01-01T00:00:00.000Z',
+        usedAt: null, createdAt: '2026-12-01T00:00:00.000Z', createdBy: 'USR-1'
+      });
+      const dump = await repos.tenantData.exportAll(ctx);
+      expect(Object.keys(dump).sort()).toEqual([...TENANT_COLLECTIONS].sort());
+      for (const collection of TENANT_COLLECTIONS) expect(dump[collection].length, collection).toBeGreaterThan(0);
+      expect(dump.members).toHaveLength(seedMembers.length + 1);
+      expect(byId(dump.classes as StudioClass[])).toEqual(byId(seedClasses));
+      expect(dump.settings).toEqual(expect.arrayContaining([
+        { key: 'branding', value: { studioName: `Studio ${ctx.tenantId}` } },
+        { key: 'access-pass-signing-key', value: `key-${ctx.tenantId}` }
+      ]));
+      // The other tenant owns only its main location (beforeEach).
+      const other = await repos.tenantData.exportAll(tenantB);
+      expect(Object.entries(other).filter(([, rows]) => rows.length > 0).map(([collection]) => collection)).toEqual(['locations']);
+      expect(other.locations).toEqual([location(MAIN, tenantB.tenantId)]);
     });
 
     it('shows a tenant none of another tenant\'s records', async () => {

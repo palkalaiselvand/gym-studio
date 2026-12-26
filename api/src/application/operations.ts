@@ -62,6 +62,8 @@ export interface MetricsRepository {
   /** The tenant's hours from `since` on, oldest first. */
   listForTenant(tenantId: string, since: string): Promise<TenantRequestMetric[]>;
   deleteBefore(hour: string): Promise<void>;
+  /** Removes the tenant's metrics (#40: the hard delete keeps only audit entries and minimal metadata). */
+  deleteForTenant(tenantId: string): Promise<void>;
 }
 
 /** Request metrics are kept for this long. */

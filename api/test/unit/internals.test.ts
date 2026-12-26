@@ -328,11 +328,14 @@ describe('studio record', () => {
     await repos.locations.save(ctx, mainBefore);
   });
 
-  it('exports no studio record when there is none', async () => {
-    vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
+  it('exports null for a setting the studio does not have, and leaves out settings it does not export', async () => {
+    const { tenantData } = repos;
+    const real = await tenantData.exportAll(ctx);
+    vi.spyOn(tenantData, 'exportAll').mockResolvedValueOnce({ ...real, settings: [{ key: 'something-else', value: 'x' }] });
     const response = await admin.get('/api/support/export');
     expect(response.status).toBe(200);
-    expect(response.body.data.studios).toEqual([]);
+    expect(response.body.data).toMatchObject({ studioProfile: null, branding: null, setupProgress: null });
+    expect(response.text).not.toContain('something-else');
   });
 
   it('gives tickets the location of their asset', async () => {

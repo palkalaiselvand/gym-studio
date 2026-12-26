@@ -77,7 +77,7 @@ describe('export and diagnostics', () => {
   it('export only the caller\'s tenant', async () => {
     const exported = (await tenantBAdmin.get('/api/support/export')).body.data;
     expect(exported.members.map((member: Member) => member.id)).toEqual(['MEM-B-1']);
-    expect(exported.studios).toEqual([expect.objectContaining({ name: 'Tenant B Studio' })]);
+    expect(exported.studioProfile).toEqual(expect.objectContaining({ name: 'Tenant B Studio' }));
     expect(exported.classes).toEqual([]);
     expect(exported.userAccounts.map((user: { email: string }) => user.email)).toEqual([B_ADMIN.email]);
     const defaultExport = (await admin.get('/api/support/export')).body.data;

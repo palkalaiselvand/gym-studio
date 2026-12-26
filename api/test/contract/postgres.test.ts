@@ -11,7 +11,7 @@ import { auditEvent } from '../../src/application/platform.js';
 import { DEFAULT_TENANT_ID, systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { APP_ROLE, MIGRATIONS } from '../../src/infrastructure/persistence/postgres/migrations.js';
 import { prepareSchema } from '../../src/application/data-setup.js';
-import { createPostgresPersistence } from '../../src/infrastructure/persistence/postgres/index.js';
+import { COLLECTION_TABLES, createPostgresPersistence, TENANT_TABLES_IN_DELETE_ORDER } from '../../src/infrastructure/persistence/postgres/index.js';
 import { getStudio } from '../../src/application/studio.js';
 import { dropSchemas } from '../helpers/database.js';
 import { limitsContract } from './limits-contract.js';
@@ -359,6 +359,9 @@ if (!url) {
         [schema, APP_ROLE]
       );
       const tenantOwned = tables.filter((table) => table.tenant_owned);
+      // Export (#39) and removal (#33, #40) cover every tenant-owned table, including any a later migration adds.
+      expect(Object.values(COLLECTION_TABLES).sort()).toEqual(tenantOwned.map((table) => table.name));
+      expect([...TENANT_TABLES_IN_DELETE_ORDER].sort()).toEqual(tenantOwned.map((table) => table.name));
       expect(tenantOwned.map((table) => table.name)).toEqual([
         'access_passes', 'class_bookings', 'class_substitutions', 'class_waitlist', 'classes', 'enrollments', 'facility_assets',
         'instructors', 'locations', 'maintenance_tickets', 'members', 'orientation_requests', 'rooms', 'tenant_invites', 'tenant_sessions', 'tenant_settings', 'tenant_users'

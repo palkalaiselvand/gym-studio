@@ -48,7 +48,7 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { DuplicateKeyError, reservationKey, RoomConflictError } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey, RoomConflictError, TENANT_COLLECTIONS, type TenantCollection, type TenantDataDump } from '../../../application/persistence.js';
 import type { JobRunRepository, JobStatus, MetricsRepository, RateLimitRepository } from '../../../application/operations.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
@@ -134,8 +134,26 @@ export const TENANT_TABLES_IN_DELETE_ORDER = [
   'locations', 'tenant_settings'
 ];
 
+/** Each tenant collection's table. */
+export const COLLECTION_TABLES: Record<TenantCollection, string> = {
+  members: 'members', locations: 'locations', classes: 'classes', classBookings: 'class_bookings', classWaitlist: 'class_waitlist',
+  rooms: 'rooms', instructors: 'instructors', classSubstitutions: 'class_substitutions', enrollments: 'enrollments', users: 'tenant_users',
+  sessions: 'tenant_sessions', invites: 'tenant_invites', settings: 'tenant_settings', accessPasses: 'access_passes',
+  facilityAssets: 'facility_assets', maintenanceTickets: 'maintenance_tickets', orientationRequests: 'orientation_requests'
+};
+
 function tenantDataRepository(on: TenantScope): TenantDataRepository {
   return {
+    async exportAll(ctx) {
+      const dump = {} as TenantDataDump;
+      for (const collection of TENANT_COLLECTIONS) {
+        const table = COLLECTION_TABLES[collection];
+        dump[collection] = collection === 'settings'
+          ? (await on(ctx).query(`SELECT key, value FROM ${table} WHERE tenant_id = $1 ORDER BY key`, [])).rows
+          : await records(on(ctx), `SELECT data FROM ${table} WHERE tenant_id = $1`, []);
+      }
+      return dump;
+    },
     async deleteAll(ctx) {
       for (const table of TENANT_TABLES_IN_DELETE_ORDER) await on(ctx).query(`DELETE FROM ${table} WHERE tenant_id = $1`, []);
     }
@@ -414,7 +432,8 @@ function metricsRepository(db: Queryable): MetricsRepository {
         'SELECT hour, requests, errors FROM tenant_request_metrics WHERE tenant = $1 AND hour >= $2 ORDER BY hour', [tenantId, since]);
       return result.rows.map((row) => ({ tenantId, hour: row.hour.toISOString(), requests: row.requests, errors: row.errors }));
     },
-    async deleteBefore(hour) { await db.query('DELETE FROM tenant_request_metrics WHERE hour < $1', [hour]); }
+    async deleteBefore(hour) { await db.query('DELETE FROM tenant_request_metrics WHERE hour < $1', [hour]); },
+    async deleteForTenant(tenantId) { await db.query('DELETE FROM tenant_request_metrics WHERE tenant = $1', [tenantId]); }
   };
 }
 

@@ -178,7 +178,14 @@ function lifecycleRoute(change: keyof typeof TRANSITIONS, action: PlatformAuditA
       await repos.tenants.update(found.id, changes);
       // Offboarding signs everyone out; sign-in is refused from now on (auth.ts).
       if (to === 'offboarding') await repos.sessions.deleteAll(ctx);
-      await succeeded(repos, { details: { status: to, previousStatus: previous.status } });
+      // The hard delete (#40): every record the tenant owns, and its metrics, go in the same unit of work. What stays
+      // is the tenant's minimal metadata (id, address, name, plan, status) and the platform audit log. Logos are stored
+      // in the tenant's settings, so they go too; nothing of a tenant is kept in files.
+      if (to === 'deleted') {
+        await repos.tenantData.deleteAll(ctx);
+        await repos.metrics.deleteForTenant(found.id);
+      }
+      await succeeded(repos, { details: { status: to, previousStatus: previous.status, ...(to === 'deleted' ? { dataRemoved: true } : {}) } });
       return describeTenant({ ...previous, ...changes }, repos);
     });
   });
@@ -191,8 +198,7 @@ router.post('/:id/suspend', lifecycleRoute('suspend', 'tenant.suspended'));
 router.post('/:id/reactivate', lifecycleRoute('reactivate', 'tenant.reactivated'));
 // POST .../offboard - Ends every session, refuses sign-in, and makes the studio's public pages unavailable.
 router.post('/:id/offboard', lifecycleRoute('offboard', 'tenant.offboarded'));
-// POST .../delete - Marks an offboarding tenant deleted once its retention window has passed. Its data stays until
-// the hard delete (#40) removes it.
+// POST .../delete - Deletes an offboarding tenant once its retention window has passed: all its data goes (#40).
 router.post('/:id/delete', lifecycleRoute('delete', 'tenant.deleted'));
 
 // GET /api/platform/tenants/:id/export - The tenant's final export, while it is offboarding (#28). This is the one

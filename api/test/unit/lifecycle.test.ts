@@ -2,7 +2,7 @@
 // retention window and final export, and deletion. The suspension drill itself is test/integration/restricted-admin.test.ts.
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Repositories } from '../../src/application/persistence.js';
-import { systemContext } from '../../src/application/tenancy.js';
+import { DEFAULT_TENANT_ID, systemContext } from '../../src/application/tenancy.js';
 import type { CreatedTenant, PlatformAuditEvent, PlatformTenant } from '../../src/types.js';
 import { ApiClient, signInPlatform } from '../helpers/client.js';
 import { enrollmentBody, signInAdmin, uniqueEmail } from '../helpers/fixtures.js';
@@ -118,7 +118,7 @@ describe('offboarding', () => {
     await platform.post(`${path}/offboard`);
     const exported = await platform.get(`${path}/export`);
     expect(exported.status, exported.text).toBe(200);
-    expect(exported.body.data).toMatchObject({ schemaVersion: 1, data: { members: [expect.anything()], userAccounts: expect.any(Array) } });
+    expect(exported.body.data).toMatchObject({ schemaVersion: 2, tenant: { id, status: 'offboarding' }, data: { members: [expect.anything()], userAccounts: expect.any(Array) } });
     expect(exported.text).not.toContain('passwordHash');
     expect(await newest()).toMatchObject({ action: 'tenant.exported', outcome: 'success', tenantId: id });
     expect(await repos.members.count(systemContext('test', id))).toBe(1);
@@ -139,10 +139,16 @@ describe('offboarding', () => {
     await repos.tenants.update(id, { statusChangedAt: new Date(Date.now() - 31 * DAY).toISOString() });
     const deleted = await platform.post(`${path}/delete`);
     expect(deleted.status, deleted.text).toBe(200);
-    expect(deleted.body.data).toMatchObject({ status: 'deleted', deletableAfter: null });
-    expect(await newest()).toMatchObject({ action: 'tenant.deleted', details: { status: 'deleted', previousStatus: 'offboarding' } });
-    // The data stays until the hard delete (#40).
-    expect(await repos.members.count(systemContext('test', id))).toBe(1);
+    expect(deleted.body.data).toMatchObject({ status: 'deleted', deletableAfter: null, usage: { seats: 0, locations: 0, members: 0 } });
+    expect(await newest()).toMatchObject({ action: 'tenant.deleted', details: { status: 'deleted', previousStatus: 'offboarding', dataRemoved: true } });
+    // The hard delete (#40): no record of the tenant remains, only its minimal metadata and the audit log.
+    const dump = await repos.tenantData.exportAll(systemContext('test', id));
+    expect(Object.values(dump).flat()).toEqual([]);
+    expect(await repos.metrics.listForTenant(id, '2000-01-01T00:00:00.000Z')).toEqual([]);
+    expect(await repos.tenants.findById(id)).toMatchObject({ id, status: 'deleted' });
+    expect((await repos.platformAudit.list({ tenantId: id, limit: 100 })).length).toBeGreaterThan(2);
+    // Another tenant is untouched.
+    expect(await repos.members.count(systemContext('test', DEFAULT_TENANT_ID))).toBeGreaterThan(0);
   });
 
   it('uses the retention window that TENANT_RETENTION_DAYS sets', async () => {
@@ -200,7 +206,7 @@ describe('the lifecycle rules', () => {
     expect(response.body).toEqual({ success: false, error: 'The tenant could not be offboarded' });
     expect((await repos.tenants.findById(id))!.status).toBe('active');
     expect((await admin.get('/api/auth/me')).status).toBe(200);
-    failWhen(repos.members, 'list');
+    failWhen(repos.tenantData, 'exportAll');
     await repos.tenants.update(id, { status: 'offboarding' });
     expect((await platform.get(`${path}/export`)).body).toEqual({ success: false, error: 'The export could not be generated' });
   });

@@ -97,12 +97,13 @@ describe('the account status panel', () => {
     expect((click.mock.contexts[0] as HTMLAnchorElement).download).toBe('iron-works-final-export.json');
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:export');
 
-    await userEvent.click(panel().getByRole('button', { name: 'Mark as deleted' }));
-    expect(dialog()).toHaveTextContent('Only once its retention window has ended.');
-    await userEvent.click(within(dialog()).getByRole('button', { name: 'Mark as deleted' }));
+    await userEvent.click(panel().getByRole('button', { name: 'Delete' }));
+    expect(dialog()).toHaveAccessibleName('Delete Iron Works and all its data?');
+    expect(dialog()).toHaveTextContent('Only once its retention window has ended. Every record of the studio is removed at once');
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }));
     expect(await within(dialog()).findByRole('alert')).toHaveTextContent('when its retention window ends');
-    await userEvent.click(within(dialog()).getByRole('button', { name: 'Mark as deleted' }));
-    expect(await screen.findByText('Iron Works is marked as deleted.')).toBeInTheDocument();
+    await userEvent.click(within(dialog()).getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Iron Works and all its data were deleted.')).toBeInTheDocument();
   });
 
   it('offers nothing for a deleted tenant, and nothing to platform sales', async () => {

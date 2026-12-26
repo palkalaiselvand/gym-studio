@@ -38,6 +38,7 @@ import type {
   TenantRecord,
   TenantInviteRecord,
   TenantInviteRepository,
+  TenantDataDump,
   TenantDataRepository,
   TenantRepository,
   TenantSettingsRepository,
@@ -129,6 +130,11 @@ export class Table<T extends object> {
 
   all(): T[] {
     return [...this.rows.values()].map(copy);
+  }
+
+  /** Each row with its key. */
+  entries(): Array<[string, T]> {
+    return [...this.rows.entries()].map(([key, row]) => [key, copy(row)]);
   }
 
   find(match: (row: T) => boolean): T[] {
@@ -305,6 +311,13 @@ function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, metric
 
 function tenantDataRepository(tables: TablesFor, journal: Journal): TenantDataRepository {
   return {
+    async exportAll(ctx) {
+      const own = tables(ctx);
+      const dump = Object.fromEntries(Object.entries(own).map(([name, table]) => [name, (table as Table<object>).all()])) as TenantDataDump;
+      // Settings as PostgreSQL stores them: a key and a value.
+      dump.settings = own.settings.entries().map(([key, { value }]) => ({ key, value }));
+      return dump;
+    },
     async deleteAll(ctx) {
       for (const table of Object.values(tables(ctx)) as Array<Table<object>>) table.deleteWhere(() => true, journal);
     }
@@ -637,6 +650,9 @@ function metricsRepository(table: Table<TenantRequestMetric>, journal: Journal):
     },
     async deleteBefore(hour) {
       for (const row of table.find((metric) => metric.hour < hour)) table.delete(metricKey(row.tenantId, row.hour), journal);
+    },
+    async deleteForTenant(tenantId) {
+      for (const row of table.find((metric) => metric.tenantId === tenantId)) table.delete(metricKey(row.tenantId, row.hour), journal);
     }
   };
 }

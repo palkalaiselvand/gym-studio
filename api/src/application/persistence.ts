@@ -185,8 +185,23 @@ export interface TenantRepository {
   delete(id: string): Promise<void>;
 }
 
-/** All of one tenant's data at once (#33: purging demos). */
+/**
+ * Every collection a tenant owns. An adapter's exportAll and deleteAll cover each one; the contract suite fills them
+ * all and checks both, so a collection added to an adapter but not here, or the other way round, fails it.
+ */
+export const TENANT_COLLECTIONS = [
+  'members', 'locations', 'classes', 'classBookings', 'classWaitlist', 'rooms', 'instructors', 'classSubstitutions', 'enrollments',
+  'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests'
+] as const;
+export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
+
+/** One tenant's stored rows, by collection, as stored: settings as `{ key, value }`. Holds secrets; never send it as is. */
+export type TenantDataDump = Record<TenantCollection, unknown[]>;
+
+/** All of one tenant's data at once (#33 purging demos, #39 export, #40 hard delete). */
 export interface TenantDataRepository {
+  /** Every record the tenant owns, in every collection. */
+  exportAll(ctx: TenantContext): Promise<TenantDataDump>;
   /** Removes every record the tenant owns, in every table. */
   deleteAll(ctx: TenantContext): Promise<void>;
 }

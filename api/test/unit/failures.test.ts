@@ -129,7 +129,7 @@ const cases: FailureCase[] = [
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'locations', method: 'save' },
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'settings', method: 'saveStudioProfile' },
   { route: 'GET /api/support/diagnostics', as: () => admin, repo: 'members', method: 'count' },
-  { route: 'GET /api/support/export', as: () => admin, repo: 'members', method: 'list' },
+  { route: 'GET /api/support/export', as: () => admin, repo: 'tenantData', method: 'exportAll' },
   // Checks of the plan's features and limits.
   { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'plans', method: 'findByCode' },
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ partnerGyms: [] }), repo: 'plans', method: 'findByCode' },
@@ -216,7 +216,7 @@ describe('error messages that cannot be read', () => {
 
   it.each([
     ['/api/support/diagnostics', 'members', 'count', 'Support diagnostics could not be generated'],
-    ['/api/support/export', 'members', 'list', 'Customer data export could not be generated']
+    ['/api/support/export', 'tenantData', 'exportAll', 'Customer data export could not be generated']
   ] as const)('GET %s falls back to a fixed message when something other than an Error is thrown', async (path, repo, method, message) => {
     failWhen(repos[repo] as object, method as never, undefined, 'not an Error object');
     const response = await admin.get(path);
