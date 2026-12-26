@@ -123,7 +123,7 @@ One pull request, UI only: the API endpoints (#38, #45) already existed, so ther
 - **Not covered:** no charts beyond the bars, and no automatic refresh.
 
 ### Verification (2026-12-26, console screens)
-- UI: 27 files, 407 passed, 100% on all four metrics. `npm run build:ui`, UI lint (no new warnings), and the UI test type-check pass. The API is unchanged (its suite passed on main at the merge of #117).
+- UI: 27 files, 407 passed, 100% on all four metrics. `npm run build:ui`, UI lint (no new warnings), and the UI test type-check pass. The API is unchanged, so its suite was not run again for this change.
 - Not run here: the screens in a real browser, and the Docker images.
 
 ## Scope note (2026-12-26: correctness fixes from the 2026-12-24 review)
