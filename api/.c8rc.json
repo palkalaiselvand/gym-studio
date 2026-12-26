@@ -3,11 +3,7 @@
   "src": ["src"],
   "include": ["src/**/*.ts"],
   "exclude": [
-    "src/types.ts",
-    "src/license.ts",
-    "src/routes/license.ts",
-    "src/licenseKeygen.ts",
-    "src/licenseSigner.ts"
+    "src/types.ts"
   ],
   "exclude-after-remap": true,
   "reporter": ["text", "html", "json-summary"],

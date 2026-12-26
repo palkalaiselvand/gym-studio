@@ -8,8 +8,6 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
-    "license:sign": "tsx src/licenseSigner.ts",
-    "license:keygen": "tsx src/licenseKeygen.ts",
     "test": "node scripts/vitest.mjs run",
     "test:watch": "node scripts/vitest.mjs",
     "typecheck:test": "tsc -p test/tsconfig.json",

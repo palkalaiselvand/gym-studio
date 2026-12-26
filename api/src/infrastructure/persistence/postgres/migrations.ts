@@ -598,6 +598,12 @@ ${tenantOwned('tenant_invites')}
 ALTER TABLE tenant_invites FORCE ROW LEVEL SECURITY;
 `;
 
+// Version 15 (6.6, #43): the retired self-hosted license is gone, and so is the table that held it. Version 9
+// read it once, to give tenants that existed then their deployment's plan.
+const DROP_DEPLOYMENT_SETTINGS = `
+DROP TABLE deployment_settings;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -613,5 +619,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 11, name: 'class times', sql: CLASS_TIMES },
   { version: 12, name: 'instructors', sql: INSTRUCTORS },
   { version: 13, name: 'rooms', sql: ROOMS },
-  { version: 14, name: 'tenant invites', sql: TENANT_INVITES }
+  { version: 14, name: 'tenant invites', sql: TENANT_INVITES },
+  { version: 15, name: 'retired license storage removed', sql: DROP_DEPLOYMENT_SETTINGS }
 ];

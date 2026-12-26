@@ -250,15 +250,6 @@ if (!url) {
       await persistence.close();
     });
 
-    it('records when the signed license was imported', async () => {
-      const schema = newSchema();
-      const persistence = createPostgresPersistence({ connectionString: url, schema });
-      await persistence.init();
-      await persistence.repositories.license.saveSignedLicense({ signature: 'sig' }, '2026-12-15T00:00:00.000Z');
-      const [row] = await admin<{ imported_at: Date }>(`SELECT imported_at FROM ${schema}.deployment_settings WHERE key = 'signed-license'`);
-      expect(row.imported_at.toISOString()).toBe('2026-12-15T00:00:00.000Z');
-      await persistence.close();
-    });
 
     it('rejects a tenant id that is not a UUID instead of reading another tenant', async () => {
       const persistence = createPostgresPersistence({ connectionString: url, schema: newSchema() });

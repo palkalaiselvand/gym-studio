@@ -102,18 +102,18 @@ describe('the class-booking feature', () => {
 });
 
 describe('diagnostics', () => {
-  it('reports runtime, configuration, and record counts to admins only, uncached', async () => {
+  it('reports this studio and its record counts to admins only, uncached (#45: no runtime or database details)', async () => {
     const response = await admin.get('/api/support/diagnostics');
     expect(response.status).toBe(200);
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.body.data).toMatchObject({
       applicationVersion: '1.0.0',
-      runtime: 'test',
-      storage: 'PostgreSQL',
-      license: { status: 'active', sku: 'STARTER' },
-      configuration: { licenseVerificationConfigured: false, bootstrapAdminConfigured: true }
+      studio: { slug: 'studio', status: 'active', planCode: 'STARTER', isDemo: false }
     });
-    expect(response.body.data.recordCounts).toMatchObject({ studios: 1, classes: 5 });
+    for (const platformWide of ['runtime', 'storage', 'nodeVersion', 'uptimeSeconds', 'license', 'configuration']) {
+      expect(response.body.data, platformWide).not.toHaveProperty(platformWide);
+    }
+    expect(response.body.data.recordCounts).toMatchObject({ locations: 1, classes: 5 });
     expect(response.body.data.recordCounts.members).toBeGreaterThanOrEqual(8);
     expect(JSON.stringify(response.body)).not.toMatch(/suite-admin-password/);
     expect((await staff.get('/api/support/diagnostics')).status).toBe(403);

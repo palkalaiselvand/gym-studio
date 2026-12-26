@@ -24,7 +24,6 @@ import type {
   EnrollmentRepository,
   FacilityAssetRepository,
   InstructorRepository,
-  LicenseRepository,
   MaintenanceTicketRepository,
   MemberRepository,
   OrientationRequestRepository,
@@ -216,7 +215,6 @@ export class Table<T extends object> {
 
 interface Setting {
   value: unknown;
-  importedAt?: string;
 }
 
 /** A tenant's tables. With `refusal`, they are empty and refuse writes (the tenant does not exist). */
@@ -244,7 +242,7 @@ function tenantTables(refusal?: string) {
 
 export type TenantTables = ReturnType<typeof tenantTables>;
 
-/** Everything the adapter stores: the platform's records, one set of tables per tenant, and the deployment-wide license. */
+/** Everything the adapter stores: the platform's records and one set of tables per tenant. */
 class MemoryState {
   readonly tenantRecords = new Table<TenantRecord>('tenant', 'id', [['slug', (row) => row.slug]]);
   private readonly tenants = new Map<string, TenantTables>();
@@ -252,7 +250,6 @@ class MemoryState {
   readonly platformUsers = new Table<PlatformUserRecord>('platform user', 'id', [['email', (row) => row.email]]);
   readonly platformSessions = new Table<SessionRecord>('platform session', 'tokenHash');
   readonly platformAudit = new Table<PlatformAuditEvent>('platform audit event', 'id');
-  readonly license = new Table<Setting>('license', 'key');
 
   /** True while any of the tenant's tables holds a row. */
   hasData(tenantId: string): boolean {
@@ -577,8 +574,6 @@ const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
 const SETUP_PROGRESS_KEY = 'setup-progress';
-const LICENSE_KEY = 'license';
-const SIGNED_LICENSE_KEY = 'signed-license';
 
 function settingValue(table: Table<Setting>, key: string): any {
   return table.get(key)?.value ?? null;
@@ -596,15 +591,6 @@ function settingsRepository(tables: TablesFor, journal: Journal): TenantSettings
     async saveStudioProfile(ctx, value) { t(ctx).upsert(STUDIO_PROFILE_KEY, { value }, journal); },
     async getSetupProgress(ctx) { return settingValue(t(ctx), SETUP_PROGRESS_KEY) as SetupProgress | null; },
     async saveSetupProgress(ctx, value) { t(ctx).upsert(SETUP_PROGRESS_KEY, { value }, journal); }
-  };
-}
-
-function licenseRepository(table: Table<Setting>, journal: Journal): LicenseRepository {
-  return {
-    async getLegacyLicense() { return settingValue(table, LICENSE_KEY); },
-    async saveLegacyLicense(value) { table.upsert(LICENSE_KEY, { value }, journal); },
-    async getSignedLicense() { return settingValue(table, SIGNED_LICENSE_KEY); },
-    async saveSignedLicense(value, importedAt) { table.upsert(SIGNED_LICENSE_KEY, { value, importedAt }, journal); }
   };
 }
 
@@ -751,7 +737,7 @@ class StatementJournal implements Journal {
 function autocommitRepositories(state: MemoryState): Repositories {
   const statement = new StatementJournal();
   const repos = createRepositories(state, statement);
-  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit', 'license']);
+  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit']);
   const wrapped: Record<string, Record<string, unknown>> = {};
   for (const [name, repository] of Object.entries(repos)) {
     if (platform.has(name)) {
@@ -807,7 +793,6 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     sessions: sessionRepository(tables, journal),
     invites: inviteRepository(tables, journal),
     settings: settingsRepository(tables, journal),
-    license: licenseRepository(state.license, journal),
     accessPasses: accessPassRepository(tables, journal),
     facilityAssets: facilityAssetRepository(tables, journal),
     maintenanceTickets: maintenanceTicketRepository(tables, journal),

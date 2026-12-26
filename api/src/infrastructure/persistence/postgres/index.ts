@@ -27,7 +27,6 @@ import type {
   EnrollmentRepository,
   FacilityAssetRepository,
   InstructorRepository,
-  LicenseRepository,
   MaintenanceTicketRepository,
   MemberRepository,
   OrientationRequestRepository,
@@ -332,8 +331,6 @@ const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
 const SETUP_PROGRESS_KEY = 'setup-progress';
-const LICENSE_KEY = 'license';
-const SIGNED_LICENSE_KEY = 'signed-license';
 
 async function value(db: Queryable, sql: string, params: unknown[]): Promise<any> {
   const result = await db.query<{ value: unknown }>(sql, params);
@@ -380,18 +377,6 @@ function inviteRepository(on: TenantScope): TenantInviteRepository {
       return result.rowCount === 1;
     },
     async delete(ctx, id) { await on(ctx).query(sql.delete, [id]); }
-  };
-}
-
-function licenseRepository(db: Queryable): LicenseRepository {
-  const get = 'SELECT value FROM deployment_settings WHERE key = $1';
-  const save = `INSERT INTO deployment_settings (key, value, imported_at) VALUES ($1, $2::jsonb, $3)
-                ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, imported_at = EXCLUDED.imported_at`;
-  return {
-    getLegacyLicense: () => value(db, get, [LICENSE_KEY]),
-    async saveLegacyLicense(license) { await db.query(save, [LICENSE_KEY, json(license), null]); },
-    getSignedLicense: () => value(db, get, [SIGNED_LICENSE_KEY]),
-    async saveSignedLicense(file, importedAt) { await db.query(save, [SIGNED_LICENSE_KEY, json(file), importedAt]); }
   };
 }
 
@@ -527,7 +512,6 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     sessions: sessionRepository(on),
     invites: inviteRepository(on),
     settings: settingsRepository(on),
-    license: licenseRepository(platform),
     accessPasses: accessPassRepository(on),
     facilityAssets: facilityAssetRepository(on),
     maintenanceTickets: maintenanceTicketRepository(on),

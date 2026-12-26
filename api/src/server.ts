@@ -12,7 +12,6 @@ import setupRouter from './routes/setup.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
-import licenseRouter from './routes/license.js';
 import classesRouter from './routes/classes.js';
 import enrollmentsRouter from './routes/enrollments.js';
 import authRouter from './routes/auth.js';
@@ -69,7 +68,6 @@ app.get('/api/health', (_req, res) => {
 app.use('/api/members', membersRouter);
 app.use('/api/studio', studioRouter);
 app.use('/api/branding', brandingRouter);
-app.use('/api/license', licenseRouter);
 app.use('/api/classes', classesRouter);
 app.use('/api/enrollments', enrollmentsRouter);
 app.use('/api/auth', authRouter);

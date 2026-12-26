@@ -221,12 +221,8 @@ describe('studio and facility', () => {
   });
 });
 
-describe('license and admin downloads', () => {
-  it('reads and imports the license', async () => {
-    mockFetch({ 'GET /license': ok({ status: 'active' }), 'POST /license/import': ok({ status: 'active' }) });
-    expect(await apiService.getLicense()).toEqual({ status: 'active' });
-    expect(await apiService.importLicense({ payload: {}, signature: 's' } as never)).toEqual({ status: 'active' });
-  });
+describe('admin downloads', () => {
+
 
   it('downloads the export and diagnostics, and reports download errors', async () => {
     mockFetch({ 'GET /support/export': { status: 200, body: { schemaVersion: 1 } }, 'GET /support/diagnostics': { status: 200, body: { ok: true } } });

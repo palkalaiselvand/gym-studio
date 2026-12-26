@@ -8,8 +8,7 @@
 // - Tenant-owned repositories take a TenantContext first and see only that tenant's records. A tenant's
 //   records can be written only once the tenant exists (TenantRepository).
 // - Platform repositories take no TenantContext and hold platform metadata, never member data:
-//   TenantRepository, PlanRepository, and the ones in platform.ts. LicenseRepository is a deployment-wide store of the retired licensing model and is
-//   removed in milestone 6.6.
+//   TenantRepository, PlanRepository, and the ones in platform.ts.
 // - Records are values: changing a record a repository returned, or one a caller passed in, never changes
 //   what is stored. Lists come back in no particular order unless the method says otherwise.
 // - `insertMany` is all or nothing: when one record is rejected, none is stored.
@@ -416,14 +415,6 @@ export interface TenantSettingsRepository {
   saveSetupProgress(ctx: TenantContext, progress: SetupProgress): Promise<void>;
 }
 
-/** Deployment-wide license state of the retired self-hosted model (removed in milestone 6.6). */
-export interface LicenseRepository {
-  getLegacyLicense(): Promise<unknown>;
-  saveLegacyLicense(license: unknown): Promise<void>;
-  getSignedLicense(): Promise<unknown>;
-  saveSignedLicense(file: unknown, importedAt: string): Promise<void>;
-}
-
 export interface AccessPassRepository {
   count(ctx: TenantContext): Promise<number>;
   /** Stores the member's current pass, replacing any earlier one, as not yet consumed. */
@@ -496,7 +487,6 @@ export interface Repositories extends PlatformRepositories {
   sessions: SessionRepository;
   invites: TenantInviteRepository;
   settings: TenantSettingsRepository;
-  license: LicenseRepository;
   accessPasses: AccessPassRepository;
   facilityAssets: FacilityAssetRepository;
   maintenanceTickets: MaintenanceTicketRepository;
@@ -512,7 +502,7 @@ export interface Repositories extends PlatformRepositories {
  * - Units of work for the same tenant never interleave: each one sees the effects of those before it.
  * - The repositories passed to `work` serve only the tenant of `ctx`.
  * - Atomicity: every adapter commits all of the work or none of it, including writes to the
- *   deployment-wide LicenseRepository. Work that fails must rethrow, so the adapter rolls back.
+ *   platform repositories. Work that fails must rethrow, so the adapter rolls back.
  * - A unit of work started inside another one is rejected.
  */
 export interface UnitOfWork {

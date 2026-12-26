@@ -433,29 +433,6 @@ export interface LoyaltySummary {
   referralsThisMonth: number;
 }
 
-export type LicenseSku = 'STARTER' | 'GROWTH' | 'ENTERPRISE';
-export type LicenseState = 'active' | 'trial' | 'grace-period' | 'expired' | 'unlicensed';
-
-export interface LicenseConfig {
-  licenseId: string;
-  sku: LicenseSku;
-  status: LicenseState;
-  issuedAt: string;
-  expiresAt: string | null;
-  gracePeriodDays: number;
-  maxStudios: number;
-  maxMembers: number;
-  customerName: string;
-  features: string[];
-  customDomain: string | null;
-  emailFrom: string | null;
-}
-
-export interface SignedLicenseFile {
-  payload: Omit<LicenseConfig, 'status'> & { expiresAt: string };
-  signature: string;
-}
-
 export type FacilityAssetCategory = 'Cardio' | 'Strength' | 'Recovery' | 'Infrastructure' | 'Access Control';
 export type FacilityAssetStatus = 'Operational' | 'Degraded' | 'Out of Service' | 'Under Maintenance' | 'Decommissioned';
 export type MaintenanceSeverity = 'P1' | 'P2' | 'P3';

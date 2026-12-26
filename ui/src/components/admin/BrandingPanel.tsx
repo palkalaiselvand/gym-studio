@@ -1,59 +1,22 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { ArrowLeft, Download, ImageOff, Palette, Save, Upload } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import { COUNTRIES, applyBranding, formatMoney, useBranding } from '../../branding/branding';
-import type { Branding, LicenseConfig, SignedLicenseFile } from '../../types';
+import type { Branding } from '../../types';
 
 interface BrandingPanelProps {
   onBack: () => void;
 }
 
 const MAX_LOGO_BYTES = 130 * 1024;
-const MAX_LICENSE_BYTES = 64 * 1024;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function isSignedLicenseFile(value: unknown): value is SignedLicenseFile {
-  if (!isRecord(value) || !isRecord(value.payload) || typeof value.signature !== 'string') return false;
-  const payload = value.payload;
-  return typeof payload.licenseId === 'string' &&
-    typeof payload.customerName === 'string' &&
-    (payload.sku === 'STARTER' || payload.sku === 'GROWTH' || payload.sku === 'ENTERPRISE') &&
-    typeof payload.issuedAt === 'string' &&
-    typeof payload.expiresAt === 'string' &&
-    typeof payload.gracePeriodDays === 'number' &&
-    typeof payload.maxStudios === 'number' &&
-    typeof payload.maxMembers === 'number' &&
-    Array.isArray(payload.features) &&
-    payload.features.every((feature) => typeof feature === 'string') &&
-    (typeof payload.customDomain === 'string' || payload.customDomain === null) &&
-    (typeof payload.emailFrom === 'string' || payload.emailFrom === null);
-}
 
 export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack }) => {
   const { branding, setBranding } = useBranding();
   const [draft, setDraft] = useState<Branding>(branding);
-  const [licenseDraft, setLicenseDraft] = useState<LicenseConfig | null>(null);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [licenseError, setLicenseError] = useState('');
-  const [isImportingLicense, setIsImportingLicense] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
-
-  useEffect(() => {
-    void (async () => {
-      try {
-        const nextLicense = await apiService.getLicense();
-        setLicenseDraft(nextLicense);
-      } catch (loadError) {
-        setLicenseDraft(null);
-        setLicenseError(loadError instanceof Error ? loadError.message : 'License status could not be loaded.');
-      }
-    })();
-  }, []);
 
   const update = (changes: Partial<Branding>) => {
     setDraft((current) => ({ ...current, ...changes }));
@@ -98,30 +61,6 @@ export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack }) => {
       setError(saveError instanceof Error ? saveError.message : 'Branding could not be saved.');
     } finally {
       setIsSaving(false);
-    }
-  };
-
-  const importLicense = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    if (file.size > MAX_LICENSE_BYTES) {
-      setLicenseError('License file must be 64 KB or smaller.');
-      return;
-    }
-
-    setIsImportingLicense(true);
-    try {
-      const parsed: unknown = JSON.parse(await file.text());
-      if (!isSignedLicenseFile(parsed)) throw new Error('The selected file is not a signed license document.');
-      const updated = await apiService.importLicense(parsed);
-      setLicenseDraft(updated);
-      setLicenseError('');
-      setSaved(true);
-    } catch (importError) {
-      setLicenseError(importError instanceof Error ? importError.message : 'Signed license could not be imported.');
-    } finally {
-      setIsImportingLicense(false);
     }
   };
 
@@ -247,22 +186,8 @@ export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack }) => {
       </form>
 
       <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: '1.5rem', paddingTop: '1.5rem', maxWidth: '720px' }}>
-        <h3 style={{ marginBottom: '0.25rem' }}>License &amp; customer support</h3>
-        <p className="enrollment-muted">Entitlements are verified offline using the vendor public key. Member access and safety-critical operations remain available if a license expires.</p>
-        {licenseDraft ? (
-          <div role="status" style={{ margin: '1rem 0' }}>
-            <strong>{licenseDraft.status.replace('-', ' ').toUpperCase()}</strong>
-            {' · '}{licenseDraft.sku}{' · '}{licenseDraft.customerName}
-            {licenseDraft.expiresAt && ` · Expires ${new Date(licenseDraft.expiresAt).toLocaleDateString()}`}
-          </div>
-        ) : (
-          <div className="enrollment-muted" role="status">License status unavailable.</div>
-        )}
-        {licenseError && <div className="enrollment-error" role="alert">{licenseError}</div>}
-        <label className="btn-secondary-sm" style={{ cursor: 'pointer', display: 'inline-flex', margin: '0.5rem 0 1rem' }}>
-          <Upload size={14} /> {isImportingLicense ? 'Verifying...' : 'Import signed license'}
-          <input type="file" accept="application/json,.json" onChange={importLicense} disabled={isImportingLicense} style={{ display: 'none' }} />
-        </label>
+        <h3 style={{ marginBottom: '0.25rem' }}>Your studio’s data</h3>
+        <p className="enrollment-muted">Download everything the studio holds, or a summary of this studio’s records for support.</p>
         <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
           <button type="button" className="btn-secondary-sm" onClick={() => void downloadAdminFile('diagnostics')} disabled={isDownloading}>
             <Download size={14} /> Download support diagnostics

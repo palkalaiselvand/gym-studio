@@ -1,11 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { BrandingPanel } from '../src/components/admin/BrandingPanel';
 import { MemberModal } from '../src/components/admin/MemberModal';
 import { DEFAULT_BRANDING } from '../src/branding/branding';
 import { apiService } from '../src/services/apiService';
-import type { LicenseConfig } from '../src/types';
 import { addMonths } from '../src/utils/dates';
 import { makeMember, TODAY } from './helpers';
 
@@ -153,36 +152,17 @@ describe('MemberModal', () => {
 });
 
 describe('BrandingPanel', () => {
-  const license: LicenseConfig = { licenseId: 'L-1', sku: 'GROWTH', status: 'grace-period', customerName: 'Suite Co', expiresAt: '2027-06-30T00:00:00.000Z' } as LicenseConfig;
+  it('has no license section any more (#43)', () => {
+    render(<BrandingPanel onBack={vi.fn()} />);
+    expect(screen.queryByText(/license/i)).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your studio’s data' })).toBeInTheDocument();
+  });
+
   const user = () => userEvent.setup({ applyAccept: false });
   const logoInput = () => document.querySelector('input[accept^="image/png"]') as HTMLInputElement;
-  const licenseInput = () => document.querySelector('input[accept^="application/json"]') as HTMLInputElement;
-  const signed = (payload: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => JSON.stringify({
-    payload: { licenseId: 'L-2', customerName: 'Suite Co', sku: 'ENTERPRISE', issuedAt: 'i', expiresAt: 'e', gracePeriodDays: 7, maxStudios: 1, maxMembers: 10, features: ['class-booking'], customDomain: null, emailFrom: null, ...payload },
-    signature: 'sig',
-    ...extra
-  });
 
-  it('shows the license status, or that it is unavailable', async () => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValueOnce(license).mockResolvedValueOnce({ ...license, status: 'active', expiresAt: null }).mockRejectedValueOnce(new Error('Forbidden')).mockRejectedValueOnce('boom');
-    const first = render(<BrandingPanel onBack={vi.fn()} />);
-    expect(await screen.findByText('GRACE PERIOD')).toBeInTheDocument();
-    expect(screen.getByText(/Expires/)).toBeInTheDocument();
-    first.unmount();
-    const second = render(<BrandingPanel onBack={vi.fn()} />);
-    expect(await screen.findByText('ACTIVE')).toBeInTheDocument();
-    expect(screen.queryByText(/Expires/)).not.toBeInTheDocument();
-    second.unmount();
-    const third = render(<BrandingPanel onBack={vi.fn()} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Forbidden');
-    expect(screen.getByText('License status unavailable.')).toBeInTheDocument();
-    third.unmount();
-    render(<BrandingPanel onBack={vi.fn()} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('License status could not be loaded.');
-  });
 
   it('edits and previews branding live, then saves it', async () => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
     const save = vi.spyOn(apiService, 'updateBranding').mockImplementation(async (branding) => branding);
     render(<BrandingPanel onBack={vi.fn()} />);
     const u = user();
@@ -211,7 +191,6 @@ describe('BrandingPanel', () => {
   });
 
   it('reports save failures', async () => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
     vi.spyOn(apiService, 'updateBranding').mockRejectedValueOnce(new Error('Studio name must be 2-60 characters')).mockRejectedValueOnce('boom');
     render(<BrandingPanel onBack={vi.fn()} />);
     await user().click(screen.getByRole('button', { name: /save branding/i }));
@@ -221,7 +200,6 @@ describe('BrandingPanel', () => {
   });
 
   it('accepts a small image logo, rejects other files, and can return to the default icon', async () => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
     render(<BrandingPanel onBack={vi.fn()} />);
     const u = user();
     fireEvent.change(logoInput(), { target: { files: [] } });
@@ -237,76 +215,8 @@ describe('BrandingPanel', () => {
     expect(screen.queryByAltText('Logo preview')).not.toBeInTheDocument();
   });
 
-  it('imports a signed license and validates the file first', async () => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
-    const imported = { ...license, status: 'active', sku: 'ENTERPRISE' } as LicenseConfig;
-    const importLicense = vi.spyOn(apiService, 'importLicense').mockResolvedValue(imported);
-    render(<BrandingPanel onBack={vi.fn()} />);
-    await screen.findByText('GRACE PERIOD');
-    const u = user();
-    const upload = async (content: string, size?: number) => {
-      const file = new File([content], 'license.json', { type: 'application/json' });
-      if (size) Object.defineProperty(file, 'size', { value: size });
-      await u.upload(licenseInput(), file);
-    };
-    const alertText = async () => (await screen.findByRole('alert')).textContent;
-
-    fireEvent.change(licenseInput(), { target: { files: [] } });
-    await upload('{}', 64 * 1024 + 1);
-    expect(await alertText()).toBe('License file must be 64 KB or smaller.');
-    await upload('not json');
-    expect(await alertText()).toMatch(/JSON|Unexpected/);
-
-    const notSigned = [
-      '[]',
-      JSON.stringify({ payload: [], signature: 's' }),
-      JSON.stringify({ payload: {}, signature: 1 }),
-      signed({ licenseId: 1 }),
-      signed({ customerName: 1 }),
-      signed({ sku: 'FREE' }),
-      signed({ issuedAt: 1 }),
-      signed({ expiresAt: 1 }),
-      signed({ gracePeriodDays: '7' }),
-      signed({ maxStudios: '1' }),
-      signed({ maxMembers: '1' }),
-      signed({ features: 'all' }),
-      signed({ features: [1] }),
-      signed({ customDomain: 1 }),
-      signed({ emailFrom: 1 })
-    ];
-    for (const content of notSigned) {
-      await upload(content);
-      expect(await alertText(), content).toBe('The selected file is not a signed license document.');
-    }
-    expect(importLicense).not.toHaveBeenCalled();
-
-    for (const [sku, customDomain, emailFrom] of [['STARTER', 'gym.example', 'a@gym.example'], ['GROWTH', null, null], ['ENTERPRISE', null, null]]) {
-      await upload(signed({ sku, customDomain, emailFrom }));
-    }
-    expect(importLicense).toHaveBeenCalledTimes(3);
-    expect(await screen.findByText('ACTIVE')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.getByText('Configuration saved.')).toBeInTheDocument();
-  });
-
-  it('shows progress while verifying a license and reports import failures', async () => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
-    let reject!: (reason: unknown) => void;
-    vi.spyOn(apiService, 'importLicense')
-      .mockImplementationOnce(() => new Promise((_resolve, rej) => { reject = rej; }))
-      .mockRejectedValueOnce('boom');
-    render(<BrandingPanel onBack={vi.fn()} />);
-    const u = user();
-    await u.upload(licenseInput(), new File([signed()], 'license.json', { type: 'application/json' }));
-    expect(await screen.findByText('Verifying...')).toBeInTheDocument();
-    await act(async () => reject(new Error('License signature verification failed.')));
-    expect(await screen.findByRole('alert')).toHaveTextContent('License signature verification failed.');
-    await u.upload(licenseInput(), new File([signed()], 'license.json', { type: 'application/json' }));
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Signed license could not be imported.'));
-  });
 
   it('downloads diagnostics and the data export, and reports download failures', async () => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
     vi.spyOn(apiService, 'downloadSupportDiagnostics').mockResolvedValueOnce(new Blob(['d'])).mockRejectedValueOnce('boom');
     vi.spyOn(apiService, 'downloadCustomerExport').mockResolvedValueOnce(new Blob(['e'])).mockRejectedValueOnce(new Error('Forbidden'));
     const createObjectURL = vi.fn(() => 'blob:download');
@@ -332,7 +242,6 @@ describe('BrandingPanel', () => {
   });
 
   it('restores the saved branding when leaving without saving', async () => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
     const onBack = vi.fn();
     render(<BrandingPanel onBack={onBack} />);
     fireEvent.input(screen.getByLabelText('Primary color'), { target: { value: '#112233' } });

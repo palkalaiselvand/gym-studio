@@ -345,17 +345,7 @@ describe('studio record', () => {
   });
 });
 
-describe('diagnostics and facility ordering', () => {
-  it('reports the runtime as development when NODE_ENV is unset', async () => {
-    const saved = process.env.NODE_ENV;
-    delete process.env.NODE_ENV;
-    try {
-      expect((await admin.get('/api/support/diagnostics')).body.data.runtime).toBe('development');
-    } finally {
-      process.env.NODE_ENV = saved;
-    }
-  });
-
+describe('facility ordering', () => {
   it('orders assets by tag within a zone and ranks unknown severities last', async () => {
     const [{ id: locationId }] = await repos.locations.list(ctx);
     await repos.facilityAssets.insertMany(ctx, [{ id: 'AST-T1', locationId, tagCode: 'AAA-01', locationZone: 'Main Entrance', status: 'Operational' } as never]);
