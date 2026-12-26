@@ -39,6 +39,7 @@ import type {
   TenantRecord,
   TenantInviteRecord,
   TenantInviteRepository,
+  TenantDataRepository,
   TenantRepository,
   TenantSettingsRepository,
   UnitOfWork,
@@ -253,6 +254,12 @@ class MemoryState {
   readonly platformAudit = new Table<PlatformAuditEvent>('platform audit event', 'id');
   readonly license = new Table<Setting>('license', 'key');
 
+  /** True while any of the tenant's tables holds a row. */
+  hasData(tenantId: string): boolean {
+    const tables = this.tenants.get(tenantId);
+    return tables !== undefined && Object.values(tables).some((table) => table.count() > 0);
+  }
+
   /** The tenant's tables; while the tenant does not exist, empty tables that refuse writes. */
   tables(tenantId: string): TenantTables {
     if (!this.tenantRecords.has(tenantId)) return tenantTables(`tenant ${tenantId} does not exist (foreign key)`);
@@ -270,7 +277,7 @@ class MemoryState {
 
 export type TablesFor = (ctx: TenantContext) => TenantTables;
 
-function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, journal: Journal): TenantRepository {
+function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, hasData: (id: string) => boolean, journal: Journal): TenantRepository {
   const planExists = (code: string) => {
     if (!plans.has(code)) throw new Error(`Cannot store the tenant: plan ${code} does not exist (foreign key)`);
   };
@@ -285,6 +292,18 @@ function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, journa
     async update(id, changes) {
       if (changes.planCode !== undefined) planExists(changes.planCode);
       table.update(id, (tenant) => ({ ...tenant, ...changes }), journal);
+    },
+    async delete(id) {
+      if (hasData(id)) throw new Error(`Cannot remove tenant ${id}: its data still references it (foreign key)`);
+      table.delete(id, journal);
+    }
+  };
+}
+
+function tenantDataRepository(tables: TablesFor, journal: Journal): TenantDataRepository {
+  return {
+    async deleteAll(ctx) {
+      for (const table of Object.values(tables(ctx)) as Array<Table<object>>) table.deleteWhere(() => true, journal);
     }
   };
 }
@@ -768,7 +787,8 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     return state.tables(ctx.tenantId);
   };
   return {
-    tenants: tenantRepository(state.tenantRecords, state.plans, journal),
+    tenants: tenantRepository(state.tenantRecords, state.plans, (id) => state.hasData(id), journal),
+    tenantData: tenantDataRepository(tables, journal),
     plans: planRepository(state.plans, journal),
     usage: tenantUsageRepository(tables),
     platformUsers: platformUserRepository(state.platformUsers, journal),

@@ -10,7 +10,7 @@ import {
   type UserRole
 } from './application/tenancy.js';
 import { clearCookie, hasCsrfToken, isExpired, isWrite, newSession, readCookie, setCookie, tokenHash, type SessionCookie } from './http/session-cookie.js';
-import { isClosed, SUSPENDED, UNAVAILABLE } from './application/lifecycle.js';
+import { SUSPENDED, UNAVAILABLE, unavailableBecause } from './application/lifecycle.js';
 import type { AuthenticatedUser, TenantStatus } from './types.js';
 
 export type { UserRole } from './application/tenancy.js';
@@ -40,6 +40,7 @@ declare global {
       /** The session's tenant's address and status (set by requireAuth). */
       tenantSlug?: string;
       tenantStatus?: TenantStatus;
+      tenantIsDemo?: boolean;
     }
   }
 }
@@ -146,14 +147,16 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     }
     const [user, tenant] = await Promise.all([users.findActiveById(ctx, session.userId), repositories().tenants.findById(tenantId)]);
     // An offboarding or deleted studio's sessions were ended; one started meanwhile is ended here.
-    if (!tenant || isClosed(tenant.status)) {
+    const refusal = tenant ? unavailableBecause(tenant) : UNAVAILABLE;
+    if (refusal) {
       await sessions.deleteByTokenHash(ctx, session.tokenHash);
       clearSessionCookie(res);
-      res.status(401).json({ success: false, error: UNAVAILABLE });
+      res.status(401).json({ success: false, error: refusal });
       return;
     }
-    req.tenantSlug = tenant.slug;
-    req.tenantStatus = tenant.status;
+    req.tenantSlug = tenant!.slug;
+    req.tenantIsDemo = tenant!.isDemo;
+    req.tenantStatus = tenant!.status;
     if (!user) {
       await sessions.deleteByTokenHash(ctx, session.tokenHash);
       clearSessionCookie(res);

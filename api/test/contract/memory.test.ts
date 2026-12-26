@@ -2,6 +2,7 @@
 import { describe } from 'vitest';
 import { createMemoryPersistence } from '../../src/infrastructure/persistence/memory/index.js';
 import { limitsContract } from './limits-contract.js';
+import { templatesContract } from './templates-contract.js';
 import { platformContract } from './platform-contract.js';
 import { repositoryContract, type ContractAdapter } from './repository-contract.js';
 
@@ -10,4 +11,5 @@ describe('repository contract: in-memory adapter', () => {
   repositoryContract(adapter);
   platformContract(adapter);
   limitsContract(adapter);
+  templatesContract(adapter);
 });

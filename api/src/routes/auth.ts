@@ -3,7 +3,6 @@ import { Router, type Request, type Response } from 'express';
 import { issuedInvite, newInvite, pendingInvite } from '../application/invites.js';
 import { repositories, unitOfWork, type UserAccount } from '../application/persistence.js';
 import { claimSeat } from '../application/plans.js';
-import { isClosed, UNAVAILABLE } from '../application/lifecycle.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type { TenantSession } from '../types.js';
 import {
@@ -103,17 +102,15 @@ router.patch('/users/:id', requireAuth, requireRoles('admin'), async (req: Reque
   }
 });
 
-/** Signs in to the request's tenant: the default tenant here, the URL's tenant under /api/public/t/{slug}. */
+/** Signs in to the tenant the public URL names: POST /api/public/t/{slug}/auth/login. */
 export async function login(req: Request, res: Response) {
   try {
     const visitor = throttle.key(req);
     if (throttle.refuse(visitor, res)) return;
     const { email, password } = readBody(req, loginSchema);
 
+    // The public router has already refused an address whose studio is closed or an expired demo.
     const ctx = tenantContext(req);
-    // The unprefixed sign-in is the default tenant's; the public router already refuses a closed tenant's address.
-    const tenant = await repositories().tenants.findById(ctx.tenantId);
-    if (!tenant || isClosed(tenant.status)) return res.status(403).json({ success: false, error: UNAVAILABLE });
     const user = await repositories().users.findActiveByEmail(ctx, email);
     const passwordMatches = await verifyPassword(password, user?.passwordHash || DUMMY_PASSWORD_HASH);
     if (!user || !passwordMatches) {
@@ -138,6 +135,7 @@ export async function signIn(ctx: TenantContext, user: UserAccount, res: Respons
     csrfToken,
     tenantSlug: tenant.slug,
     tenantStatus: tenant.status,
+    isDemo: tenant.isDemo,
     user: { id: user.id, email: user.email, role: user.role, memberId: user.memberId || null, studioId: user.studioId }
   };
 }
@@ -182,11 +180,10 @@ router.delete('/invites/:id', requireAuth, requireRoles('admin'), async (req: Re
   }
 });
 
-router.post('/login', login);
 
 // The session's tenant is in the answer, so the UI can tell whether the session belongs to the address it shows.
 router.get('/me', requireAuth, (req: Request, res: Response) => {
-  const data: TenantSession = { user: req.authUser!, csrfToken: req.authSession!.csrfToken, tenantSlug: req.tenantSlug!, tenantStatus: req.tenantStatus! };
+  const data: TenantSession = { user: req.authUser!, csrfToken: req.authSession!.csrfToken, tenantSlug: req.tenantSlug!, tenantStatus: req.tenantStatus!, isDemo: req.tenantIsDemo! };
   res.json({ success: true, data });
 });
 

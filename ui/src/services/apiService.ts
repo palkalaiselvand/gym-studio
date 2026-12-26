@@ -26,6 +26,7 @@ import type {
   StudioClass,
   StudioDetails,
   StudioLocation,
+  PublicBranding,
   TenantSession,
   LocationCreate,
   LocationUpdate,
@@ -94,10 +95,10 @@ export const apiService = {
     csrfToken = token;
   },
 
-  async getBranding(): Promise<Branding | null> {
+  async getBranding(): Promise<PublicBranding | null> {
     try {
       const response = await apiFetch(publicPath('/branding'), { signal: AbortSignal.timeout(3000) });
-      return await readResponse<Branding>(response);
+      return await readResponse<PublicBranding>(response);
     } catch {
       return null;
     }
@@ -677,15 +678,5 @@ export const apiService = {
       signal: AbortSignal.timeout(4000)
     });
     return readResponse<StudioLocation>(response);
-  },
-
-  /** Replaces the studio's data with the demo data. The caller reloads what it shows. */
-  async resetData(): Promise<void> {
-    const response = await apiFetch('/seed/reset', {
-      method: 'POST',
-      signal: AbortSignal.timeout(4000)
-    });
-    await readResponse<unknown>(response);
-    this.isApiOnline = true;
   }
 };

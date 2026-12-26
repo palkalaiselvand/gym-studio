@@ -68,9 +68,13 @@ export const ACTION_NAMES: Record<PlatformAuditAction, string> = {
   'tenant.offboarded': 'Offboarded a tenant',
   'tenant.exported': 'Downloaded a tenant’s final export',
   'tenant.deleted': 'Deleted a tenant',
+  'demo.listed': 'Listed demos',
   'demo.created': 'Created a demo',
+  'demo.extended': 'Extended a demo',
+  'demo.credentials-regenerated': 'Made new demo sign-ins',
   'demo.reset': 'Reset a demo',
-  'demo.deleted': 'Deleted a demo'
+  'demo.deleted': 'Deleted a demo',
+  'demo.purged': 'Removed an expired demo'
 };
 export const ACTIONS = Object.keys(ACTION_NAMES) as PlatformAuditAction[];
 

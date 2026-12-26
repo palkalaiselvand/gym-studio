@@ -19,13 +19,13 @@ afterAll(async () => {
 });
 
 async function asset(id: string) {
-  const response = await new ApiClient(server.baseUrl).get('/api/facility/assets');
+  const response = await new ApiClient(server.baseUrl).get('/api/public/t/studio/facility/assets');
   return response.body.data.find((item: { id: string }) => item.id === id);
 }
 
 describe('facility reads', () => {
   it('lists assets publicly, and tickets (most severe first) and a summary to staff', async () => {
-    const assets = await new ApiClient(server.baseUrl).get('/api/facility/assets');
+    const assets = await new ApiClient(server.baseUrl).get('/api/public/t/studio/facility/assets');
     expect(assets.status).toBe(200);
     expect(assets.body.data.map((item: { id: string }) => item.id).sort()).toEqual(['AST-1001', 'AST-1002', 'AST-1003']);
 

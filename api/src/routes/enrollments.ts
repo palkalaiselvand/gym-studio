@@ -3,7 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { memberForViewer } from '../application/member-view.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { claimMember } from '../application/plans.js';
-import { createMemberAccount, optionalAuth, startSession, tenantContext } from '../auth.js';
+import { createMemberAccount, startSession, tenantContext } from '../auth.js';
 import { formatMoney, getBranding } from '../branding.js';
 import type { Member, MembershipTier } from '../types.js';
 import { respondToError } from '../http/errors.js';
@@ -70,7 +70,6 @@ export function listPlans(_req: Request, res: Response) {
   res.json({ success: true, data: PLANS });
 }
 
-router.get('/plans', listPlans);
 
 export function getWaiver(_req: Request, res: Response) {
   res.json({
@@ -79,7 +78,6 @@ export function getWaiver(_req: Request, res: Response) {
   });
 }
 
-router.get('/waiver', getWaiver);
 
 export async function enroll(req: Request, res: Response) {
   try {
@@ -242,6 +240,5 @@ export async function enroll(req: Request, res: Response) {
   }
 }
 
-router.post('/', optionalAuth, enroll);
 
 export default router;

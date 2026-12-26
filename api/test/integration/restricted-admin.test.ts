@@ -49,7 +49,6 @@ describe('a suspended studio', () => {
     ['invite someone', 'admin', 'POST', '/api/auth/invites', { email: 'blocked@suite.test', role: 'staff' }],
     ['edit the studio', 'admin', 'PUT', '/api/studio', { tagline: 'Blocked' }],
     ['change branding', 'admin', 'PUT', '/api/branding', { studioName: 'Blocked' }],
-    ['reset demo data', 'admin', 'POST', '/api/seed/reset'],
     ['activate a membership as staff', 'staff', 'POST', '/api/members/:pending/activate', { offlinePaymentConfirmed: true }],
     ['enroll someone at the front desk', 'staff', 'POST', '/api/public/t/studio/enrollments', {}]
   ];
@@ -141,7 +140,7 @@ describe('a production deployment without a license', () => {
   });
 
   it('marks the session cookie Secure', async () => {
-    const response = await new ApiClient(server.baseUrl).post('/api/auth/login', {
+    const response = await new ApiClient(server.baseUrl).post('/api/public/t/studio/auth/login', {
       email: 'admin@suite.test',
       password: 'suite-admin-password-1'
     });

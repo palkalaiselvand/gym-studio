@@ -32,11 +32,11 @@ async function memberCount(): Promise<number> {
 describe('public enrollment catalog', () => {
   it('lists plans and the waiver without signing in', async () => {
     const anonymous = new ApiClient(server.baseUrl);
-    const plans = await anonymous.get('/api/enrollments/plans');
+    const plans = await anonymous.get('/api/public/t/studio/enrollments/plans');
     expect(plans.status).toBe(200);
     expect(plans.body.data.map((plan: { id: string }) => plan.id)).toEqual(['Basic', 'Silver', 'Gold', 'Platinum', 'VIP']);
 
-    const waiver = await anonymous.get('/api/enrollments/waiver');
+    const waiver = await anonymous.get('/api/public/t/studio/enrollments/waiver');
     expect(waiver.status).toBe(200);
     expect(waiver.body.data).toMatchObject({ version: 'demo-v1', legalReviewRequired: true });
   });
@@ -57,7 +57,7 @@ describe('enrollment validation', () => {
 
   it.each(cases)('rejects %s with 400 and stores nothing', async (_label, overrides) => {
     const before = await memberCount();
-    const response = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody(overrides));
+    const response = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody(overrides));
     expect(response.status, response.text).toBe(400);
     expect(response.body.success).toBe(false);
     expect(await memberCount()).toBe(before);
@@ -68,7 +68,7 @@ describe('self-service enrollment', () => {
   it('creates a pending member, starts a member session, and records no payment', async () => {
     const client = new ApiClient(server.baseUrl);
     const body = enrollmentBody({ planId: 'Silver' });
-    const response = await client.post('/api/enrollments', body);
+    const response = await client.post('/api/public/t/studio/enrollments', body);
     expect(response.status, response.text).toBe(201);
     const { data } = response.body;
     expect(data).toMatchObject({
@@ -87,8 +87,8 @@ describe('self-service enrollment', () => {
 
   it('rejects a second enrollment with the same email (any case) with 409', async () => {
     const body = enrollmentBody();
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', body)).status).toBe(201);
-    const again = await new ApiClient(server.baseUrl).post('/api/enrollments', {
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', body)).status).toBe(201);
+    const again = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', {
       ...enrollmentBody(),
       email: String(body.email).toUpperCase()
     });
@@ -97,8 +97,8 @@ describe('self-service enrollment', () => {
 
   it('flags a possible duplicate (same phone, similar name) and blocks activation until it is reviewed', async () => {
     const first = enrollmentBody({ name: 'Jordan Duplicate', signerName: 'Jordan Duplicate' });
-    await new ApiClient(server.baseUrl).post('/api/enrollments', first);
-    const second = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody({
+    await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', first);
+    const second = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody({
       name: 'Jordan Duplicatee',
       signerName: 'Jordan Duplicatee',
       phone: first.phone
@@ -125,20 +125,20 @@ describe('self-service enrollment', () => {
 
 describe('staff-assisted enrollment', () => {
   it('lets an admin enroll someone else without replacing the admin session', async () => {
-    const response = await admin.post('/api/enrollments', enrollmentBody({ channel: 'SALES_REP' }));
+    const response = await admin.post('/api/public/t/studio/enrollments', enrollmentBody({ channel: 'SALES_REP' }));
     expect(response.status, response.text).toBe(201);
     const me = await admin.get('/api/auth/me');
     expect(me.body.data.user.role).toBe('admin');
   });
 
   it('requires the CSRF token when a session is present', async () => {
-    const response = await admin.post('/api/enrollments', enrollmentBody(), { csrf: false });
+    const response = await admin.post('/api/public/t/studio/enrollments', enrollmentBody(), { csrf: false });
     expect(response.status).toBe(403);
   });
 
   it('does not let a member enroll another person', async () => {
     const member = await enrollMember(server);
-    const response = await member.client.post('/api/enrollments', enrollmentBody());
+    const response = await member.client.post('/api/public/t/studio/enrollments', enrollmentBody());
     expect(response.status).toBe(403);
   });
 });
@@ -179,14 +179,14 @@ describe('member cap', () => {
     const count = await memberCount();
     await setPlan(server, { maxActiveMembers: count });
 
-    const denied = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody());
+    const denied = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody());
     expect(denied.status).toBe(403);
     expect(denied.body.error).toMatch(/member limit/);
     expect(await memberCount()).toBe(count);
 
     await setPlan(server, { maxActiveMembers: count + 1 });
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(201);
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(403);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody())).status).toBe(201);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody())).status).toBe(403);
     expect(await memberCount()).toBe(count + 1);
 
     await setPlan(server);
@@ -197,7 +197,7 @@ describe('member cap', () => {
     await setPlan(server, { maxActiveMembers: count + 2 });
 
     const results = await Promise.all(
-      Array.from({ length: 6 }, () => new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody()))
+      Array.from({ length: 6 }, () => new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody()))
     );
     const statuses = results.map((result) => result.status).sort();
     expect(statuses).toEqual([201, 201, 403, 403, 403, 403]);

@@ -2,6 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
+import { BrandingContext, DEFAULT_BRANDING } from '../src/branding/branding';
 import { apiService } from '../src/services/apiService';
 import type { AuthenticatedUser, EnrollmentResult, Member } from '../src/types';
 import { makeMember, makeStudio, makeUser } from './helpers';
@@ -13,7 +14,7 @@ const anna = makeMember({ id: 'M-ANNA', name: 'Anna Admin-View' });
 const ben = makeMember({ id: 'M-BEN', name: 'Ben Pending', duplicateReview: { status: 'review_required', candidateMemberIds: [] } }, { status: 'pending', paymentStatus: 'pending' });
 
 function session(user: AuthenticatedUser | null) {
-  vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue(user ? { user, csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active' } : null);
+  vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue(user ? { user, csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active', isDemo: false } : null);
 }
 
 beforeEach(() => {
@@ -32,6 +33,19 @@ beforeEach(() => {
 });
 
 const row = (name: string) => screen.getByText(name).closest('tr') as HTMLElement;
+
+describe('a demo studio (#34)', () => {
+  it('says on every page that it holds sample data only, signed in or not', async () => {
+    session(null);
+    const demo = { branding: DEFAULT_BRANDING, isDemo: true, setBranding: vi.fn(), money: String };
+    const view = render(<BrandingContext.Provider value={demo}><App /></BrandingContext.Provider>);
+    expect(await screen.findByRole('note')).toHaveTextContent('DEMO — sample data only. Changes are not kept: the demo can be reset, and it expires.');
+    view.unmount();
+    render(<App />);
+    await screen.findByRole('button', { name: /sign in/i });
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+  });
+});
 
 describe('restoring the session', () => {
   it('shows a loading state, then sign-in for visitors, with the API status', async () => {
@@ -124,7 +138,7 @@ describe('when data cannot be loaded', () => {
 
   it('shows the error after signing in, and signing out leaves it', async () => {
     session(null);
-    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active' });
+    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active', isDemo: false });
     vi.spyOn(apiService, 'logout').mockResolvedValue(undefined);
     vi.spyOn(apiService, 'getMembers').mockRejectedValue(new Error('The directory is down'));
     render(<App />);
@@ -141,7 +155,7 @@ describe('when data cannot be loaded', () => {
 describe('signing in and out', () => {
   it('signs in and loads the dashboard, then signs out', async () => {
     session(null);
-    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active' });
+    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active', isDemo: false });
     const logout = vi.spyOn(apiService, 'logout').mockResolvedValue(undefined);
     render(<App />);
     await userEvent.type(await screen.findByLabelText('Email address'), 'staff@example.com');
@@ -278,23 +292,6 @@ describe('admin actions', () => {
     expect(screen.queryByTitle(/renew/i)).not.toBeInTheDocument();
   });
 
-  it('resets the demo data only after confirmation, and reports failures', async () => {
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValue(true);
-    const reset = vi.spyOn(apiService, 'resetData').mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('x'));
-    vi.spyOn(apiService, 'getMembers').mockResolvedValueOnce([anna, ben]).mockResolvedValue([ben]);
-    render(<App />);
-    await screen.findByText('Anna Admin-View');
-    await userEvent.click(screen.getByRole('button', { name: /reset demo data/i }));
-    expect(confirm.mock.calls[0][0]).toMatch(/permanently deletes every member.*cannot be undone/);
-    expect(reset).not.toHaveBeenCalled();
-    expect(screen.getByText('Anna Admin-View')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /reset demo data/i }));
-    expect(await screen.findByText('Restored initial stub gym members and studio details.')).toBeInTheDocument();
-    expect(await screen.findByText('Ben Pending')).toBeInTheDocument();
-    expect(screen.queryByText('Anna Admin-View')).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /reset demo data/i }));
-    expect(await screen.findByText('Failed to reset database.')).toBeInTheDocument();
-  });
 });
 
 describe('member actions', () => {
@@ -325,7 +322,7 @@ describe('the studio address', () => {
   });
 
   it('does not use a session of another studio at this address', async () => {
-    vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'another-studio', tenantStatus: 'active' });
+    vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'another-studio', tenantStatus: 'active', isDemo: false });
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
   });

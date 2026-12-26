@@ -1,0 +1,14 @@
+{
+  "id": "multi-location-chain",
+  "version": 1,
+  "name": "Multi-location chain",
+  "description": "A chain of three clubs, with classes, equipment, and tickets spread across them, and members shared by all three.",
+  "source": "demo",
+  "anchorDate": "2026-12-14",
+  "studioName": "Summit Fitness Clubs",
+  "locations": [
+    { "name": "Downtown", "timezone": "Asia/Kolkata", "address": "12 MG Road" },
+    { "name": "Riverside", "timezone": "Asia/Kolkata", "address": "88 River Walk" },
+    { "name": "Hillcrest", "timezone": "Asia/Kolkata", "address": "3 Hill View Lane" }
+  ]
+}

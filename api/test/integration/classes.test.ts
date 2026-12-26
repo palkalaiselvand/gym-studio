@@ -20,18 +20,18 @@ afterAll(async () => {
 });
 
 async function spotsLeft(classId: string): Promise<number> {
-  const response = await new ApiClient(server.baseUrl).get('/api/classes');
+  const response = await new ApiClient(server.baseUrl).get('/api/public/t/studio/classes');
   return response.body.data.find((cls: { id: string }) => cls.id === classId).spotsLeft;
 }
 
 describe('class catalog', () => {
   it('lists the seeded classes publicly and filters by category', async () => {
     const client = new ApiClient(server.baseUrl);
-    const all = await client.get('/api/classes');
+    const all = await client.get('/api/public/t/studio/classes');
     expect(all.status).toBe(200);
     expect(all.body.count).toBe(5);
     const category = all.body.data[0].category;
-    const filtered = await client.get(`/api/classes?category=${encodeURIComponent(category)}`);
+    const filtered = await client.get(`/api/public/t/studio/classes?category=${encodeURIComponent(category)}`);
     expect(filtered.body.data.every((cls: { category: string }) => cls.category === category)).toBe(true);
   });
 });

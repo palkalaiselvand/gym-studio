@@ -78,6 +78,26 @@ describe('platformService', () => {
     expect(JSON.parse((mock.mock.calls[3][1] as RequestInit).body as string)).toEqual({ maxSeats: 5, maxLocations: null, maxActiveMembers: null });
   });
 
+  it('sends each demo request to its address', async () => {
+    const mock = mockFetch({
+      'GET /platform/demos/templates': ok([]), 'GET /platform/demos': ok([]), 'POST /platform/demos': ok({}),
+      'POST /platform/demos/t1/extend': ok({}), 'POST /platform/demos/t1/reset': ok({}), 'POST /platform/demos/t1/credentials': ok({}),
+      'DELETE /platform/demos/t1': ok(null)
+    });
+    await platformService.getDemoTemplates();
+    await platformService.getDemos();
+    await platformService.createDemo({ templateId: 'boutique-studio', prospect: 'Acme' });
+    await platformService.extendDemo('t1');
+    await platformService.resetDemo('t1');
+    await platformService.regenerateDemoCredentials('t1');
+    await platformService.deleteDemo('t1');
+    expect(requests(mock)).toEqual([
+      'GET /platform/demos/templates', 'GET /platform/demos', 'POST /platform/demos', 'POST /platform/demos/t1/extend',
+      'POST /platform/demos/t1/reset', 'POST /platform/demos/t1/credentials', 'DELETE /platform/demos/t1'
+    ]);
+    expect(JSON.parse((mock.mock.calls[2][1] as RequestInit).body as string)).toEqual({ templateId: 'boutique-studio', prospect: 'Acme' });
+  });
+
   it('reports an ended session once, but not a wrong password', async () => {
     const ended = vi.fn();
     platformService.onSessionEnd(ended);

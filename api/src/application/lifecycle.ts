@@ -23,6 +23,18 @@ export function deletableAfter(tenant: Pick<TenantRecord, 'status' | 'statusChan
 /** Nobody signs in to such a tenant, and its public pages answer as unavailable. */
 export const isClosed = (status: TenantStatus): boolean => status === 'offboarding' || status === 'deleted';
 
+export const DEMO_EXPIRED = 'This demo has expired';
+
+/**
+ * Why nobody may sign in to the tenant or open its public pages now, or null when they may: it is offboarding or
+ * deleted, or it is a demo past its expiry (#33).
+ */
+export function unavailableBecause(tenant: Pick<TenantRecord, 'status' | 'demo'>, now = Date.now()): string | null {
+  if (isClosed(tenant.status)) return UNAVAILABLE;
+  if (tenant.demo && Date.parse(tenant.demo.expiresAt) <= now) return DEMO_EXPIRED;
+  return null;
+}
+
 export const SUSPENDED = 'Your studio’s account is suspended, so changes are unavailable. Contact your provider.';
 export const UNAVAILABLE = 'This studio is no longer available';
 

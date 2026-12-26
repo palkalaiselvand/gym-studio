@@ -14,7 +14,6 @@ import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
 import licenseRouter from './routes/license.js';
 import classesRouter from './routes/classes.js';
-import seedRouter from './routes/seed.js';
 import enrollmentsRouter from './routes/enrollments.js';
 import authRouter from './routes/auth.js';
 import accessRouter from './routes/access.js';
@@ -29,7 +28,8 @@ import platformAuditRouter from './routes/platformAudit.js';
 import platformUsersRouter from './routes/platformUsers.js';
 import platformPlansRouter from './routes/platformPlans.js';
 import platformTenantsRouter from './routes/platformTenants.js';
-import { processMembershipLifecycle } from './membershipLifecycle.js';
+import platformDemosRouter from './routes/platformDemos.js';
+import { runScheduledJobs } from './scheduled-jobs.js';
 
 /** The checked settings. The API does not start with wrong ones. */
 function configOrExit(): Config {
@@ -71,7 +71,6 @@ app.use('/api/studio', studioRouter);
 app.use('/api/branding', brandingRouter);
 app.use('/api/license', licenseRouter);
 app.use('/api/classes', classesRouter);
-app.use('/api/seed', seedRouter);
 app.use('/api/enrollments', enrollmentsRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/access', accessRouter);
@@ -89,6 +88,7 @@ app.use('/api/platform/audit', platformAuditRouter);
 app.use('/api/platform/users', platformUsersRouter);
 app.use('/api/platform/plans', platformPlansRouter);
 app.use('/api/platform/tenants', platformTenantsRouter);
+app.use('/api/platform/demos', platformDemosRouter);
 
 // 404 Handler
 app.use((_req, res) => {
@@ -107,13 +107,9 @@ async function startServer() {
     // Routes, services, and jobs reach storage only through the ports in application/persistence.ts.
     setPersistence(createPostgresPersistence({ connectionString: config.databaseUrl, schema: config.databaseSchema }));
     await initializeData();
-    await processMembershipLifecycle();
-    const lifecycleTimer = setInterval(() => {
-      void processMembershipLifecycle().catch((error: unknown) => {
-        console.error('Failed to process scheduled membership lifecycle changes', error);
-      });
-    }, 60_000);
-    lifecycleTimer.unref();
+    await runScheduledJobs();
+    const jobsTimer = setInterval(() => { void runScheduledJobs(); }, 60_000);
+    jobsTimer.unref();
 
     app.listen(port, (error) => {
       // Express reports a failure to listen (for example, a port in use) here.

@@ -29,7 +29,6 @@ export async function listClasses(req: Request, res: Response) {
   }
 }
 
-router.get('/', listClasses);
 
 router.get('/bookings/me', requireAuth, requireRoles('member'), async (req: Request, res: Response) => {
   try {

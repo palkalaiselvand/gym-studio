@@ -3,6 +3,9 @@
 // Error whose message is fit to show.
 import type {
   CreatedTenant,
+  DemoAccess,
+  DemoCreate,
+  DemoTemplateSummary,
   NewTenantRequest,
   Plan,
   PlanCode,
@@ -31,7 +34,7 @@ interface Answer {
   envelope: { success: boolean; data?: unknown; error?: string } | null;
 }
 
-async function send(path: string, method: 'GET' | 'POST' | 'PUT', body?: unknown): Promise<Answer> {
+async function send(path: string, method: 'GET' | 'POST' | 'PUT' | 'DELETE', body?: unknown): Promise<Answer> {
   const headers = new Headers();
   if (body !== undefined) headers.set('Content-Type', 'application/json');
   if (csrfToken && method !== 'GET') headers.set('X-CSRF-Token', csrfToken);
@@ -63,6 +66,7 @@ function read<T>({ status, ok, envelope }: Answer): T {
 const get = async <T>(path: string): Promise<T> => read<T>(await send(path, 'GET'));
 const post = async <T>(path: string, body?: unknown): Promise<T> => read<T>(await send(path, 'POST', body));
 const put = async <T>(path: string, body: unknown): Promise<T> => read<T>(await send(path, 'PUT', body));
+const remove = async (path: string): Promise<void> => { read<null>(await send(path, 'DELETE')); };
 
 function start(session: PlatformSession): PlatformUser {
   csrfToken = session.csrfToken;
@@ -110,6 +114,16 @@ export const platformService = {
   getTenantExport: (tenantId: string) => get<unknown>(`/tenants/${id(tenantId)}/export`),
   /** Onboards a studio; the answer holds its first admin's invitation link, this once. */
   createTenant: (tenant: NewTenantRequest) => post<CreatedTenant>('/tenants', tenant),
+
+  /** Demo tenants (milestone 6.5). */
+  getDemoTemplates: () => get<DemoTemplateSummary[]>('/demos/templates'),
+  getDemos: () => get<PlatformTenant[]>('/demos'),
+  /** The answer holds the demo's sign-ins, this once. */
+  createDemo: (demo: DemoCreate) => post<DemoAccess>('/demos', demo),
+  extendDemo: (tenantId: string) => post<Pick<DemoAccess, 'tenant'>>(`/demos/${id(tenantId)}/extend`),
+  resetDemo: (tenantId: string) => post<Pick<DemoAccess, 'tenant'>>(`/demos/${id(tenantId)}/reset`),
+  regenerateDemoCredentials: (tenantId: string) => post<DemoAccess>(`/demos/${id(tenantId)}/credentials`),
+  deleteDemo: (tenantId: string) => remove(`/demos/${id(tenantId)}`),
 
   getPlans: () => get<Plan[]>('/plans'),
   savePlan: (code: PlanCode, plan: PlanUpdate) => put<Plan>(`/plans/${id(code)}`, plan),

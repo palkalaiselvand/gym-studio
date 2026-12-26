@@ -3,7 +3,7 @@ import { LogOut } from 'lucide-react';
 import { ROLE_NAMES } from './format';
 import { ConsoleLink, ErrorText, PageHeading } from './parts';
 import { usePlatform } from './platformContext';
-import { findSection, sectionLabel, SECTIONS } from './sections';
+import { findSection, navigationFor, sectionLabel } from './sections';
 
 interface ConsoleShellProps {
   /** What was just done. */
@@ -14,7 +14,7 @@ interface ConsoleShellProps {
 
 const Screen: React.FC = () => {
   const { user, address } = usePlatform();
-  const found = findSection(address);
+  const found = findSection(address, user.role);
   if (!found) {
     return (
       <>
@@ -40,7 +40,7 @@ const Screen: React.FC = () => {
 /** The signed-in console: navigation for the account's role, messages, and the screen the address names. */
 export const ConsoleShell: React.FC<ConsoleShellProps> = ({ message, error, onSignOut }) => {
   const { user, address } = usePlatform();
-  const current = findSection(address)?.section;
+  const current = findSection(address, user.role)?.section;
 
   return (
     <div className="pc-shell">
@@ -49,7 +49,7 @@ export const ConsoleShell: React.FC<ConsoleShellProps> = ({ message, error, onSi
         <p className="pc-brand">Gym Studio <span>Platform console</span></p>
         <nav aria-label="Console">
           <ul>
-            {SECTIONS.filter((section) => section.roles.includes(user.role) && !section.isHidden).map((section) => (
+            {navigationFor(user.role).map((section) => (
               <li key={section.path}>
                 <ConsoleLink to={`/platform/${section.path}`} isCurrent={section === current}>
                   <section.icon size={18} aria-hidden="true" />{sectionLabel(section, user.role)}

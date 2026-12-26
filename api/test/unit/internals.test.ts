@@ -13,6 +13,7 @@ import { createMemberAccount, hashPassword, requireRoles, verifyPassword } from 
 import accessRouter from '../../src/routes/access.js';
 import authRouter from '../../src/routes/auth.js';
 import enrollmentsRouter from '../../src/routes/enrollments.js';
+import publicRouter from '../../src/routes/public.js';
 import facilityRouter from '../../src/routes/facility.js';
 import membersRouter from '../../src/routes/members.js';
 import orientationsRouter from '../../src/routes/orientations.js';
@@ -311,7 +312,7 @@ describe('class cancellation races', () => {
 describe('studio record', () => {
   it('answers 404 when there is no studio record', async () => {
     vi.spyOn(repos.settings, 'getStudioProfile').mockResolvedValueOnce(null);
-    expect((await new ApiClient(server.baseUrl).get('/api/studio')).status).toBe(404);
+    expect((await new ApiClient(server.baseUrl).get('/api/public/t/studio/studio')).status).toBe(404);
   });
 
   it('creates the studio record when none exists, around the location the tenant already has', async () => {
@@ -361,7 +362,7 @@ describe('diagnostics and facility ordering', () => {
     await repos.maintenanceTickets.insert(ctx, { id: 'T-P9', locationId, assetId: 'AST-T1', severity: 'P9', status: 'Open', createdAt: new Date(Date.now() - 1000).toISOString() } as never);
     await repos.maintenanceTickets.insert(ctx, { id: 'T-P8', locationId, assetId: 'AST-T1', severity: 'P8', status: 'Open', createdAt: new Date().toISOString() } as never);
 
-    const assets = (await new ApiClient(server.baseUrl).get('/api/facility/assets')).body.data.filter((asset: any) => asset.locationZone === 'Main Entrance');
+    const assets = (await new ApiClient(server.baseUrl).get('/api/public/t/studio/facility/assets')).body.data.filter((asset: any) => asset.locationZone === 'Main Entrance');
     expect(assets.map((asset: any) => asset.tagCode)).toEqual(['AAA-01', 'GATE-02-ENTRY']);
     const tickets = (await staff.get('/api/facility/tickets')).body.data;
     // Unknown severities rank after P1-P3, newest first among equals.
@@ -422,6 +423,7 @@ describe('requests without a body', () => {
     app.use('/api/orientations', orientationsRouter);
     app.use('/api/auth', authRouter);
     app.use('/api/enrollments', enrollmentsRouter);
+    app.use('/api/public/t/:slug', publicRouter);
     app.use('/api/access', accessRouter);
     await new Promise<void>((resolve) => { noBodyServer = app.listen(0, '127.0.0.1', () => resolve()); });
     const address = noBodyServer.address();
@@ -472,8 +474,8 @@ describe('requests without a body', () => {
     expect((await as(admin).post('/api/auth/users')).status).toBe(400);
     const staffId = (await repos.users.listByRoles(ctx, ['staff']))[0].id;
     expect((await as(admin).patch(`/api/auth/users/${staffId}`)).status).toBe(200);
-    expect((await new ApiClient(base).post('/api/auth/login')).status).toBe(400);
-    expect((await new ApiClient(base).post('/api/enrollments')).status).toBe(400);
+    expect((await new ApiClient(base).post('/api/public/t/studio/auth/login')).status).toBe(400);
+    expect((await new ApiClient(base).post('/api/public/t/studio/enrollments')).status).toBe(400);
     expect((await as(staff).post('/api/access/verify')).status).toBe(400);
   });
 });

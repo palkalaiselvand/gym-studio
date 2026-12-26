@@ -28,6 +28,7 @@ import type { Branding } from '../branding.js';
 import type {
   ClassSubstitution,
   ClassWaitlistEntry,
+  DemoTemplateId,
   FacilityAsset,
   FacilityAssetStatus,
   Instructor,
@@ -126,6 +127,18 @@ export interface TenantRecord {
   createdAt: string;
   /** When the status last changed. Absent on tenants whose status never changed. */
   statusChangedAt?: string;
+  /** A demo's template, prospect, creator, and expiry (#30). Absent on other tenants. */
+  demo?: DemoRecord;
+}
+
+export interface DemoRecord {
+  templateId: DemoTemplateId;
+  templateVersion: number;
+  /** Who the demo is for, as sales labelled it. */
+  prospect: string;
+  /** The platform account that created it. */
+  createdBy: string;
+  expiresAt: string;
 }
 
 /**
@@ -167,7 +180,15 @@ export interface TenantRepository {
    * Sets the given fields and leaves the others unchanged; does nothing when there is no such tenant. Rejects a plan
    * that does not exist.
    */
-  update(id: string, changes: Partial<Pick<TenantRecord, 'name' | 'status' | 'statusChangedAt' | 'planCode' | 'overrides'>>): Promise<void>;
+  update(id: string, changes: Partial<Pick<TenantRecord, 'name' | 'status' | 'statusChangedAt' | 'planCode' | 'overrides' | 'demo'>>): Promise<void>;
+  /** Removes the tenant. Rejects it while any of its data remains: remove that first with tenantData.deleteAll. */
+  delete(id: string): Promise<void>;
+}
+
+/** All of one tenant's data at once (#33: purging demos). */
+export interface TenantDataRepository {
+  /** Removes every record the tenant owns, in every table. */
+  deleteAll(ctx: TenantContext): Promise<void>;
 }
 
 export interface MemberRepository {
@@ -461,6 +482,7 @@ export interface PlatformRepositories {
 
 export interface Repositories extends PlatformRepositories {
   usage: TenantUsageRepository;
+  tenantData: TenantDataRepository;
   members: MemberRepository;
   locations: LocationRepository;
   classes: ClassRepository;

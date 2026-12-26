@@ -30,7 +30,9 @@ export const TenantDetail: React.FC<{ id: string }> = ({ id }) => {
 
   return (
     <>
-      <p><ConsoleLink to="/platform/tenants">← {user.role === 'platform-sales' ? 'All demo tenants' : 'All tenants'}</ConsoleLink></p>
+      <p>{user.role === 'platform-sales'
+        ? <ConsoleLink to="/platform/demos">← All demos</ConsoleLink>
+        : <ConsoleLink to="/platform/tenants">← All tenants</ConsoleLink>}</p>
       <PageHeading>{tenant.data?.name ?? 'Tenant'}</PageHeading>
       {!tenant.data ? <LoadState of={tenant} what="The tenant" /> : (
         <>

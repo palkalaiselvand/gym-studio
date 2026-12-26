@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useRef } from 'react';
 import type { AuthenticatedUser, Member, StudioDetails, TenantSession, TenantStatus, ToastMessage } from './types';
 import { apiService } from './services/apiService';
 import { Header } from './components/Header';
+import { useBranding } from './branding/branding';
 import { AdminDashboard } from './components/admin/AdminDashboard';
 import { MemberPortal } from './components/member/MemberPortal';
 import { EnrollmentWizard } from './components/member/EnrollmentWizard';
@@ -12,6 +13,7 @@ import { inviteToken, isJoinAddress, leaveInviteAddress, showJoinAddress, tenant
 import type { EnrollmentResult } from './types';
 
 export const App: React.FC = () => {
+  const { isDemo } = useBranding();
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [members, setMembers] = useState<Member[]>([]);
   const [studio, setStudio] = useState<StudioDetails | null>(null);
@@ -235,22 +237,6 @@ export const App: React.FC = () => {
     }
   };
 
-  // Reset Demo Data
-  const handleResetData = async () => {
-    const confirmed = window.confirm(
-      'Reset this studio to the demo data? This permanently deletes every member, member sign-in, enrollment, booking, waitlist entry, orientation request, class, room, instructor, substitute request, equipment record, and maintenance ticket, and replaces them and the studio details with sample data. Staff accounts and branding are kept. It cannot be undone.'
-    );
-    if (!confirmed) return;
-    try {
-      await apiService.resetData();
-    } catch {
-      addToast('Error', 'Failed to reset database.', 'error');
-      return;
-    }
-    addToast('Database Reset', 'Restored initial stub gym members and studio details.', 'info');
-    await reload();
-  };
-
   const handleEnrollmentCompleted = (result: EnrollmentResult) => {
     setIsApiOnline(true);
     if (user?.role === 'admin' || user?.role === 'staff') {
@@ -264,10 +250,14 @@ export const App: React.FC = () => {
 
   return (
     <div className="app-container">
+      {isDemo && (
+        <div className="demo-banner" role="note">
+          <strong>DEMO</strong> — sample data only. Changes are not kept: the demo can be reset, and it expires.
+        </div>
+      )}
       <Header
         user={user}
         onLogout={() => { void handleLogout(); }}
-        onResetData={handleResetData}
         isApiOnline={isApiOnline}
         onStartEnrollment={() => openEnrollment(true)}
         enrollmentOpen={isEnrollmentOpen}

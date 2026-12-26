@@ -26,7 +26,7 @@ const refused = (error: string) => ({ success: false, error });
 
 describe('unreadable requests', () => {
   const send = async (body: BodyInit, headers: Record<string, string> = {}) => {
-    const response = await fetch(`${server.baseUrl}/api/auth/login`, {
+    const response = await fetch(`${server.baseUrl}/api/public/t/studio/auth/login`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body
     });
     return { status: response.status, body: await response.json() };
@@ -82,7 +82,7 @@ describe('ids and queries', () => {
     ['/api/members?payment=free', 'Filter by a payment status, or ALL'],
     ['/api/members?tier=Gold&tier=VIP', 'Filter by a membership tier, or ALL'],
     [`/api/members?search=${'x'.repeat(201)}`, 'Search with up to 200 characters'],
-    ['/api/classes?category=HIIT&category=Yoga', 'Filter by one class category']
+    ['/api/public/t/studio/classes?category=HIIT&category=Yoga', 'Filter by one class category']
   ])('answers %s with 400', async (path, message) => {
     const response = await admin.get(path);
     expect(response.status).toBe(400);
@@ -90,8 +90,8 @@ describe('ids and queries', () => {
   });
 
   it('filters classes by category, refusing a category the database cannot look up', async () => {
-    expect((await admin.get('/api/classes?category=Boxing')).status).toBe(200);
-    expect((await admin.get('/api/classes?category=a%00b')).status).toBe(400);
+    expect((await admin.get('/api/public/t/studio/classes?category=Boxing')).status).toBe(200);
+    expect((await admin.get('/api/public/t/studio/classes?category=a%00b')).status).toBe(400);
   });
 });
 
@@ -203,7 +203,7 @@ describe('other bodies', () => {
   });
 
   it('refuses a guardian name that is not text', async () => {
-    const response = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody({ guardianName: 42 }));
+    const response = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody({ guardianName: 42 }));
     expect(response.status).toBe(400);
     expect(response.body).toEqual(refused('A parent or guardian must provide their name and typed co-signature'));
   });
@@ -229,7 +229,7 @@ describe('studio edits', () => {
   });
 
   it('accept the whole record as it was read', async () => {
-    const current = (await admin.get('/api/studio')).body.data;
+    const current = (await admin.get('/api/public/t/studio/studio')).body.data;
     const saved = await admin.put('/api/studio', current);
     expect(saved.status, saved.text).toBe(200);
     expect(saved.body.data).toEqual(current);

@@ -58,7 +58,7 @@ export interface EnrolledMember {
 export async function enrollMember(server: ApiServer, overrides: Record<string, unknown> = {}): Promise<EnrolledMember> {
   const client = new ApiClient(server.baseUrl);
   const body = enrollmentBody(overrides);
-  const response = await client.post('/api/enrollments', body);
+  const response = await client.post('/api/public/t/studio/enrollments', body);
   expect(response.status, response.text).toBe(201);
   return { memberId: response.body.data.memberId, email: String(body.email), client };
 }

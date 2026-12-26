@@ -53,10 +53,10 @@ describe('staff account management', () => {
 describe('sign-in input', () => {
   it('rejects non-string or over-long credentials with 400', async () => {
     const client = new ApiClient(server.baseUrl);
-    expect((await client.post('/api/auth/login', { email: 42, password: 'x' })).status).toBe(400);
-    expect((await client.post('/api/auth/login', { email: 'a@b.co', password: 42 })).status).toBe(400);
-    expect((await client.post('/api/auth/login', { email: `${'a'.repeat(250)}@b.co`, password: 'x' })).status).toBe(400);
-    expect((await client.post('/api/auth/login', { email: 'a@b.co', password: 'x'.repeat(129) })).status).toBe(400);
+    expect((await client.post('/api/public/t/studio/auth/login', { email: 42, password: 'x' })).status).toBe(400);
+    expect((await client.post('/api/public/t/studio/auth/login', { email: 'a@b.co', password: 42 })).status).toBe(400);
+    expect((await client.post('/api/public/t/studio/auth/login', { email: `${'a'.repeat(250)}@b.co`, password: 'x' })).status).toBe(400);
+    expect((await client.post('/api/public/t/studio/auth/login', { email: 'a@b.co', password: 'x'.repeat(129) })).status).toBe(400);
   });
 });
 
@@ -87,11 +87,11 @@ describe('enrollment validation', () => {
     ['a minor whose guardian signature does not match', { dateOfBirth: addDays(todayUtc(), -365 * 12), guardianName: 'Pat Guardian', guardianSignature: 'Someone' }],
     ['a minor with a one-letter guardian name', { dateOfBirth: addDays(todayUtc(), -365 * 12), guardianName: 'P', guardianSignature: 'P' }]
   ])('rejects %s', async (_label, overrides) => {
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody(overrides))).status).toBe(400);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody(overrides))).status).toBe(400);
   });
 
   it('enrolls a minor with a guardian co-signature and records the guardian', async () => {
-    const response = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody({
+    const response = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody({
       dateOfBirth: addDays(todayUtc(), -365 * 12),
       guardianName: ' Pat Guardian ',
       guardianSignature: 'pat guardian'
@@ -106,7 +106,7 @@ describe('enrollment validation', () => {
   it('defaults the channel to WEB', async () => {
     const body = enrollmentBody();
     delete body.channel;
-    const response = await new ApiClient(server.baseUrl).post('/api/enrollments', body);
+    const response = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', body);
     expect(response.status).toBe(201);
     const enrollment = (await admin.get('/api/support/export')).body.data.enrollments.find((item: any) => item.memberId === response.body.data.memberId);
     expect(enrollment.channel).toBe('WEB');
@@ -114,21 +114,21 @@ describe('enrollment validation', () => {
 
   it('refuses an email that already belongs to a staff login', async () => {
     const staff = await createStaff(server, admin);
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody({ email: staff.email }))).status).toBe(409);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody({ email: staff.email }))).status).toBe(409);
   });
 
   it('flags an exact name and phone match, but not short names or names without letters', async () => {
     const original = enrollmentBody({ name: 'Morgan Exact', signerName: 'Morgan Exact' });
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', original)).status).toBe(201);
-    const exact = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody({ name: 'morgan exact', signerName: 'morgan exact', phone: original.phone }));
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', original)).status).toBe(201);
+    const exact = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody({ name: 'morgan exact', signerName: 'morgan exact', phone: original.phone }));
     expect(exact.body.data.identityReviewRequired).toBe(true);
 
     const shortOriginal = enrollmentBody({ name: 'Ann', signerName: 'Ann' });
-    await new ApiClient(server.baseUrl).post('/api/enrollments', shortOriginal);
-    const short = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody({ name: 'Anna', signerName: 'Anna', phone: shortOriginal.phone }));
+    await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', shortOriginal);
+    const short = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody({ name: 'Anna', signerName: 'Anna', phone: shortOriginal.phone }));
     expect(short.body.data.identityReviewRequired).toBe(false);
 
-    const symbols = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody({ name: '-- --', signerName: '-- --', phone: original.phone }));
+    const symbols = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody({ name: '-- --', signerName: '-- --', phone: original.phone }));
     expect(symbols.status, symbols.text).toBe(201);
     expect(symbols.body.data.identityReviewRequired).toBe(false);
   });
@@ -217,7 +217,7 @@ describe('facility edge cases', () => {
     });
     expect(ticket.status).toBe(201);
     expect(ticket.body.data).toMatchObject({ reporterName: 'Night shift', reporterType: 'member', severity: 'P3', photoUrls: ['https://example.com/1.jpg'], eta: '2027-01-01' });
-    expect((await new ApiClient(server.baseUrl).get('/api/facility/assets')).body.data.find((asset: any) => asset.id === 'AST-1002').status).toBe('Degraded');
+    expect((await new ApiClient(server.baseUrl).get('/api/public/t/studio/facility/assets')).body.data.find((asset: any) => asset.id === 'AST-1002').status).toBe('Degraded');
 
     const reopened = await staff.patch(`/api/facility/tickets/${ticket.body.data.id}/status`, { status: 'Open' });
     expect(reopened.body.data.status).toBe('Open');
@@ -232,7 +232,7 @@ describe('facility edge cases', () => {
     const p1 = await staff.post('/api/facility/assets/AST-1003/report', { issueType: 'Gate', description: 'Stuck open', severity: 'P1', reporterName: 'Desk', photoUrls: ['https://example.com/2.jpg'] });
     expect(p1.status).toBe(201);
     expect(p1.body.data).toMatchObject({ reporterType: 'staff', reporterName: 'Desk', severity: 'P1', photoUrls: ['https://example.com/2.jpg'] });
-    expect((await new ApiClient(server.baseUrl).get('/api/facility/assets')).body.data.find((asset: any) => asset.id === 'AST-1003').status).toBe('Out of Service');
+    expect((await new ApiClient(server.baseUrl).get('/api/public/t/studio/facility/assets')).body.data.find((asset: any) => asset.id === 'AST-1003').status).toBe('Out of Service');
 
     const unknownSeverity = await staff.post('/api/facility/assets/AST-1003/report', { issueType: 'Gate', description: 'Squeaks', severity: 'P7' });
     expect(unknownSeverity.body.data.severity).toBe('P2');

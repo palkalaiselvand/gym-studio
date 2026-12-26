@@ -54,7 +54,7 @@ const details = (overrides: Record<string, unknown> = {}) => ({
   name: 'Evening Flow', category: 'Yoga', intensity: 'Low', days: ['Mon', 'Wed'], startTime: '18:30', durationMinutes: 45, capacity: 10, ...overrides
 });
 const newClass = (overrides: Record<string, unknown> = {}) => ok(staff.post('/api/schedule/classes', details(overrides)), 201);
-const listed = async (id: string) => (await ok<Array<{ id: string }>>(visitor.get('/api/classes'))).find((cls) => cls.id === id) as any;
+const listed = async (id: string) => (await ok<Array<{ id: string }>>(visitor.get('/api/public/t/studio/classes'))).find((cls) => cls.id === id) as any;
 
 describe('who may plan classes', () => {
   it('lets admins and staff change the plan, and franchise owners read it', async () => {
@@ -104,7 +104,7 @@ describe('creating and editing classes', () => {
     await ok(member.client.post(`/api/classes/${created.id}/book`));
     expect((await listed(created.id)).spotsLeft).toBe(9);
     // The studio record shows the same live class, not a copy from when it was saved.
-    const studio = await ok(visitor.get('/api/studio'));
+    const studio = await ok(visitor.get('/api/public/t/studio/studio'));
     expect(studio.classes.find((cls: { id: string }) => cls.id === created.id).spotsLeft).toBe(9);
   });
 
@@ -365,16 +365,5 @@ describe('substitutes', () => {
     await ok(staff.patch(`/api/schedule/substitutions/${covering.id}`, { status: 'cancelled' }));
     await ok(staff.put(`/api/schedule/classes/${cls.id}`, details({ instructorId: instructor.id, startTime: '17:00' })));
     await ok(staff.patch(`/api/schedule/substitutions/${absent.id}`, { status: 'cancelled' }));
-  });
-});
-
-describe('the demo reset', () => {
-  it('replaces the plan with the seeded classes, rooms, and instructors', async () => {
-    await newClass();
-    await ok(admin.post('/api/seed/reset'));
-    const after = await plan();
-    expect(after.classes.map((cls: { id: string }) => cls.id).sort()).toEqual(['CLS-1', 'CLS-2', 'CLS-3', 'CLS-4', 'CLS-5']);
-    expect(after.rooms).toHaveLength(5);
-    expect(after.substitutions).toEqual([]);
   });
 });

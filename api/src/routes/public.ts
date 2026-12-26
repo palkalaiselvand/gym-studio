@@ -3,7 +3,7 @@
 // unprefixed routes' own; those routes stay as the default tenant's aliases until milestone 6.5. Only public
 // endpoints are here: everything that needs a session takes its tenant from the session.
 import { Router, type NextFunction, type Request, type Response } from 'express';
-import { isClosed, UNAVAILABLE } from '../application/lifecycle.js';
+import { unavailableBecause } from '../application/lifecycle.js';
 import { repositories } from '../application/persistence.js';
 import { optionalAuth } from '../auth.js';
 import { login } from './auth.js';
@@ -28,8 +28,9 @@ router.use(async (req: Request, res: Response, next: NextFunction) => {
       res.status(404).json({ success: false, error: 'Studio not found' });
       return;
     }
-    if (isClosed(tenant.status)) {
-      res.status(410).json({ success: false, error: UNAVAILABLE });
+    const refusal = unavailableBecause(tenant);
+    if (refusal) {
+      res.status(410).json({ success: false, error: refusal });
       return;
     }
     req.tenantId = tenant.id;

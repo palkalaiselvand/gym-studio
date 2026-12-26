@@ -1,5 +1,4 @@
-// Data setup through the persistence ports: startup preparation, the first-admin bootstrap, seed data,
-// and the demo reset. Seeds load through the repositories, so they work on any adapter.
+// Data setup through the persistence ports: startup preparation, the first-admin bootstrap, and seed data. Seeds load through the repositories, so they work on any adapter.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -153,34 +152,4 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
 
     console.log(`🌱 Seeded studio details.`);
   }
-}
-
-/** How many members a reset would leave. */
-export function getSeedMemberCount(): number {
-  const membersSeedPath = seedPath('members.json');
-  const members: unknown = fs.existsSync(membersSeedPath)
-    ? JSON.parse(fs.readFileSync(membersSeedPath, 'utf-8'))
-    : [];
-  if (!Array.isArray(members)) {
-    throw new Error('The default member seed must be a JSON array.');
-  }
-  return members.length;
-}
-
-/** Restores the seed data and removes member accounts and member activity, keeping staff and branding. */
-export async function resetDemoData(ctx: TenantContext): Promise<void> {
-  await unitOfWork().run(ctx, async (repos) => {
-    await seedDefaultData(ctx, repos);
-    await repos.enrollments.deleteAll(ctx);
-    await repos.classBookings.deleteAll(ctx);
-    await repos.classWaitlist.deleteAll(ctx);
-    await repos.accessPasses.deleteAll(ctx);
-    await repos.orientationRequests.deleteAll(ctx);
-    await repos.settings.deleteAccessPassKey(ctx);
-    const memberUsers = await repos.users.listByRoles(ctx, ['member']);
-    for (const user of memberUsers) {
-      await repos.sessions.deleteForUser(ctx, user.id);
-      await repos.users.delete(ctx, user.id);
-    }
-  });
 }

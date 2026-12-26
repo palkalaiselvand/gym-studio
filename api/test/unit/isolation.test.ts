@@ -53,10 +53,8 @@ const ROUTES: Record<string, string> = {
   'DELETE /api/auth/invites/:id': 'leaves A\'s invitation working',
   'GET /api/setup': 'B\'s own checklist, not A\'s',
   'PUT /api/setup': 'saves B\'s checklist only',
-  'POST /api/auth/login': 'session: the default tenant\'s sign-in (session-tenant.test.ts)',
   'GET /api/auth/me': 'session: answers for the session\'s own tenant (session-tenant.test.ts)',
   'POST /api/auth/logout': 'session: ends the session in its own tenant (session-tenant.test.ts)',
-  'GET /api/classes': 'public alias of the default tenant: holds none of B\'s classes',
   'GET /api/classes/bookings/me': 'holds only the member\'s own bookings',
   'GET /api/classes/waitlist/me': 'holds only the member\'s own waitlist entries',
   'GET /api/classes/cancelled/me': 'holds only the member\'s own places in cancelled classes',
@@ -75,7 +73,6 @@ const ROUTES: Record<string, string> = {
   'PUT /api/schedule/instructors/:id': '404 for A\'s instructor',
   'POST /api/schedule/substitutions': '404 for A\'s class',
   'PATCH /api/schedule/substitutions/:id': '404 for A\'s request',
-  'GET /api/facility/assets': 'public alias of the default tenant: holds none of B\'s assets',
   'GET /api/facility/tickets': 'list holds none of A\'s tickets',
   'GET /api/facility/summary': 'counts only B\'s assets and tickets',
   'POST /api/facility/tickets': '404 for A\'s asset',
@@ -88,16 +85,10 @@ const ROUTES: Record<string, string> = {
   'PATCH /api/orientations/:id/status': '404 for A\'s request',
   'GET /api/access/pass': 'issues for the member\'s own tenant',
   'POST /api/access/verify': 'refuses A\'s pass: it is signed with A\'s key (403, as for any invalid pass)',
-  'GET /api/branding': 'public alias of the default tenant: B\'s branding never shows there',
   'PUT /api/branding': 'changes B\'s branding only',
-  'GET /api/studio': 'public alias of the default tenant: B\'s studio never shows there',
   'PUT /api/studio': 'changes B\'s studio only',
-  'GET /api/enrollments/plans': 'public: the same catalog for every tenant until 6.4',
-  'GET /api/enrollments/waiver': 'public: the same waiver for every tenant until 6.4',
-  'POST /api/enrollments': 'a B staff session enrolls into B, not A',
   'GET /api/support/diagnostics': 'counts B\'s records only',
   'GET /api/support/export': 'exports B\'s records only',
-  'POST /api/seed/reset': 'resets B only; A is unchanged',
   'GET /api/license': 'deployment-wide license of the retired model: no tenant data (removed in 6.6)',
   'PUT /api/license': 'deployment-wide license of the retired model: no tenant data (removed in 6.6)',
   'POST /api/license/import': 'deployment-wide license of the retired model: no tenant data (removed in 6.6)',
@@ -131,6 +122,13 @@ const ROUTES: Record<string, string> = {
   'POST /api/platform/tenants/:id/offboard': 'platform: refuses tenant sessions; tenant status only (lifecycle.test.ts)',
   'POST /api/platform/tenants/:id/delete': 'platform: refuses tenant sessions; tenant status only (lifecycle.test.ts)',
   'GET /api/platform/tenants/:id/export': 'platform: refuses tenant sessions; the named offboarding tenant\'s data only (lifecycle.test.ts)',
+  'GET /api/platform/demos/templates': 'platform: refuses tenant sessions; template definitions only (demos.test.ts)',
+  'GET /api/platform/demos': 'platform: refuses tenant sessions; demo metadata and counts only (demos.test.ts)',
+  'POST /api/platform/demos': 'platform: refuses tenant sessions; creates a new demo tenant only (demos.test.ts)',
+  'POST /api/platform/demos/:id/extend': 'platform: refuses tenant sessions and non-demo tenants (demos.test.ts)',
+  'POST /api/platform/demos/:id/reset': 'platform: refuses non-demo tenants; resets the named demo only (demos.test.ts)',
+  'POST /api/platform/demos/:id/credentials': 'platform: refuses non-demo tenants; the named demo\'s accounts only (demos.test.ts)',
+  'DELETE /api/platform/demos/:id': 'platform: refuses non-demo tenants; removes the named demo only (demos.test.ts)',
   'GET /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
   'POST /api/platform/users': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
   'POST /api/platform/users/:id/disable': 'platform: refuses tenant sessions; the vendor\'s accounts only (platform-users.test.ts)',
@@ -402,7 +400,7 @@ function isolationCases(): void {
   });
 
   it('keeps B\'s writes in B: accounts, enrollments, orientation requests, passes, branding, and the studio', async () => {
-    const before = { branding: (await new ApiClient(server.baseUrl).get('/api/branding')).body.data, studio: (await new ApiClient(server.baseUrl).get('/api/studio')).body.data };
+    const before = { branding: (await new ApiClient(server.baseUrl).get('/api/public/t/studio/branding')).body.data, studio: (await new ApiClient(server.baseUrl).get('/api/public/t/studio/studio')).body.data };
     // An email A uses can hold a separate account in B (created by the first run of these cases).
     if (!await repos.users.findByEmail(tenantB, aStaff.email)) {
       const shared = await bAdmin.post('/api/auth/users', { email: aStaff.email, password: STAFF_PASSWORD, role: 'staff' });
@@ -412,7 +410,9 @@ function isolationCases(): void {
     expect((await repos.users.findByEmail(tenantB, aStaff.email))!.id).not.toBe(aStaff.id);
     expect((await repos.users.findByEmail(server.ctx, aStaff.email))!.id).toBe(aStaff.id);
 
-    const enrolled = await bStaff.post('/api/enrollments', enrollmentBody());
+    const enrolled = await bStaff.post(`${B}/enrollments`, enrollmentBody());
+    // At A's address, B's staff session is refused: the address, not the session, names the tenant.
+    expect((await bStaff.post('/api/public/t/studio/enrollments', enrollmentBody())).status).toBe(403);
     expect(enrolled.status, enrolled.text).toBe(201);
     expect(await repos.members.findById(server.ctx, enrolled.body.data.memberId)).toBeNull();
     expect(await repos.members.findById(tenantB, enrolled.body.data.memberId)).not.toBeNull();
@@ -429,16 +429,16 @@ function isolationCases(): void {
 
     expect((await bAdmin.put('/api/branding', { name: 'Tenant B Brand', tagline: 'B', primaryColor: '#123ABC', theme: 'light', fontFamily: 'system', countryCode: 'DE' })).status).toBe(200);
     expect((await bAdmin.put('/api/studio', { tagline: 'Edited in B' })).status).toBe(200);
-    expect((await new ApiClient(server.baseUrl).get('/api/branding')).body.data).toEqual(before.branding);
-    expect((await new ApiClient(server.baseUrl).get('/api/studio')).body.data).toEqual(before.studio);
+    expect((await new ApiClient(server.baseUrl).get('/api/public/t/studio/branding')).body.data).toEqual(before.branding);
+    expect((await new ApiClient(server.baseUrl).get('/api/public/t/studio/studio')).body.data).toEqual(before.studio);
     expect((await new ApiClient(server.baseUrl).get(`${B}/branding`)).body.data.name).toBe('Tenant B Brand');
   });
 
-  it('shows none of B\'s records on the default tenant\'s public aliases', async () => {
+  it('shows none of B\'s records at the default tenant\'s address', async () => {
     const anonymous = new ApiClient(server.baseUrl);
-    expect((await anonymous.get('/api/classes')).body.data.map((cls: { id: string }) => cls.id)).not.toContain('CLS-B1');
-    expect((await anonymous.get('/api/facility/assets')).body.data.map((asset: { id: string }) => asset.id)).not.toContain('AST-B1');
-    expect((await anonymous.get('/api/studio')).body.data.name).not.toBe('Tenant B Studio');
+    expect((await anonymous.get('/api/public/t/studio/classes')).body.data.map((cls: { id: string }) => cls.id)).not.toContain('CLS-B1');
+    expect((await anonymous.get('/api/public/t/studio/facility/assets')).body.data.map((asset: { id: string }) => asset.id)).not.toContain('AST-B1');
+    expect((await anonymous.get('/api/public/t/studio/studio')).body.data.name).not.toBe('Tenant B Studio');
   });
 
   it('exports and counts only B\'s records for B\'s admin', async () => {
@@ -476,14 +476,4 @@ describe('with application filtering only (row-level security disabled)', () => 
   });
 
   isolationCases();
-});
-
-describe('resetting demo data', () => {
-  it('resets B\'s data only', async () => {
-    const before = { members: await repos.members.count(server.ctx), member: await repos.members.findById(server.ctx, aMember.memberId) };
-    expect((await bAdmin.post('/api/seed/reset')).status).toBe(200);
-    expect(await repos.members.count(server.ctx)).toBe(before.members);
-    expect(await repos.members.findById(server.ctx, aMember.memberId)).toEqual(before.member);
-    expect(await repos.classBookings.findForMember(server.ctx, aMember.memberId, A_CLASS)).not.toBeNull();
-  });
 });

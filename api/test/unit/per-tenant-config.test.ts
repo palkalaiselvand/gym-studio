@@ -60,16 +60,16 @@ afterEach(() => {
 
 describe('a tenant admin changes only their own tenant', () => {
   it('saves branding for their tenant only', async () => {
-    const before = (await new ApiClient(server.baseUrl).get('/api/branding')).body.data;
+    const before = (await new ApiClient(server.baseUrl).get('/api/public/t/studio/branding')).body.data;
     expect((await tenantBAdmin.put('/api/branding', BRANDING)).status).toBe(200);
     expect((await new ApiClient(server.baseUrl).get(`${B}/branding`)).body.data).toMatchObject({ name: 'Tenant B Brand', tagline: 'Only in B' });
-    expect((await new ApiClient(server.baseUrl).get('/api/branding')).body.data).toEqual(before);
+    expect((await new ApiClient(server.baseUrl).get('/api/public/t/studio/branding')).body.data).toEqual(before);
   });
 
   it('edits the studio record of their tenant only', async () => {
     expect((await tenantBAdmin.put('/api/studio', { tagline: 'Edited in B' })).status).toBe(200);
     expect((await new ApiClient(server.baseUrl).get(`${B}/studio`)).body.data).toMatchObject({ name: 'Tenant B Studio', tagline: 'Edited in B' });
-    expect((await new ApiClient(server.baseUrl).get('/api/studio')).body.data.tagline).not.toBe('Edited in B');
+    expect((await new ApiClient(server.baseUrl).get('/api/public/t/studio/studio')).body.data.tagline).not.toBe('Edited in B');
   });
 });
 
@@ -115,7 +115,7 @@ describe('member caps', () => {
     await setPlan(server, { slug: 'tenant-b', maxActiveMembers: membersInB + 1 });
     try {
       // The default tenant, far over this cap, cannot enroll; tenant B can, once.
-      expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(403);
+      expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody())).status).toBe(403);
       expect((await new ApiClient(server.baseUrl).post(`${B}/enrollments`, enrollmentBody())).status).toBe(201);
       expect((await new ApiClient(server.baseUrl).post(`${B}/enrollments`, enrollmentBody())).status).toBe(403);
     } finally {

@@ -83,11 +83,11 @@ const cases: FailureCase[] = [
   { route: 'GET /api/auth/users', as: () => admin, repo: 'users', method: 'listByRoles' },
   { route: 'POST /api/auth/users', as: () => admin, body: () => ({ email: uniqueEmail('staff'), password: 'suite-staff-password-1', role: 'staff' }), repo: 'users', method: 'insert' },
   { route: 'PATCH /api/auth/users/:staff', as: () => admin, body: () => ({ role: 'staff' }), repo: 'users', method: 'save' },
-  { route: 'POST /api/auth/login', as: () => new ApiClient(server.baseUrl), body: () => ({ email: ADMIN.email, password: ADMIN.password }), repo: 'users', method: 'findActiveByEmail' },
-  { route: 'GET /api/branding', as: () => new ApiClient(server.baseUrl), repo: 'settings', method: 'getBranding' },
+  { route: 'POST /api/public/t/studio/auth/login', as: () => new ApiClient(server.baseUrl), body: () => ({ email: ADMIN.email, password: ADMIN.password }), repo: 'users', method: 'findActiveByEmail' },
+  { route: 'GET /api/public/t/studio/branding', as: () => new ApiClient(server.baseUrl), repo: 'settings', method: 'getBranding' },
   { route: 'GET /api/auth/me', as: () => admin, repo: 'tenants', method: 'findById' },
   { route: 'PUT /api/branding', as: () => admin, body: () => ({ name: 'Suite', primaryColor: '#000000', countryCode: 'US' }), repo: 'settings', method: 'saveBranding' },
-  { route: 'GET /api/classes', as: () => new ApiClient(server.baseUrl), repo: 'classes', method: 'list' },
+  { route: 'GET /api/public/t/studio/classes', as: () => new ApiClient(server.baseUrl), repo: 'classes', method: 'list' },
   { route: 'GET /api/classes/bookings/me', as: () => member.client, repo: 'classBookings', method: 'listForMember' },
   { route: 'GET /api/classes/waitlist/me', as: () => member.client, repo: 'classWaitlist', method: 'listWaitingForMember' },
   { route: 'GET /api/classes/cancelled/me', as: () => member.client, repo: 'classes', method: 'list' },
@@ -97,8 +97,8 @@ const cases: FailureCase[] = [
   { route: 'POST /api/classes/CLS-3/waitlist', as: () => member.client, repo: 'classes', method: 'findById' },
   { route: 'DELETE /api/classes/CLS-3/waitlist', as: () => member.client, repo: 'classWaitlist', method: 'findForMember' },
   { route: 'POST /api/classes/CLS-3/cancel', as: () => member.client, repo: 'classes', method: 'findById' },
-  { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'members', method: 'list' },
-  { route: 'GET /api/facility/assets', as: () => new ApiClient(server.baseUrl), repo: 'facilityAssets', method: 'list' },
+  { route: 'POST /api/public/t/studio/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'members', method: 'list' },
+  { route: 'GET /api/public/t/studio/facility/assets', as: () => new ApiClient(server.baseUrl), repo: 'facilityAssets', method: 'list' },
   { route: 'GET /api/facility/tickets', as: () => staff, repo: 'maintenanceTickets', method: 'list' },
   { route: 'GET /api/facility/summary', as: () => staff, repo: 'facilityAssets', method: 'list' },
   { route: 'POST /api/facility/tickets', as: () => staff, body: () => ({ assetId: 'AST-1001', issueType: 'x', description: 'y' }), repo: 'facilityAssets', method: 'findById' },
@@ -121,9 +121,8 @@ const cases: FailureCase[] = [
   { route: 'DELETE /api/orientations/O', as: () => member.client, repo: 'orientationRequests', method: 'findPending' },
   { route: 'GET /api/orientations', as: () => staff, repo: 'orientationRequests', method: 'list' },
   { route: 'PATCH /api/orientations/O/status', as: () => staff, body: () => ({ status: 'confirmed' }), repo: 'orientationRequests', method: 'findPending' },
-  { route: 'POST /api/seed/reset', as: () => admin, repo: 'members', method: 'deleteAll' },
-  { route: 'GET /api/studio', as: () => new ApiClient(server.baseUrl), repo: 'settings', method: 'getStudioProfile' },
-  { route: 'GET /api/studio', as: () => new ApiClient(server.baseUrl), repo: 'locations', method: 'list' },
+  { route: 'GET /api/public/t/studio/studio', as: () => new ApiClient(server.baseUrl), repo: 'settings', method: 'getStudioProfile' },
+  { route: 'GET /api/public/t/studio/studio', as: () => new ApiClient(server.baseUrl), repo: 'locations', method: 'list' },
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'settings', method: 'getStudioProfile' },
   // Saving the studio record inside its unit of work.
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'locations', method: 'save' },
@@ -133,7 +132,7 @@ const cases: FailureCase[] = [
   // Checks of the plan's features and limits.
   { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'plans', method: 'findByCode' },
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ partnerGyms: [] }), repo: 'plans', method: 'findByCode' },
-  { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'usage', method: 'get' },
+  { route: 'POST /api/public/t/studio/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'usage', method: 'get' },
   { route: 'POST /api/auth/users', as: () => admin, body: () => ({ email: uniqueEmail('staff'), password: 'suite-staff-password-1', role: 'staff' }), repo: 'usage', method: 'get' },
   { route: 'GET /api/locations', as: () => admin, repo: 'locations', method: 'list' },
   { route: 'POST /api/locations', as: () => admin, body: () => ({ name: 'Second site' }), repo: 'usage', method: 'get' },
@@ -171,7 +170,7 @@ describe('error details', () => {
 describe('losing a race for a unique key', () => {
   const emailTaken = 'An account already exists for this email address';
   const races: Array<FailureCase & { message: string }> = [
-    { route: 'POST /api/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'users', method: 'insert', message: emailTaken },
+    { route: 'POST /api/public/t/studio/enrollments', as: () => new ApiClient(server.baseUrl), body: () => enrollmentBody(), repo: 'users', method: 'insert', message: emailTaken },
     { route: 'POST /api/auth/users', as: () => admin, body: () => ({ email: uniqueEmail('race'), password: MEMBER_PASSWORD, role: 'staff' }), repo: 'users', method: 'insert', message: emailTaken },
     { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'classBookings', method: 'insert', message: 'You already have a reservation for this class' }
   ];
@@ -192,7 +191,7 @@ describe('losing a race for a unique key', () => {
 
   it('stores one of several enrollments made at once with one email, and answers the others with 409', async () => {
     const enrollment = enrollmentBody();
-    const answers = await Promise.all(Array.from({ length: 4 }, () => new ApiClient(server.baseUrl).post('/api/enrollments', enrollment)));
+    const answers = await Promise.all(Array.from({ length: 4 }, () => new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollment)));
     expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409, 409, 409]);
   });
 });
@@ -200,7 +199,7 @@ describe('losing a race for a unique key', () => {
 describe('error messages that cannot be read', () => {
   // The answer is the same fixed text whatever was thrown.
   it.each([
-    ['GET', '/api/facility/assets', 'facilityAssets', 'list', 'Facility assets could not be loaded'],
+    ['GET', '/api/public/t/studio/facility/assets', 'facilityAssets', 'list', 'Facility assets could not be loaded'],
     ['GET', '/api/facility/tickets', 'maintenanceTickets', 'list', 'Maintenance tickets could not be loaded'],
     ['GET', '/api/facility/summary', 'facilityAssets', 'list', 'Maintenance summary could not be generated'],
     ['POST', '/api/facility/tickets', 'facilityAssets', 'findById', 'Maintenance ticket could not be created'],
@@ -249,11 +248,11 @@ describe('middleware failures', () => {
   });
 
   it('keeps both parts of the studio record when saving one of them fails', async () => {
-    const before = (await new ApiClient(server.baseUrl).get('/api/studio')).body.data;
+    const before = (await new ApiClient(server.baseUrl).get('/api/public/t/studio/studio')).body.data;
     // The main location is saved first, then the profile, in one unit of work.
     failWhen(repos.settings, 'saveStudioProfile');
     expect((await admin.put('/api/studio', { address: '99 Rolled Back Road', tagline: 'Rolled back' })).status).toBe(500);
-    expect((await new ApiClient(server.baseUrl).get('/api/studio')).body.data).toEqual(before);
+    expect((await new ApiClient(server.baseUrl).get('/api/public/t/studio/studio')).body.data).toEqual(before);
   });
 
   it('logs a failed background lifecycle run without crashing', async () => {
@@ -367,7 +366,7 @@ describe('enrollment rollback', () => {
     const before = await memberCount();
     const body = enrollmentBody();
     failWhen(repos.members, 'insert');
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', body)).status).toBe(500);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', body)).status).toBe(500);
     vi.restoreAllMocks();
     expect(await memberCount()).toBe(before);
     expect(await repos.users.findByEmail(ctx, String(body.email))).toBeNull();
@@ -377,7 +376,7 @@ describe('enrollment rollback', () => {
   it('stores nothing when the login cannot be created', async () => {
     const before = await memberCount();
     failWhen(repos.users, 'insert');
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(500);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody())).status).toBe(500);
     vi.restoreAllMocks();
     expect(await memberCount()).toBe(before);
   });
@@ -386,7 +385,7 @@ describe('enrollment rollback', () => {
     const before = await memberCount();
     const body = enrollmentBody();
     failWhen(repos.enrollments, 'insert');
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', body)).status).toBe(500);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', body)).status).toBe(500);
     vi.restoreAllMocks();
     expect(await memberCount()).toBe(before);
     expect(await repos.users.findByEmail(ctx, String(body.email))).toBeNull();
@@ -394,8 +393,8 @@ describe('enrollment rollback', () => {
 
   it('lets the next enrollment through after a failed one (the unit of work is released)', async () => {
     failWhen(repos.enrollments, 'insert');
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(500);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody())).status).toBe(500);
     vi.restoreAllMocks();
-    expect((await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody())).status).toBe(201);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody())).status).toBe(201);
   });
 });

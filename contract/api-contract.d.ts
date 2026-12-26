@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '1.4';
+export type ApiContractVersion = '1.5';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -30,6 +30,8 @@ export interface TenantSession {
   tenantSlug: string;
   /** A suspended studio's staff can read but not change (#27); members are not affected. */
   tenantStatus: TenantStatus;
+  /** A sales demo with sample data only (#34): the app shows a banner on every page. */
+  isDemo: boolean;
 }
 
 export interface StaffAccount {
@@ -170,6 +172,11 @@ export interface Branding {
   countryCode: string;
   currency: string;
   locale: string;
+}
+
+/** The branding anyone can read (#34): with whether the studio is a sales demo. */
+export interface PublicBranding extends Branding {
+  isDemo: boolean;
 }
 
 export interface EnrollmentPlan {
@@ -580,9 +587,13 @@ export type PlatformAuditAction =
   | 'tenant.offboarded'
   | 'tenant.exported'
   | 'tenant.deleted'
+  | 'demo.listed'
   | 'demo.created'
+  | 'demo.extended'
+  | 'demo.credentials-regenerated'
   | 'demo.reset'
-  | 'demo.deleted';
+  | 'demo.deleted'
+  | 'demo.purged';
 
 /** One platform action or attempt. It names accounts and tenants by id only, and never holds member data or secrets. */
 export interface PlatformAuditEvent {
@@ -699,6 +710,53 @@ export interface PlatformTenant {
   statusChangedAt: string | null;
   /** While offboarding: from when the tenant may be deleted (the retention window, #28). Otherwise null. */
   deletableAfter: string | null;
+  /** A demo's details (#30); null for other tenants. */
+  demo: DemoInfo | null;
+}
+
+// ---------------------------------------------------------------------------------------------------
+// Demo tenants (milestone 6.5, #29–#36)
+
+export type DemoTemplateId = 'boutique-studio' | 'multi-location-chain';
+
+/** A template a demo is loaded from. */
+export interface DemoTemplateSummary {
+  id: DemoTemplateId;
+  version: number;
+  name: string;
+  description: string;
+  locations: number;
+}
+
+export interface DemoInfo {
+  templateId: DemoTemplateId;
+  templateVersion: number;
+  prospect: string;
+  createdBy: string;
+  /** The creator's email, or null when that account was removed. */
+  createdByEmail: string | null;
+  /** Sign-in is refused after this; the demo is removed 7 days later (#33). */
+  expiresAt: string;
+}
+
+export interface DemoCreate {
+  templateId: DemoTemplateId;
+  /** Who the demo is for, such as a prospect's company. */
+  prospect: string;
+}
+
+/** A demo account's sign-in, shown once when it is made or regenerated. */
+export interface DemoCredential {
+  role: 'admin' | 'staff' | 'member';
+  email: string;
+  password: string;
+}
+
+export interface DemoAccess {
+  tenant: PlatformTenant;
+  credentials: DemoCredential[];
+  /** The studio's address: /t/{slug}. */
+  url: string;
 }
 
 export interface TenantPlanChange {

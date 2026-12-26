@@ -97,12 +97,12 @@ describe('offboarding', () => {
     await repos.tenants.update(id, { status: 'active' });
   });
 
-  it('refuses the unprefixed sign-in of the default tenant once it is closed', async () => {
+  it('refuses the default tenant\'s sign-in once it is closed', async () => {
     const { ctx } = server;
     await repos.tenants.update(ctx.tenantId, { status: 'deleted' });
     try {
-      const response = await anonymous().post('/api/auth/login', { email: 'admin@suite.test', password: 'suite-admin-password-1' });
-      expect(response.status).toBe(403);
+      const response = await anonymous().post('/api/public/t/studio/auth/login', { email: 'admin@suite.test', password: 'suite-admin-password-1' });
+      expect(response.status).toBe(410);
       expect(response.body.error).toBe(UNAVAILABLE);
     } finally {
       await repos.tenants.update(ctx.tenantId, { status: 'active' });

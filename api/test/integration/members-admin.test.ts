@@ -133,11 +133,11 @@ describe('editing members', () => {
   });
 
   it('answers an enrollment with the full record for staff and the member\'s view for the member', async () => {
-    const own = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody());
+    const own = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody());
     expect(own.status, own.text).toBe(201);
     expect(own.body.data.member.membership).not.toHaveProperty('notes');
     expect(own.body.data.member).not.toHaveProperty('duplicateReview');
-    const frontDesk = await admin.post('/api/enrollments', enrollmentBody());
+    const frontDesk = await admin.post('/api/public/t/studio/enrollments', enrollmentBody());
     expect(frontDesk.status, frontDesk.text).toBe(201);
     expect(frontDesk.body.data.member).toHaveProperty('duplicateReview');
   });
@@ -215,7 +215,7 @@ describe('activation, renewal, and check-in of existing records', () => {
 describe('deleting members', () => {
   it('removes the member, their orientation requests and bookings, and disables their login', async () => {
     const member = await activeMember(server, admin);
-    const before = (await new ApiClient(server.baseUrl).get('/api/classes')).body.data.find((cls: any) => cls.id === 'CLS-3').spotsLeft;
+    const before = (await new ApiClient(server.baseUrl).get('/api/public/t/studio/classes')).body.data.find((cls: any) => cls.id === 'CLS-3').spotsLeft;
     expect((await member.client.post('/api/classes/CLS-3/book')).status).toBe(200);
     const preferredDate = addDays(todayUtc(), 10);
     expect((await member.client.post('/api/orientations', { preferredDate, preferredTime: '10:00' })).status).toBe(201);
@@ -226,7 +226,7 @@ describe('deleting members', () => {
     expect((await admin.get(`/api/members/${member.memberId}`)).status).toBe(404);
     expect((await member.client.get('/api/auth/me')).status).toBe(401);
     expect((await new ApiClient(server.baseUrl).login(member.email, MEMBER_PASSWORD)).status).toBe(401);
-    const after = (await new ApiClient(server.baseUrl).get('/api/classes')).body.data.find((cls: any) => cls.id === 'CLS-3').spotsLeft;
+    const after = (await new ApiClient(server.baseUrl).get('/api/public/t/studio/classes')).body.data.find((cls: any) => cls.id === 'CLS-3').spotsLeft;
     expect(after).toBe(before);
     expect((await admin.get('/api/orientations')).body.data.some((request: any) => request.memberId === member.memberId)).toBe(false);
   });

@@ -68,10 +68,11 @@ describe('branding helpers', () => {
 
 describe('BrandingProvider', () => {
   function Probe() {
-    const { branding, money, setBranding } = useBranding();
+    const { branding, isDemo, money, setBranding } = useBranding();
     return (
       <div>
         <span data-testid="name">{branding.name}</span>
+        <span data-testid="demo">{isDemo ? 'demo' : 'studio'}</span>
         <span data-testid="price">{money(12)}</span>
         <button onClick={() => setBranding({ ...branding, name: 'Changed', currency: 'EUR', locale: 'de-DE' })}>change</button>
       </div>
@@ -79,14 +80,22 @@ describe('BrandingProvider', () => {
   }
 
   it('loads branding from the API, applies it, and lets children change it', async () => {
-    mockFetch({ 'GET /public/t/studio/branding': ok({ ...DEFAULT_BRANDING, name: 'Loaded Studio', primaryColor: '#123456' }) });
+    mockFetch({ 'GET /public/t/studio/branding': ok({ ...DEFAULT_BRANDING, name: 'Loaded Studio', primaryColor: '#123456', isDemo: false }) });
     render(<BrandingProvider><Probe /></BrandingProvider>);
     expect(await screen.findByText('Loaded Studio')).toBeInTheDocument();
+    expect(screen.getByTestId('demo')).toHaveTextContent('studio');
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe('#123456');
     await userEvent.click(screen.getByRole('button', { name: 'change' }));
     expect(screen.getByTestId('name')).toHaveTextContent('Changed');
     expect(screen.getByTestId('price').textContent).toContain('12');
     expect(screen.getByTestId('price').textContent).toContain('€');
+  });
+
+  it('knows when the studio is a sales demo (#34)', async () => {
+    mockFetch({ 'GET /public/t/studio/branding': ok({ ...DEFAULT_BRANDING, name: 'Acme (demo)', isDemo: true }) });
+    render(<BrandingProvider><Probe /></BrandingProvider>);
+    expect(await screen.findByText('Acme (demo)')).toBeInTheDocument();
+    expect(screen.getByTestId('demo')).toHaveTextContent('demo');
   });
 
   it('keeps the defaults when the API has no branding', async () => {
@@ -144,7 +153,7 @@ describe('Toast', () => {
 });
 
 describe('Header', () => {
-  const handlers = () => ({ onLogout: vi.fn(), onResetData: vi.fn(), onStartEnrollment: vi.fn() });
+  const handlers = () => ({ onLogout: vi.fn(), onStartEnrollment: vi.fn() });
 
   it('invites visitors to join and shows the API as offline by default', async () => {
     const h = handlers();
@@ -160,16 +169,15 @@ describe('Header', () => {
     expect(screen.queryByRole('button', { name: /join the studio/i })).not.toBeInTheDocument();
   });
 
-  it('gives admins enrollment, reset, and sign-out actions', async () => {
+  it('gives admins enrollment and sign-out actions, and no demo reset', async () => {
     const h = handlers();
     render(<Header user={makeUser('admin')} enrollmentOpen={false} isApiOnline {...h} />);
     expect(screen.getByText('Live DB')).toBeInTheDocument();
     expect(screen.getByText('admin@example.com · admin')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /enroll member/i }));
-    await userEvent.click(screen.getByRole('button', { name: /reset demo data/i }));
+    expect(screen.queryByRole('button', { name: /reset demo data/i })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /sign out/i }));
     expect(h.onStartEnrollment).toHaveBeenCalled();
-    expect(h.onResetData).toHaveBeenCalled();
     expect(h.onLogout).toHaveBeenCalled();
   });
 

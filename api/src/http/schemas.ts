@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { isCalendarDate } from '../membership.js';
 import { DEFAULT_TIME_ZONE } from '../application/studio.js';
 import { TENANT_ID_PATTERN } from '../application/tenancy.js';
-import type { InviteRole, MembershipInfo, MembershipTier, PlanCode, PlanFeature, PlatformAuditAction, PlatformRole, SetupStep, StudioDetails } from '../types.js';
+import type { DemoTemplateId, InviteRole, MembershipInfo, MembershipTier, PlanCode, PlanFeature, PlatformAuditAction, PlatformRole, SetupStep, StudioDetails } from '../types.js';
 import { COUNTRIES } from '../branding.js';
 
 const TIERS = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'] as const satisfies readonly MembershipTier[];
@@ -426,5 +426,13 @@ export const setupProgressSchema = object({
   done: z.array(z.enum(SETUP_STEPS, 'Unknown setup step'), 'List the steps that are done').max(SETUP_STEPS.length, 'Unknown setup step')
     .transform((steps) => [...new Set(steps)]),
   dismissed: z.boolean('Dismissed must be true or false')
+});
+
+// ---------------------------------------------------------------------------------------------------
+// Demo tenants (#30)
+
+export const demoCreateSchema = object({
+  templateId: z.enum(['boutique-studio', 'multi-location-chain'] as const satisfies readonly DemoTemplateId[], 'Choose a demo template from the list'),
+  prospect: text(2, 60, 'Name who the demo is for in 2 to 60 characters')
 });
 
