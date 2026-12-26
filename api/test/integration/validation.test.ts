@@ -1,7 +1,7 @@
 // What the API refuses at the route edge: unreadable requests, ids, queries, and bodies of the wrong shape.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, addDays, createStaff, enrollmentBody, signInAdmin, studioDate, type EnrolledMember } from '../helpers/fixtures.js';
+import { activeMember, addDays, createStaff, enrollmentBody, signInAdmin, studioDate, todayUtc, type EnrolledMember } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
 let server: TestServer;
@@ -197,7 +197,8 @@ describe('other bodies', () => {
   });
 
   it('refuses an orientation today at a time that has passed', async () => {
-    const past = await member.client.post('/api/orientations', { preferredDate: addDays(studioDate(), -1), preferredTime: '23:59' });
+    // Orientation times are checked against the server's clock (UTC in tests), not the studio's date.
+    const past = await member.client.post('/api/orientations', { preferredDate: addDays(todayUtc(), -1), preferredTime: '23:59' });
     expect(past.status).toBe(400);
     expect(past.body).toEqual(refused('Choose a future preferred date and time'));
   });

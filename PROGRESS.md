@@ -121,6 +121,7 @@ One pull request, UI only: the API endpoints (#38, #45) already existed, so ther
 - Times show in the browser's time zone, as elsewhere in the console. `platformService` gained `getDiagnostics` and `getTenantMetrics`; `format.ts` gained `JOB_NAMES`, `formatDuration`, and `formatShare`.
 - **Tests changed because behavior changed:** the administrator's navigation lists Diagnostics; the tenant page tests answer the metrics request.
 - **Not covered:** no charts beyond the bars, and no automatic refresh.
+- **Test fix for #117:** two API test files failed between 18:30 and 24:00 UTC, when the Kolkata date is a day ahead. `attendance-branding.test.ts` now expects check-in dates in the studio's default time zone, and the orientation test in `validation.test.ts` uses the UTC date again, because orientation times are still checked against the server's clock. Both pass at any hour; the full API suite passed with them at 21:16 UTC (48 files, 1,213 tests, 100%).
 
 ### Verification (2026-12-26, console screens)
 - UI: 27 files, 407 passed, 100% on all four metrics. `npm run build:ui`, UI lint (no new warnings), and the UI test type-check pass. The API is unchanged, so its suite was not run again for this change.

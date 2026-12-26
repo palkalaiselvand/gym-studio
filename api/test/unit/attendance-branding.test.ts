@@ -7,8 +7,9 @@ function member(overrides: Partial<Member> = {}): Member {
   return { id: 'MEM-UNIT', name: 'Unit Member', ...overrides } as Member;
 }
 
+/** A date in the studio's default time zone, Asia/Kolkata, which recordCheckIn uses when given none. */
 function daysAgo(days: number): string {
-  return new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date(Date.now() - days * 86_400_000));
 }
 
 describe('recordCheckIn', () => {
