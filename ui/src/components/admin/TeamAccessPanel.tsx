@@ -3,6 +3,7 @@ import { ArrowLeft, KeyRound, UserPlus, Users } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import type { StaffAccount } from '../../types';
 import { SeatUsage } from './SeatUsage';
+import { StaffInvites } from './StaffInvites';
 
 interface TeamAccessPanelProps {
   onBack: () => void;
@@ -18,6 +19,7 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [openInvites, setOpenInvites] = useState(0);
 
   const loadAccounts = useCallback(async () => {
     setIsLoading(true);
@@ -80,13 +82,15 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '1rem', marginBottom: '1rem' }}>
         <div>
           <h2 style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}><Users size={20} /> Team access</h2>
-          <p className="enrollment-muted">Staff credentials are database-backed. Share passwords with staff securely and out of band.</p>
+          <p className="enrollment-muted">Invite people to choose their own password, or create an account and share its password securely and out of band.</p>
         </div>
         <button className="btn-secondary-sm" onClick={onBack}><ArrowLeft size={14} /> Back to directory</button>
       </div>
 
       {error && <div className="enrollment-error" role="alert">{error}</div>}
-      {!isLoading && <SeatUsage activeAccounts={accounts.filter((account) => account.active).length} />}
+      {!isLoading && <SeatUsage activeAccounts={accounts.filter((account) => account.active).length + openInvites} />}
+
+      <StaffInvites onCountChange={setOpenInvites} />
 
       <form onSubmit={createAccount} className="login-form" style={{ maxWidth: '720px', marginBottom: '1.5rem' }}>
         <h3>Create a staff account</h3>
