@@ -110,12 +110,15 @@ export function applyBranding(branding: Branding): void {
 
 export interface BrandingContextValue {
   branding: Branding;
+  /** The studio is a sales demo with sample data only (#34). */
+  isDemo: boolean;
   setBranding: (branding: Branding) => void;
   money: (amount: number) => string;
 }
 
 export const BrandingContext = createContext<BrandingContextValue>({
   branding: DEFAULT_BRANDING,
+  isDemo: false,
   setBranding: () => undefined,
   money: (amount) => formatMoney(amount, DEFAULT_BRANDING)
 });

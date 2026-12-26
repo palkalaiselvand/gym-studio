@@ -30,7 +30,7 @@ The same flags work without npm's `--`: `.\run -demo` (Windows) or `./run.sh -de
 - **Platform account:** `platform@studio.test` / `local-platform-password` signs in to the vendor's platform console at `/platform`, unless `PLATFORM_ADMIN_EMAIL`/`PLATFORM_ADMIN_PASSWORD` are set.
 - **Sign in** as `admin@studio.test` / `local-admin-password`, unless `ADMIN_EMAIL`/`ADMIN_PASSWORD` are set in your shell or `api/.env`.
 
-**Seed profiles** (`database/seeds/<profile>/`, picked with `SEED_PROFILE`; the API seeds an empty database and `POST /api/seed/reset` reseeds from the same profile):
+**Seed profiles** (`database/seeds/<profile>/`, picked with `SEED_PROFILE`; the API seeds an empty database from it). Sales demos come from the templates in `database/seeds/templates/` and are created, reset, and deleted from the platform console's Demos screen:
 - `dev`: a small, predictable set. "DEV LOCAL STUDIO", 3 classes, 2 assets, 1 ticket, and 7 members (`*@dev.test`), each in a different state: active, expiring soon, expired, frozen, pending payment, suspended, and cancellation requested.
 - `demo`: the full sales-demo studio and members. This is also what the API uses when `SEED_PROFILE` is unset, and what the tests use.
 
@@ -76,15 +76,15 @@ The earlier self-hosted tooling (Docker Compose installer, offline signed licens
 | Method | Endpoint | Description |
 |---|---|---|
 | `GET` | `/api/health` | Health status and database engine info |
-| `POST` | `/api/auth/login` | Sign in and start a database-backed session |
+| `POST` | `/api/public/t/{slug}/auth/login` | Sign in and start a database-backed session |
 | `GET` | `/api/auth/me` | Restore the current session and CSRF token |
 | `POST` | `/api/auth/logout` | Revoke the current session |
 | `GET` | `/api/auth/users` | List staff accounts (admin) |
 | `POST` | `/api/auth/users` | Create a staff or franchise-owner account (admin) |
 | `PATCH` | `/api/auth/users/:id` | Disable/enable or reset a staff account (admin) |
-| `GET` | `/api/enrollments/plans` | Published membership plans and monthly prices |
-| `GET` | `/api/enrollments/waiver` | Current sample waiver text/version (requires legal review) |
-| `POST` | `/api/enrollments` | Save signed enrollment and create a member account; membership remains pending |
+| `GET` | `/api/public/t/{slug}/enrollments/plans` | Published membership plans and monthly prices |
+| `GET` | `/api/public/t/{slug}/enrollments/waiver` | Current sample waiver text/version (requires legal review) |
+| `POST` | `/api/public/t/{slug}/enrollments` | Save signed enrollment and create a member account; membership remains pending |
 | `GET` | `/api/members` | List members (admin, staff, franchise owner) |
 | `GET` | `/api/members/:id` | Get an authorized member record |
 | `PATCH` | `/api/members/:id/duplicate-review` | Complete staff review of a possible name/phone duplicate |
@@ -97,9 +97,9 @@ The earlier self-hosted tooling (Docker Compose installer, offline signed licens
 | `POST` | `/api/members/:id/cancel-plan-change` | Cancel a scheduled tier change before it takes effect |
 | `POST` | `/api/members/:id/cancel` | Record an end-of-term cancellation, exit reason, or retention-offer outcome |
 | `POST` | `/api/members/:id/check-in` | Staff/admin recorded check-in for an active, paid member |
-| `GET` | `/api/studio` | Studio details, amenities, hours, trainers & announcements |
+| `GET` | `/api/public/t/{slug}/studio` | Studio details, amenities, hours, trainers & announcements |
 | `PUT` | `/api/studio` | Update studio details (admin) |
-| `GET` | `/api/classes` | List studio classes with available spots |
+| `GET` | `/api/public/t/{slug}/classes` | List studio classes with available spots |
 | `GET` | `/api/classes/bookings/me` | List the signed-in member's class reservations |
 | `POST` | `/api/classes/:id/book` | Reserve a spot (active, paid member only) |
 | `POST` | `/api/classes/:id/cancel` | Cancel the signed-in member's reservation |
@@ -108,7 +108,7 @@ The earlier self-hosted tooling (Docker Compose installer, offline signed licens
 | `POST`, `PUT`, `PATCH` | `/api/schedule/...` | Create, edit, cancel, and restore classes; manage rooms, instructors, and substitutes (admin and staff) |
 | `GET` | `/api/access/pass` | Issue a short-lived signed QR access token |
 | `POST` | `/api/access/verify` | Validate and consume a QR token (staff/admin access reader) |
-| `POST` | `/api/seed/reset` | Reset demo data (admin) |
+| `GET`, `POST`, `DELETE` | `/api/platform/demos/...` | Demo tenants: templates, create, extend, reset, new sign-ins, delete (platform admins and sales) |
 
 ### Phase 1 enrollment status
 
@@ -127,6 +127,6 @@ Possible duplicate screening compares normalized name and phone and queues a sta
 ---
 
 ## 🏋️‍♂️ Frontend Features
-- **Admin Management Portal**: Member directory and filters, enrollment duplicate-review queue, explicit offline-payment activation/renewal confirmations, guarded member edits, and demo reset for administrators.
+- **Admin Management Portal**: Member directory and filters, enrollment duplicate-review queue, explicit offline-payment activation/renewal confirmations, and guarded member edits for administrators. Sales demos are separate tenants, reset from the platform console.
 - **Member Portal**: Profile self-service, membership status, studio details, health-clearance-aware class reservations, and a rotating signed QR access pass after activation.
 - **Protected data**: Member and staff records are fetched from the authenticated API; there is no local-storage fallback for member PII or write operations.

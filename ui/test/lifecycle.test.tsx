@@ -133,13 +133,13 @@ describe('the studio app', () => {
   it('shows staff of a suspended studio the banner, after a restored session and after signing in', async () => {
     start();
     vi.spyOn(apiService, 'studioAvailability').mockResolvedValue('available');
-    vi.spyOn(apiService, 'getCurrentUser').mockResolvedValueOnce({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'suspended' });
+    vi.spyOn(apiService, 'getCurrentUser').mockResolvedValueOnce({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'suspended', isDemo: false });
     const first = render(<App />);
     expect(await screen.findByText(/account is suspended/)).toBeInTheDocument();
     first.unmount();
 
     vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue(null);
-    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'suspended' });
+    vi.spyOn(apiService, 'login').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'suspended', isDemo: false });
     render(<App />);
     await userEvent.type(await screen.findByLabelText('Email address'), 'admin@x.co');
     await userEvent.type(screen.getByLabelText('Password'), 'long-enough-password');

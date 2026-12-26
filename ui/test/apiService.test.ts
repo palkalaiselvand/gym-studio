@@ -306,13 +306,6 @@ describe('classes, waitlist, orientations, staff, access, and reset', () => {
     expect(requests(fetch)).toHaveLength(16);
   });
 
-  it('resets the demo data, and reports a failed reset', async () => {
-    const fetch = mockFetch({ 'POST /seed/reset': ok(undefined) });
-    await apiService.resetData();
-    expect(requests(fetch)).toEqual(['POST /seed/reset']);
-    mockFetch({ 'POST /seed/reset': fail('Forbidden', 403) });
-    await expect(apiService.resetData()).rejects.toThrow('Forbidden');
-  });
 });
 
 describe('the class schedule', () => {

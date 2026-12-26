@@ -50,7 +50,7 @@ Pending work is tracked on the GitHub Project [Gym Studio SaaS Roadmap](https://
 - `api/src/routes/` contains endpoint handlers; each router should be mounted in the server with the correct prefix.
 - `api/src/application/persistence.ts` defines the repository ports, the unit of work, and the registry; `api/src/application/tenancy.ts` defines `TenantContext`.
 - `api/src/infrastructure/persistence/postgres/` owns the PostgreSQL repositories (`index.ts`) and the schema migrations (`migrations.ts`).
-- `api/src/application/data-setup.ts` owns startup preparation, the admin bootstrap, seeding, and the demo reset, through the ports.
+- `api/src/application/data-setup.ts` owns startup preparation, the admin bootstrap, and seeding, through the ports. Sales demos are `application/demos.ts`.
 - `contract/api-contract.d.ts` is the shared, versioned API contract: every type the API and the UI exchange. `api/src/types.ts` and `ui/src/types/index.ts` re-export it.
 - `ui/src/App.tsx` owns global state and orchestration.
 - `ui/src/components/admin/` and `ui/src/components/member/` contain view logic and feature UI.

@@ -1501,3 +1501,15 @@ button, input, select, textarea {
   from { transform: translateX(30px); opacity: 0; }
   to { transform: translateX(0); opacity: 1; }
 }
+
+/* A sales demo's banner (#34), on every page of a demo studio. */
+.demo-banner {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  padding: 0.5rem 1rem;
+  text-align: center;
+  font-size: 0.875rem;
+  color: #1f1300;
+  background: #fbbf24;
+}

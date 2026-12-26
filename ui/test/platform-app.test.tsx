@@ -5,13 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlatformApp } from '../src/components/platform/PlatformApp';
 import { platformService } from '../src/services/platformService';
 import { deferred } from './helpers';
-import { ADMIN, makePlatformUser, makeTenant, openConsole, PLANS, SALES } from './platform-helpers';
+import { ADMIN, makePlatformUser, makeTenant, openConsole, PLANS, SALES, TEMPLATES } from './platform-helpers';
 
 const navigation = () => within(screen.getByRole('navigation', { name: 'Console' })).getAllByRole('link').map((link) => link.textContent);
 
 beforeEach(() => {
   vi.spyOn(platformService, 'getTenants').mockResolvedValue([makeTenant()]);
   vi.spyOn(platformService, 'getPlans').mockResolvedValue(PLANS);
+  vi.spyOn(platformService, 'getDemos').mockResolvedValue([]);
+  vi.spyOn(platformService, 'getDemoTemplates').mockResolvedValue(TEMPLATES);
   window.history.replaceState(null, '', '/platform');
 });
 
@@ -122,7 +124,7 @@ describe('changing the password', () => {
 describe('navigation', () => {
   it('offers administrators every screen, marks the open one, and follows back and forward', async () => {
     await openConsole('/platform', ADMIN, 'Tenants');
-    expect(navigation()).toEqual(['Tenants', 'Plans', 'Platform users', 'Audit log']);
+    expect(navigation()).toEqual(['Tenants', 'Demos', 'Plans', 'Platform users', 'Audit log']);
     expect(screen.getByRole('link', { name: 'Tenants' })).toHaveAttribute('aria-current', 'page');
     await userEvent.click(screen.getByRole('link', { name: 'Plans' }));
     expect(window.location.pathname).toBe('/platform/plans');
@@ -145,14 +147,14 @@ describe('navigation', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Tenants' })).toBeInTheDocument();
   });
 
-  it('offers platform sales the demo tenants only, and explains a refused address without asking the API', async () => {
+  it('offers platform sales the demos only, and explains a refused address without asking the API', async () => {
     const getUsers = vi.spyOn(platformService, 'getUsers');
     await openConsole('/platform/users', SALES, 'You cannot open this page');
-    expect(navigation()).toEqual(['Demo tenants']);
+    expect(navigation()).toEqual(['Demos']);
     expect(screen.getByText(/“Platform users” is not available to your role, Platform sales/)).toBeInTheDocument();
     expect(getUsers).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('link', { name: 'Go to the start page' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Demo tenants' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Demos' })).toBeInTheDocument();
   });
 
   it('says when there is no such page', async () => {

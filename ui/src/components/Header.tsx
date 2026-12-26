@@ -1,12 +1,11 @@
 import React from 'react';
-import { Dumbbell, LogOut, RotateCcw, Database, UserPlus } from 'lucide-react';
+import { Dumbbell, LogOut, Database, UserPlus } from 'lucide-react';
 import type { AuthenticatedUser } from '../types';
 import { useBranding } from '../branding/branding';
 
 interface HeaderProps {
   user: AuthenticatedUser | null;
   onLogout: () => void;
-  onResetData: () => void;
   isApiOnline?: boolean;
   onStartEnrollment: () => void;
   enrollmentOpen: boolean;
@@ -15,7 +14,6 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   user,
   onLogout,
-  onResetData,
   isApiOnline = false,
   onStartEnrollment,
   enrollmentOpen
@@ -69,11 +67,6 @@ export const Header: React.FC<HeaderProps> = ({
               {!enrollmentOpen && (user.role === 'admin' || user.role === 'staff') && (
                 <button className="btn-primary" onClick={onStartEnrollment}>
                   <UserPlus size={16} /><span>Enroll member</span>
-                </button>
-              )}
-              {user.role === 'admin' && (
-                <button className="btn-secondary-sm" onClick={onResetData} title="Reset demo database">
-                  <RotateCcw size={14} /><span>Reset Demo Data</span>
                 </button>
               )}
               <button className="btn-secondary-sm" onClick={onLogout}>

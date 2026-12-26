@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { platformService } from '../src/services/platformService';
 import { deferred } from './helpers';
-import { ADMIN, makeTenant, openConsole, PLANS, SALES } from './platform-helpers';
+import { ADMIN, makeTenant, openConsole, PLANS, SALES, makeDemo } from './platform-helpers';
 
 const dialog = () => screen.getByRole('dialog');
 const saveInDialog = (name: string) => userEvent.click(within(dialog()).getByRole('button', { name }));
@@ -27,7 +27,13 @@ describe('the tenant list', () => {
     const demo = screen.getByRole('link', { name: 'Acme demo' }).closest('tr') as HTMLElement;
     expect(within(demo).getByText('Demo')).toBeInTheDocument();
     expect(within(demo).getByText('Suspended')).toBeInTheDocument();
-    expect(screen.getByText('2 tenants')).toBeInTheDocument();
+    expect(screen.getByText('1 tenant and 1 demo')).toBeInTheDocument();
+  });
+
+  it('counts demos apart from tenants (#34)', async () => {
+    vi.spyOn(platformService, 'getTenants').mockResolvedValue([makeDemo(), makeDemo({ id: 't-two', name: 'Two (demo)' })]);
+    await openConsole('/platform/tenants', SALES, 'Demo tenants');
+    expect(await screen.findByText('2 demos')).toBeInTheDocument();
   });
 
   it('finds tenants by name or address', async () => {
@@ -48,7 +54,7 @@ describe('the tenant list', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('There are no tenants yet.')).toBeInTheDocument();
     first.unmount();
-    await openConsole('/platform', SALES, 'Demo tenants');
+    await openConsole('/platform/tenants', SALES, 'Demo tenants');
     expect(await screen.findByText('There are no demo tenants yet.')).toBeInTheDocument();
   });
 });
@@ -60,7 +66,7 @@ describe('a tenant', () => {
     expect(screen.getByText('Demo, with sample data only')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Plan and limits' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Audit log of this tenant' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: '← All demo tenants' })).toHaveAttribute('href', '/platform/tenants');
+    expect(screen.getByRole('link', { name: '← All demos' })).toHaveAttribute('href', '/platform/demos');
     expect(platformService.getPlans).not.toHaveBeenCalled();
   });
 

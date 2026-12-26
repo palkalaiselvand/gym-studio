@@ -60,4 +60,4 @@ From the repository root, run `npm run dev:api` or `npm run build:api`.
 
 ## Branding and localization
 
-GET /api/branding is public so sign-in and enrollment can be themed; PUT /api/branding is admin-only (CSRF-protected) and validates the studio name, tagline, primary color (hex), country code, logo (PNG/JPEG/WebP/SVG data URL, about 130 KB max), dark/light theme, and font family. Currency and locale are derived from the country code from a fixed list. Currency changes formatting only; stored prices are not converted. Settings persist in config.db and survive demo-data resets.
+GET /api/public/t/{slug}/branding is public (it also says whether the studio is a sales demo) so sign-in and enrollment can be themed; PUT /api/branding is admin-only (CSRF-protected) and validates the studio name, tagline, primary color (hex), country code, logo (PNG/JPEG/WebP/SVG data URL, about 130 KB max), dark/light theme, and font family. Currency and locale are derived from the country code from a fixed list. Currency changes formatting only; stored prices are not converted. Settings are stored per tenant; a demo's reset restores its template's branding.
