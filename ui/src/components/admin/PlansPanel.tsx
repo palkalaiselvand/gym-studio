@@ -3,6 +3,7 @@ import { ArrowLeft, IndianRupee } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import { useBranding } from '../../branding/branding';
 import type { MembershipPlan, MembershipPricing, StudioWaiver } from '../../types';
+import { PaymentSettings } from './PaymentSettings';
 
 interface PlansPanelProps {
   onBack: () => void;
@@ -67,7 +68,7 @@ const WaiverForm: React.FC<WaiverFormProps> = ({ waiver, onSaved }) => {
   );
 };
 
-/** The studio's membership tiers, rupee prices (GST included), GSTIN, and waiver. Admins only. */
+/** The studio's membership tiers, rupee prices (GST included), GSTIN, waiver, and online payments. Admins only. */
 export const PlansPanel: React.FC<PlansPanelProps> = ({ onBack }) => {
   const { money } = useBranding();
   const [pricing, setPricing] = useState<MembershipPricing | null>(null);
@@ -194,6 +195,7 @@ export const PlansPanel: React.FC<PlansPanelProps> = ({ onBack }) => {
             <button className="btn-primary" type="submit" disabled={isSaving}>Save plans</button>
           </form>
           <WaiverForm waiver={waiver} onSaved={setWaiver} />
+          <PaymentSettings />
         </>
       )}
     </section>
