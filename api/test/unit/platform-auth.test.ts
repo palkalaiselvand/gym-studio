@@ -143,7 +143,7 @@ describe('platform and tenant sessions', () => {
 
   it('are opened only by their own accounts', async () => {
     expect((await anonymous().post(LOGIN, ADMIN)).status).toBe(401);
-    expect((await new ApiClient(server.baseUrl).post('/api/auth/login', PLATFORM_ADMIN)).status).toBe(401);
+    expect((await new ApiClient(server.baseUrl).post('/api/public/t/studio/auth/login', PLATFORM_ADMIN)).status).toBe(401);
     await signInPlatform(server.baseUrl, SALES);
     await signInAdmin(server);
   });

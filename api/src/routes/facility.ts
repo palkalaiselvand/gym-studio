@@ -21,7 +21,6 @@ export async function listAssets(req: Request, res: Response) {
   }
 }
 
-router.get('/assets', listAssets);
 
 // Tickets, and the summary that quotes one, are for staff: they name who reported the issue.
 router.get('/tickets', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), async (req: Request, res: Response) => {

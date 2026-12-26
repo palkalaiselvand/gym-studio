@@ -56,20 +56,20 @@ const ids = (records: Array<{ id: string }>): string[] => records.map((record) =
 describe('reading a tenant\'s public data at its address', () => {
   it('serves the tenant\'s branding and studio, and the default tenant\'s on the unprefixed aliases', async () => {
     expect((await anonymous.get(`${B}/branding`)).body.data.name).toBe('Tenant B Brand');
-    expect((await anonymous.get('/api/branding')).body.data.name).not.toBe('Tenant B Brand');
+    expect((await anonymous.get('/api/public/t/studio/branding')).body.data.name).not.toBe('Tenant B Brand');
     expect((await anonymous.get(`${B}/studio`)).body.data.name).toBe('Tenant B Studio');
-    expect((await anonymous.get('/api/studio')).body.data.name).toBe(seedStudio.name);
+    expect((await anonymous.get('/api/public/t/studio/studio')).body.data.name).toBe(seedStudio.name);
   });
 
   it('serves the tenant\'s classes and facility status only', async () => {
     expect(ids((await anonymous.get(`${B}/classes`)).body.data)).toEqual(['CLS-B1']);
-    expect(ids((await anonymous.get('/api/classes')).body.data)).not.toContain('CLS-B1');
+    expect(ids((await anonymous.get('/api/public/t/studio/classes')).body.data)).not.toContain('CLS-B1');
     expect(ids((await anonymous.get(`${B}/facility/assets`)).body.data)).toEqual(['AST-B1']);
-    expect(ids((await anonymous.get('/api/facility/assets')).body.data)).not.toContain('AST-B1');
+    expect(ids((await anonymous.get('/api/public/t/studio/facility/assets')).body.data)).not.toContain('AST-B1');
   });
 
   it('serves the plan catalog and the waiver', async () => {
-    expect((await anonymous.get(`${B}/enrollments/plans`)).body).toEqual((await anonymous.get('/api/enrollments/plans')).body);
+    expect((await anonymous.get(`${B}/enrollments/plans`)).body).toEqual((await anonymous.get('/api/public/t/studio/enrollments/plans')).body);
     expect((await anonymous.get(`${B}/enrollments/waiver`)).body.data).toMatchObject({ legalReviewRequired: true });
   });
 

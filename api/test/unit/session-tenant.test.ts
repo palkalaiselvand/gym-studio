@@ -87,7 +87,7 @@ describe('signing in to a tenant', () => {
 
   it('ignores a tenant named in the request body', async () => {
     const client = new ApiClient(server.baseUrl);
-    expect((await client.post('/api/auth/login', { ...TENANT_B_ADMIN, tenantId: TENANT_B })).status).toBe(401);
+    expect((await client.post('/api/public/t/studio/auth/login', { ...TENANT_B_ADMIN, tenantId: TENANT_B })).status).toBe(401);
     const tenantBClient = await signInToTenantB();
     const listed = await tenantBClient.get(`/api/members?tenantId=${DEFAULT_TENANT_ID}`);
     expect(listed.body.data.map((member: Member) => member.id)).toEqual(['MEM-B-1']);

@@ -188,65 +188,6 @@ describe('seedDefaultData', () => {
   });
 });
 
-describe('getSeedMemberCount', () => {
-  it('counts the seed members', () => {
-    expect(setup.getSeedMemberCount()).toBe(7);
-  });
-
-  it('counts zero when the seed file is missing', () => {
-    withSeedFiles({ 'members.json': undefined });
-    expect(setup.getSeedMemberCount()).toBe(0);
-  });
-
-  it('rejects a member seed that is not an array', () => {
-    withSeedFiles({ 'members.json': { not: 'an array' } });
-    expect(() => setup.getSeedMemberCount()).toThrow('The default member seed must be a JSON array.');
-  });
-});
-
-describe('resetDemoData', () => {
-  it('restores seed data and removes member accounts and member activity, keeping staff and branding', async () => {
-    const now = new Date().toISOString();
-    const account = { passwordHash: 'x', studioId: 'apex-main', createdAt: now, active: true };
-    // The records below name member M1 and the seeded classes CLS-1 and CLS-2.
-    await setup.seedDefaultData(ctx, repos);
-    await repos.members.insert(ctx, { id: 'M1' } as never);
-    await repos.enrollments.insert(ctx, { id: 'E1', memberId: 'M1', studioId: 'apex-main', channel: 'WEB', planId: 'Gold', status: 'PENDING_PAYMENT', identityReview: {}, payment: {}, createdAt: now });
-    await repos.classBookings.insert(ctx, { id: 'B1', bookingKey: 'M1:CLS-1', classId: 'CLS-1', memberId: 'M1', cancellationStarted: false, createdAt: now });
-    await repos.classWaitlist.insert(ctx, { id: 'W1', waitlistKey: 'M1:CLS-2', classId: 'CLS-2', memberId: 'M1', status: 'waiting', position: 1, createdAt: now });
-    await repos.accessPasses.issue(ctx, { memberId: 'M1', tokenHash: 'h', expiresAt: now });
-    await repos.orientationRequests.insert(ctx, { id: 'O1', memberId: 'M1' } as never);
-    await repos.settings.insertAccessPassKey(ctx, 'ab');
-    await repos.settings.saveBranding(ctx, { name: 'Kept' } as never);
-    await repos.users.insert(ctx, { ...account, id: 'U-MEMBER', email: 'm1@suite.test', role: 'member', memberId: 'M1' });
-    await repos.users.insert(ctx, { ...account, id: 'U-STAFF', email: 's1@suite.test', role: 'staff', memberId: null });
-    await repos.sessions.insert(ctx, { tokenHash: 'h1', csrfToken: 'c', userId: 'U-MEMBER', expiresAt: now });
-
-    await setup.resetDemoData(ctx);
-
-    expect(await repos.members.count(ctx)).toBe(7);
-    expect(await repos.classes.count(ctx)).toBe(5);
-    for (const repo of [repos.enrollments, repos.classBookings, repos.classWaitlist, repos.accessPasses]) {
-      expect(await repo.count(ctx)).toBe(0);
-    }
-    expect(await repos.orientationRequests.list(ctx)).toEqual([]);
-    expect(await repos.settings.getAccessPassKey(ctx)).toBeNull();
-    expect(await repos.settings.getBranding(ctx)).toEqual({ name: 'Kept' });
-    expect(await repos.users.findById(ctx, 'U-MEMBER')).toBeNull();
-    expect(await repos.users.findById(ctx, 'U-STAFF')).not.toBeNull();
-    expect(await repos.sessions.findByTokenHash(ctx, 'h1')).toBeNull();
-  });
-
-  it('restores the seeded facility assets and tickets, and removes the ones added since', async () => {
-    const [ticket] = await repos.maintenanceTickets.list(ctx);
-    await repos.maintenanceTickets.insert(ctx, { ...ticket, id: 'TKT-ADDED' });
-    await setup.resetDemoData(ctx);
-    expect(await repos.maintenanceTickets.findById(ctx, 'TKT-ADDED')).toBeNull();
-    expect(await repos.facilityAssets.count(ctx)).toBe(3);
-    expect(await repos.maintenanceTickets.count(ctx)).toBe(2);
-  });
-});
-
 describe('seed profiles', () => {
   afterEach(() => {
     delete process.env.SEED_PROFILE;
@@ -275,18 +216,11 @@ describe('seed profiles', () => {
     await expect(setup.initializeData()).rejects.toThrow('SEED_PROFILE must be one of: dev, demo');
   });
 
-  it('seeds and counts from database/seeds/dev/ with the dev profile', async () => {
+  it('seeds from database/seeds/dev/ with the dev profile', async () => {
     process.env.SEED_PROFILE = 'dev';
-    expect(setup.getSeedMemberCount()).toBe(7);
     await setup.seedDefaultData(ctx, repos);
     expect(await getStudio(ctx, repos)).toMatchObject({ name: 'DEV LOCAL STUDIO' });
     expect(await repos.members.findById(ctx, 'MEM-2001')).toMatchObject({ email: 'alex@dev.test' });
     expect(await repos.classes.count(ctx)).toBe(3);
-
-    // A reset reseeds from the profile the API runs with.
-    await repos.members.deleteAll(ctx);
-    await setup.resetDemoData(ctx);
-    expect(await repos.members.count(ctx)).toBe(7);
-    expect(await repos.members.findById(ctx, 'MEM-1001')).toBeNull();
   });
 });

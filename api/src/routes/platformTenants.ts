@@ -18,11 +18,14 @@ import { deletableAfter, TRANSITIONS } from '../application/lifecycle.js';
 const router = Router();
 const PROCESS = 'platform-console';
 
-async function describeTenant(tenant: TenantRecord, repos: Repositories): Promise<PlatformTenant> {
+export async function describeTenant(tenant: TenantRecord, repos: Repositories): Promise<PlatformTenant> {
   const { id, slug, name, status, isDemo, createdAt, planCode, overrides, statusChangedAt = null } = tenant;
   const { limits } = await getEntitlements(id, repos);
   const usage = await repos.usage.get(systemContext(PROCESS, id));
-  return { id, slug, name, status, isDemo, createdAt, planCode, overrides, limits, usage, statusChangedAt, deletableAfter: deletableAfter(tenant) };
+  const demo = tenant.demo
+    ? { ...tenant.demo, createdByEmail: (await repos.platformUsers.findById(tenant.demo.createdBy))?.email ?? null }
+    : null;
+  return { id, slug, name, status, isDemo, createdAt, planCode, overrides, limits, usage, statusChangedAt, deletableAfter: deletableAfter(tenant), demo };
 }
 
 async function findTenant(req: Request, repos: Repositories): Promise<TenantRecord | null> {
@@ -38,6 +41,8 @@ async function changeTenant(
 ): Promise<PlatformTenant> {
   const found = await findTenant(req, repositories());
   if (!found) throw new HttpError(404, 'Tenant not found');
+  // A demo stays a demo (#34): a customer gets a tenant of their own.
+  if (found.isDemo) throw new HttpError(409, 'A demo keeps its plan and limits; onboard a new studio for the customer instead');
   return unitOfWork().run(systemContext(PROCESS, found.id), async (repos) => {
     const previous = (await repos.tenants.findById(found.id))!;
     await repos.tenants.update(found.id, changes);

@@ -42,6 +42,7 @@ import type {
   TenantInviteRecord,
   TenantInviteRepository,
   TenantRecord,
+  TenantDataRepository,
   TenantRepository,
   TenantSettingsRepository,
   UnitOfWork,
@@ -120,7 +121,23 @@ function tenantRepository(db: Queryable): TenantRepository {
     findById: (id) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE id = $1', [id]),
     findBySlug: (slug) => record<TenantRecord>(db, 'SELECT data FROM tenants WHERE slug = $1', [slug]),
     async insert(tenant) { await db.query('INSERT INTO tenants (data) VALUES ($1::jsonb)', [json(tenant)]); },
-    async update(id, changes) { await db.query('UPDATE tenants SET data = data || $2::jsonb WHERE id = $1', [id, json(changes)]); }
+    async update(id, changes) { await db.query('UPDATE tenants SET data = data || $2::jsonb WHERE id = $1', [id, json(changes)]); },
+    async delete(id) { await db.query('DELETE FROM tenants WHERE id = $1', [id]); }
+  };
+}
+
+/** Every tenant-owned table, each before the tables it references, so deleting in this order never breaks a reference. */
+export const TENANT_TABLES_IN_DELETE_ORDER = [
+  'tenant_sessions', 'tenant_invites', 'access_passes', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
+  'orientation_requests', 'maintenance_tickets', 'facility_assets', 'classes', 'rooms', 'instructors', 'tenant_users', 'members',
+  'locations', 'tenant_settings'
+];
+
+function tenantDataRepository(on: TenantScope): TenantDataRepository {
+  return {
+    async deleteAll(ctx) {
+      for (const table of TENANT_TABLES_IN_DELETE_ORDER) await on(ctx).query(`DELETE FROM ${table} WHERE tenant_id = $1`, []);
+    }
   };
 }
 
@@ -491,6 +508,7 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
   const on: TenantScope = (ctx) => ({ query: (sql, params = []) => query(ctx.tenantId, sql, [ctx.tenantId, ...params]) });
   return {
     tenants: tenantRepository(platform),
+    tenantData: tenantDataRepository(on),
     plans: planRepository(platform),
     usage: tenantUsageRepository(on),
     platformUsers: platformUserRepository(platform),

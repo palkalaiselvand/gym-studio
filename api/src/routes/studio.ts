@@ -27,7 +27,6 @@ export async function getStudioDetails(req: Request, res: Response) {
   }
 }
 
-router.get('/', getStudioDetails);
 
 // PUT /api/studio - Update studio information
 router.put('/', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {

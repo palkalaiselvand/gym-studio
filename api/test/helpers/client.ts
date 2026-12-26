@@ -79,7 +79,7 @@ export class ApiClient {
   }
 
   async login(email: string, password: string): Promise<ApiResponse> {
-    return this.post('/api/auth/login', { email, password });
+    return this.post('/api/public/t/studio/auth/login', { email, password });
   }
 }
 

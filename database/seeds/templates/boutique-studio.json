@@ -1,0 +1,11 @@
+{
+  "id": "boutique-studio",
+  "version": 1,
+  "name": "Boutique studio, single location",
+  "description": "One studio with its classes, members at every stage of membership, equipment, and open maintenance tickets.",
+  "source": "demo",
+  "anchorDate": "2026-12-14",
+  "locations": [
+    { "name": "Main studio", "timezone": "Asia/Kolkata" }
+  ]
+}

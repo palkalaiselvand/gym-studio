@@ -6,7 +6,7 @@ import { freePort, startServer, type TestServer } from '../helpers/server.js';
 
 /** A failed sign-in as nginx would forward it: the last X-Forwarded-For entry is the address nginx saw. */
 async function failedSignIn(server: TestServer, forwardedFor: string): Promise<number> {
-  const response = await fetch(`${server.baseUrl}/api/auth/login`, {
+  const response = await fetch(`${server.baseUrl}/api/public/t/studio/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': forwardedFor },
     body: JSON.stringify({ email: 'nobody@suite.test', password: 'wrong-password-123' })
@@ -31,7 +31,7 @@ describe('configured deployment settings', () => {
   });
 
   it('assigns new accounts to STUDIO_ID', async () => {
-    const response = await new ApiClient(server.baseUrl).post('/api/enrollments', enrollmentBody());
+    const response = await new ApiClient(server.baseUrl).post('/api/public/t/studio/enrollments', enrollmentBody());
     expect(response.status).toBe(201);
     expect(response.body.data.user.studioId).toBe('suite-studio');
   });
@@ -56,7 +56,7 @@ describe('configured deployment settings', () => {
   });
 
   it('answers a preflight with CORS headers only for UI_ORIGINS', async () => {
-    const preflight = (origin: string) => fetch(`${server.baseUrl}/api/auth/login`, {
+    const preflight = (origin: string) => fetch(`${server.baseUrl}/api/public/t/studio/auth/login`, {
       method: 'OPTIONS',
       headers: { Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type' }
     });

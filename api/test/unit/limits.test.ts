@@ -117,7 +117,7 @@ describe('locations', () => {
   });
 
   it('start with the main one, which holds the studio record\'s contact details', async () => {
-    const studio = (await admin.get('/api/studio')).body.data;
+    const studio = (await admin.get('/api/public/t/studio/studio')).body.data;
     const [main, ...others] = await list();
     expect(others).toEqual([]);
     expect(main).toMatchObject({ name: 'Main location', timezone: 'Asia/Kolkata', address: studio.address, phone: studio.phone, hours: studio.hours, isMain: true });
@@ -125,7 +125,7 @@ describe('locations', () => {
     const response = await admin.patch(`${LOCATIONS}/${main.id}`, { name: 'Head office', phone: '000 111 2222' });
     expect(response.status, response.text).toBe(200);
     expect(response.body.data).toEqual({ ...main, name: 'Head office', phone: '000 111 2222' });
-    expect((await admin.get('/api/studio')).body.data.phone).toBe('000 111 2222');
+    expect((await admin.get('/api/public/t/studio/studio')).body.data.phone).toBe('000 111 2222');
     // Editing the studio record keeps the name and time zone.
     expect((await admin.put('/api/studio', { phone: main.phone })).status).toBe(200);
     expect(await list()).toEqual([{ ...main, name: 'Head office' }]);
