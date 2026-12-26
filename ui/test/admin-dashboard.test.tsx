@@ -296,3 +296,18 @@ describe('facility work', () => {
     expect(summary.mock.calls.length).toBe(loads + 1);
   });
 });
+
+describe('loyalty and perks', () => {
+  it('opens for every staff role and closes again', async () => {
+    vi.spyOn(apiService, 'getPerks').mockResolvedValue([]);
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Loyalty & perks' }));
+    expect(await screen.findByText('There are no perks yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Check a coupon' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide loyalty' }));
+    expect(screen.queryByText('There are no perks yet.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Loyalty & perks' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByText('There are no perks yet.')).not.toBeInTheDocument();
+  });
+});

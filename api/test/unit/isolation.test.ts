@@ -110,6 +110,15 @@ const ROUTES: Record<string, string> = {
   'GET /api/public/t/:slug/enrollments/plans': 'public: the same catalog for every tenant until 6.4',
   'GET /api/public/t/:slug/enrollments/waiver': 'public: the same waiver for every tenant until 6.4',
   'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)',
+  'GET /api/public/t/:slug/referrals/:code': 'loyalty: A\'s code is not valid at B',
+  'GET /api/loyalty/me': 'loyalty: B\'s member sees only their own points',
+  'GET /api/loyalty/perks': 'loyalty: B sees none of A\'s perks',
+  'POST /api/loyalty/perks': 'loyalty: adds to B\'s catalog only (loyalty.test.ts)',
+  'PUT /api/loyalty/perks/:id': 'loyalty: 404 for A\'s perk',
+  'POST /api/loyalty/perks/:id/redeem': 'loyalty: 404 for A\'s perk',
+  'POST /api/loyalty/coupons/check': 'loyalty: 404 for A\'s coupon code',
+  'GET /api/loyalty/members/:id': 'loyalty: 404 for A\'s member',
+  'POST /api/loyalty/members/:id/adjust': 'loyalty: 404 for A\'s member',
   'POST /api/platform/auth/login': 'platform: the vendor\'s accounts, no tenant data (platform-auth.test.ts)',
   'GET /api/platform/auth/me': 'platform: refuses tenant sessions; answers for the platform account (platform-auth.test.ts)',
   'POST /api/platform/auth/logout': 'platform: refuses tenant sessions; ends the platform session (platform-auth.test.ts)',
@@ -337,6 +346,36 @@ function isolationCases(): void {
     expect((await repos.maintenanceTickets.findById(server.ctx, aTicketId))!.status).toBe('Open');
     expect((await repos.orientationRequests.findPending(server.ctx, aOrientationId))).not.toBeNull();
     expect(await repos.classBookings.findForMember(server.ctx, aMember.memberId, A_CLASS)).not.toBeNull();
+  });
+
+  it('keeps loyalty apart: B neither sees nor uses A\'s perks, coupons, codes, and members\' points', async () => {
+    const perkId = `PRK-A-${Math.random()}`;
+    await repos.perks.insert(server.ctx, {
+      id: perkId, merchantName: 'A coffee', category: 'Coffee', offer: 'Free', benefit: '', pointsCost: 0, validDays: 30, limitPerMember: null,
+      active: true, createdAt: new Date().toISOString()
+    });
+    const aCode = (await aMember.client.get('/api/loyalty/me')).body.data.referralCode;
+    const coupon = (await aMember.client.post(`/api/loyalty/perks/${perkId}/redeem`)).body.data;
+    expect(coupon.code).toBeDefined();
+
+    expect((await new ApiClient(server.baseUrl).get(`${B}/referrals/${aCode}`)).body.data).toEqual({ valid: false });
+    expect(noneOf((await bStaff.get('/api/loyalty/perks')).body.data, new Set([perkId]))).toEqual([]);
+    expect((await bMember.get('/api/loyalty/me')).body.data.memberId).toBe(bMemberId);
+    const perk = { merchantName: 'B', category: 'Coffee', offer: 'B', pointsCost: 0, validDays: 30, limitPerMember: null };
+    const cases: Array<[ApiClient, string, string, unknown?]> = [
+      [bAdmin, 'PUT', `/api/loyalty/perks/${perkId}`, perk],
+      [bMember, 'POST', `/api/loyalty/perks/${perkId}/redeem`],
+      [bStaff, 'POST', '/api/loyalty/coupons/check', { code: coupon.code }],
+      [bStaff, 'GET', `/api/loyalty/members/${aMember.memberId}`],
+      [bAdmin, 'POST', `/api/loyalty/members/${aMember.memberId}/adjust`, { points: 5, note: 'From B' }]
+    ];
+    for (const [client, method, route, body] of cases) {
+      const response = await client.request(method, route, body);
+      expect([404, 403], `${method} ${route}: ${response.text}`).toContain(response.status);
+      if (method !== 'PUT') expect(response.status, `${method} ${route}: ${response.text}`).toBe(404);
+    }
+    expect((await repos.perkCoupons.findById(server.ctx, coupon.id))!.usedAt).toBeNull();
+    expect((await repos.perks.findById(server.ctx, perkId))!.merchantName).toBe('A coffee');
   });
 
   it('keeps facility depth apart: B\'s staff neither see nor change A\'s assets, schedules, and cleaning rounds', async () => {

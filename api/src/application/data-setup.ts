@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { hashPassword } from '../auth.js';
 import { readBootstrapAdmin, readBootstrapPlatformAdmin, readSeedProfile, type SeedProfile } from '../config.js';
-import type { Member, StudioDetails } from '../types.js';
+import type { Member } from '../types.js';
+import { seededPerk, type StudioSeed } from './loyalty.js';
 import { NO_OVERRIDES } from './plans.js';
 import { auditEvent } from './platform.js';
 import { rosterFromClasses } from './schedule.js';
@@ -128,13 +129,18 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
 
   if (fs.existsSync(membersSeedPath)) {
     const membersList: Member[] = JSON.parse(fs.readFileSync(membersSeedPath, 'utf-8'));
+    // Records that name a member go first.
+    await repos.loyaltyEntries.deleteAll(ctx);
+    await repos.perkCoupons.deleteAll(ctx);
+    await repos.referralCodes.deleteAll(ctx);
+    await repos.referrals.deleteAll(ctx);
     await repos.members.deleteAll(ctx);
     await repos.members.insertMany(ctx, membersList);
     log.info('Seeded the members', { count: membersList.length });
   }
 
   if (fs.existsSync(studioSeedPath)) {
-    const { classes, ...studioData }: StudioDetails = JSON.parse(fs.readFileSync(studioSeedPath, 'utf-8'));
+    const { classes, perks = [], ...studioData }: StudioSeed = JSON.parse(fs.readFileSync(studioSeedPath, 'utf-8'));
 
     // Records that name a location go before the locations, and come back after the main location.
     await repos.classSubstitutions.deleteAll(ctx);
@@ -156,6 +162,10 @@ export async function seedDefaultData(ctx: TenantContext, repos: Repositories): 
       await repos.maintenanceTickets.insertMany(ctx, atMainLocation(studioData.maintenanceTickets));
       log.info('Seeded the maintenance tickets', { count: studioData.maintenanceTickets.length });
     }
+
+    await repos.perkCoupons.deleteAll(ctx);
+    await repos.perks.deleteAll(ctx);
+    for (const perk of perks) await repos.perks.insert(ctx, seededPerk(perk, new Date().toISOString()));
 
     if (classes && classes.length > 0) {
       const roster = rosterFromClasses(classes, locationId);

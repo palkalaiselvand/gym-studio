@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Router, type Request, type Response } from 'express';
 import { recordCheckIn } from '../attendance.js';
+import { awardCheckIn } from '../application/loyalty.js';
 import { hasStudioAccess } from '../membership.js';
 import { repositories } from '../application/persistence.js';
 import type { TenantContext } from '../application/tenancy.js';
@@ -127,6 +128,7 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
 
     const updated = recordCheckIn(member, 'Verified QR studio access');
     await members.save(ctx, updated);
+    await awardCheckIn(ctx, repositories(), member.id);
     return res.json({
       success: true,
       data: { accessGranted: true, memberId: member.id, memberName: member.name }

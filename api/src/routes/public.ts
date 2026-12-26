@@ -12,6 +12,7 @@ import { getPublicBranding } from './branding.js';
 import { listClasses } from './classes.js';
 import { enroll, getWaiver, listPlans } from './enrollments.js';
 import { listAssets } from './facility.js';
+import { checkReferralCode } from './enrollments.js';
 import { getStudioDetails } from './studio.js';
 import { respondToError } from '../http/errors.js';
 import { setLogField } from '../logger.js';
@@ -69,5 +70,6 @@ router.get('/facility/assets', listAssets);
 router.get('/enrollments/plans', listPlans);
 router.get('/enrollments/waiver', getWaiver);
 router.post('/enrollments', sessionOfThisTenant, enroll);
+router.get('/referrals/:code', checkReferralCode);
 
 export default router;

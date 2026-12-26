@@ -3,6 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { memberForViewer } from '../application/member-view.js';
 import { repositories, unitOfWork } from '../application/persistence.js';
 import { claimMember } from '../application/plans.js';
+import { newReferral, normalizedCode, referrerFor } from '../application/loyalty.js';
 import { createMemberAccount, startSession, tenantContext } from '../auth.js';
 import { formatMoney, getBranding } from '../branding.js';
 import type { Member, MembershipTier } from '../types.js';
@@ -79,6 +80,18 @@ export function getWaiver(_req: Request, res: Response) {
 }
 
 
+/** GET /api/public/t/{slug}/referrals/{code}: whether a referral code can be used to join, and nothing about its member. */
+export async function checkReferralCode(req: Request, res: Response) {
+  try {
+    const ctx = tenantContext(req);
+    const record = await repositories().referralCodes.findById(ctx, normalizedCode(String(req.params.code)));
+    const referrer = record && await repositories().members.findById(ctx, record.memberId);
+    res.json({ success: true, data: { valid: referrer?.membership.status === 'active' } });
+  } catch (error) {
+    respondToError(req, res, error, 'The referral code could not be checked');
+  }
+}
+
 export async function enroll(req: Request, res: Response) {
   try {
     if (req.authUser && req.authUser.role !== 'admin' && req.authUser.role !== 'staff') {
@@ -100,6 +113,7 @@ export async function enroll(req: Request, res: Response) {
     if (await repositories().users.findByEmail(ctx, normalizedEmail)) {
       return res.status(409).json({ success: false, error: EMAIL_TAKEN });
     }
+    const referrerId = enrollment.referralCode ? await referrerFor(ctx, repositories(), enrollment.referralCode, { email: normalizedEmail, phone }) : null;
 
     const matchingPhone = normalizedPhone(phone);
     const possibleDuplicates = existingMembers.filter((member) =>
@@ -173,6 +187,7 @@ export async function enroll(req: Request, res: Response) {
       await claimMember(ctx, repos);
       const createdUserId = await createMemberAccount(ctx, repos.users, normalizedEmail, password, memberId);
       await repos.members.insert(ctx, member);
+      if (referrerId) await repos.referrals.insert(ctx, newReferral(referrerId, memberId, signedAt));
       await repos.enrollments.insert(ctx, {
         id,
         memberId,

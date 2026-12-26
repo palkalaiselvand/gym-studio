@@ -57,6 +57,7 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
   const [signerName, setSignerName] = useState('');
   const [guardianName, setGuardianName] = useState('');
   const [guardianSignature, setGuardianSignature] = useState('');
+  const [referralCode, setReferralCode] = useState('');
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [result, setResult] = useState<EnrollmentResult | null>(null);
@@ -127,7 +128,8 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
       waiverAccepted,
       contractAccepted,
       signerName,
-      ...(isMinor ? { guardianName, guardianSignature } : {})
+      ...(isMinor ? { guardianName, guardianSignature } : {}),
+      ...(referralCode.trim() ? { referralCode: referralCode.trim() } : {})
     };
     try {
       const saved = await apiService.submitEnrollment(submission);
@@ -214,6 +216,7 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
                 <label className="form-group"><span className="form-label">Create password * (12+ characters)</span><input className="form-input" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={password} onChange={(event) => setPassword(event.target.value)} required /></label>
                 <label className="form-group"><span className="form-label">Confirm password *</span><input className="form-input" type="password" autoComplete="new-password" minLength={12} maxLength={128} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required />{confirmPassword && password !== confirmPassword && <small className="enrollment-error">Passwords do not match.</small>}</label>
               </div>
+              <label className="form-group"><span className="form-label">Referral code (if a member invited you)</span><input className="form-input" value={referralCode} onChange={(event) => setReferralCode(event.target.value)} maxLength={40} /></label>
               <label className="form-group enrollment-start-date"><span className="form-label">Requested membership start date *</span><input className="form-input" type="date" min={today} value={startDate} onChange={(event) => { invalidateContractSignature(); setStartDate(event.target.value); }} required /></label>
               {isMinor && (
                 <div className="enrollment-guardian">

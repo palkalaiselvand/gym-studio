@@ -26,9 +26,11 @@ import type {
   InstructorRepository,
   MaintenanceTicketRepository,
   MemberRepository,
+  MemberRecordRepository,
   OrientationRequestRepository,
   Persistence,
   RecordRepository,
+  ReferralCodeRecord,
   Repositories,
   RoomRepository,
   SessionRecord,
@@ -59,10 +61,14 @@ import type {
   HygieneArea,
   HygieneLog,
   Instructor,
+  LoyaltyEntry,
   MaintenanceSchedule,
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  Perk,
+  PerkCoupon,
+  Referral,
   Plan,
   PlatformAuditEvent,
   Room,
@@ -250,7 +256,12 @@ function tenantTables(refusal?: string) {
     orientationRequests: new Table<OrientationRequest>('orientation request', 'id', [], refusal),
     maintenanceSchedules: new Table<MaintenanceSchedule>('maintenance schedule', 'id', [], refusal),
     hygieneAreas: new Table<HygieneArea>('hygiene area', 'id', [['name', (row) => `${row.locationId}:${row.name.toLowerCase()}`]], refusal),
-    hygieneLogs: new Table<HygieneLog>('hygiene log', 'id', [], refusal)
+    hygieneLogs: new Table<HygieneLog>('hygiene log', 'id', [], refusal),
+    perks: new Table<Perk>('perk', 'id', [], refusal),
+    loyaltyEntries: new Table<LoyaltyEntry>('loyalty entry', 'id', [], refusal),
+    perkCoupons: new Table<PerkCoupon>('perk coupon', 'id', [['code', (row) => row.code]], refusal),
+    referralCodes: new Table<ReferralCodeRecord>('referral code', 'id', [['memberId', (row) => row.memberId]], refusal),
+    referrals: new Table<Referral>('referral', 'id', [['referredId', (row) => row.referredId]], refusal)
   };
 }
 
@@ -770,26 +781,45 @@ function orientationRequestRepository(tables: TablesFor, journal: Journal): Orie
   };
 }
 
-/** A kind of record that belongs to one location and needs only list, find, insert, save, and delete. */
-function recordRepository<T extends { id: string; locationId: string }>(
-  tables: TablesFor, journal: Journal, pick: (all: TenantTables) => Table<T>, label: string
+/**
+ * A kind of record that needs only list, find, insert, save, and delete. `check` is what PostgreSQL checks on every
+ * row written, beyond the keys and references every write is checked for.
+ */
+function recordRepository<T extends { id: string }>(
+  tables: TablesFor, journal: Journal, pick: (all: TenantTables) => Table<T>, check: (all: TenantTables, record: T) => void
 ): RecordRepository<T> {
   return {
     async list(ctx) { return pick(tables(ctx)).all(); },
     async findById(ctx, id) { return pick(tables(ctx)).get(id); },
     async insert(ctx, record) {
       const all = tables(ctx);
-      located(all, record, label);
+      check(all, record);
       pick(all).insert(record.id, record, journal);
     },
     async save(ctx, record) {
       const all = tables(ctx);
       pick(all).update(record.id, () => {
-        located(all, record, label);
+        check(all, record);
         return record;
       }, journal);
     },
+    async delete(ctx, id) { return pick(tables(ctx)).delete(id, journal); },
     async deleteAll(ctx) { pick(tables(ctx)).deleteWhere(() => true, journal); }
+  };
+}
+
+/** Records at one location: PostgreSQL refuses a location that is not the tenant's. */
+const atLocation = (label: string) => <T extends { locationId?: string }>(all: TenantTables, record: T): void => located(all, record, label);
+/** Records with no check beyond their keys and references. */
+const unchecked = (): void => undefined;
+
+function memberRecordRepository<T extends { id: string; memberId: string }>(
+  tables: TablesFor, journal: Journal, pick: (all: TenantTables) => Table<T>
+): MemberRecordRepository<T> {
+  return {
+    ...recordRepository(tables, journal, pick, unchecked),
+    async listForMember(ctx, memberId) { return pick(tables(ctx)).find((row) => row.memberId === memberId); },
+    async deleteForMember(ctx, memberId) { pick(tables(ctx)).deleteWhere((row) => row.memberId === memberId, journal); }
   };
 }
 
@@ -810,7 +840,13 @@ const REFERENCES = [
   ['classSubstitutions', 'instructorId', 'instructors'],
   ['classSubstitutions', 'substituteId', 'instructors'],
   ['maintenanceSchedules', 'assetId', 'facilityAssets'],
-  ['hygieneLogs', 'areaId', 'hygieneAreas']
+  ['hygieneLogs', 'areaId', 'hygieneAreas'],
+  ['loyaltyEntries', 'memberId', 'members'],
+  ['perkCoupons', 'memberId', 'members'],
+  ['perkCoupons', 'perkId', 'perks'],
+  ['referralCodes', 'memberId', 'members'],
+  ['referrals', 'referrerId', 'members'],
+  ['referrals', 'referredId', 'members']
 ] as const;
 
 /** The tenant's broken references, one "<table>.<field> <value>" per referring row. A missing value refers to nothing. */
@@ -916,9 +952,14 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     facilityAssets: facilityAssetRepository(tables, journal),
     maintenanceTickets: maintenanceTicketRepository(tables, journal),
     orientationRequests: orientationRequestRepository(tables, journal),
-    maintenanceSchedules: recordRepository(tables, journal, (all) => all.maintenanceSchedules, 'maintenance schedule'),
-    hygieneAreas: recordRepository(tables, journal, (all) => all.hygieneAreas, 'hygiene area'),
-    hygieneLogs: recordRepository(tables, journal, (all) => all.hygieneLogs, 'hygiene log')
+    maintenanceSchedules: recordRepository(tables, journal, (all) => all.maintenanceSchedules, atLocation('maintenance schedule')),
+    hygieneAreas: recordRepository(tables, journal, (all) => all.hygieneAreas, atLocation('hygiene area')),
+    hygieneLogs: recordRepository(tables, journal, (all) => all.hygieneLogs, atLocation('hygiene log')),
+    perks: recordRepository(tables, journal, (all) => all.perks, unchecked),
+    loyaltyEntries: memberRecordRepository(tables, journal, (all) => all.loyaltyEntries),
+    perkCoupons: memberRecordRepository(tables, journal, (all) => all.perkCoupons),
+    referralCodes: memberRecordRepository(tables, journal, (all) => all.referralCodes),
+    referrals: recordRepository(tables, journal, (all) => all.referrals, unchecked)
   };
 }
 

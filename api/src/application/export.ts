@@ -27,6 +27,11 @@ const IN_EXPORT: Record<TenantCollection, { key: string } | { excluded: string }
   maintenanceSchedules: { key: 'maintenanceSchedules' },
   hygieneAreas: { key: 'hygieneAreas' },
   hygieneLogs: { key: 'hygieneLogs' },
+  perks: { key: 'perks' },
+  loyaltyEntries: { key: 'loyaltyEntries' },
+  perkCoupons: { key: 'perkCoupons' },
+  referralCodes: { key: 'referralCodes' },
+  referrals: { key: 'referrals' },
   // Settings become the studio profile, branding, and setup progress; the access-pass signing key stays out.
   settings: { key: 'settings' },
   sessions: { excluded: 'sessions' },

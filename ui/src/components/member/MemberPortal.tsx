@@ -19,6 +19,7 @@ import {
 import type { Member, StudioDetails } from '../../types';
 import { DigitalPassCard } from './DigitalPassCard';
 import { StudioDetailsView } from './StudioDetailsView';
+import { LoyaltyPanel } from './LoyaltyPanel';
 import { LiveClassSchedule } from './LiveClassSchedule';
 import { EditProfileModal } from './EditProfileModal';
 import { MembershipLifecyclePanel } from './MembershipLifecyclePanel';
@@ -43,7 +44,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
   onToast
 }) => {
   const { money } = useBranding();
-  const [activeTab, setActiveTab] = useState<'profile' | 'studio' | 'classes' | 'orientation' | 'rules'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'studio' | 'classes' | 'points' | 'orientation' | 'rules'>('profile');
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [bookedClassIds, setBookedClassIds] = useState<string[]>([]);
   const [waitlistedClassIds, setWaitlistedClassIds] = useState<string[]>([]);
@@ -169,6 +170,14 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
         >
           <Calendar size={18} />
           <span>Class Schedule & Booking</span>
+        </button>
+
+        <button
+          className={`tab-btn ${activeTab === 'points' ? 'active' : ''}`}
+          onClick={() => setActiveTab('points')}
+        >
+          <Award size={18} />
+          <span>Points & Perks</span>
         </button>
 
         <button
@@ -473,6 +482,8 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
           />
         </div>
       )}
+
+      {activeTab === 'points' && <LoyaltyPanel onToast={onToast} />}
 
       {activeTab === 'orientation' && (
         <OrientationRequestPanel memberId={member.id} onToast={onToast} />

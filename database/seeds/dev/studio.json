@@ -216,7 +216,7 @@
       "accessHours": "Mon–Sun · 5:00 AM–10:00 PM"
     }
   ],
-  "merchantPerks": [
+  "perks": [
     {
       "id": "PERK-101",
       "merchantName": "Ridge & Root Coffee",
@@ -224,7 +224,8 @@
       "offer": "Free oat milk upgrade",
       "benefit": "One complimentary beverage add-on with any purchase",
       "pointsCost": 75,
-      "validFor": "30 days"
+      "validDays": 30,
+      "limitPerMember": 1
     },
     {
       "id": "PERK-102",
@@ -233,15 +234,8 @@
       "offer": "Infrared sauna pass",
       "benefit": "30-minute recovery session for members with a training streak",
       "pointsCost": 120,
-      "validFor": "60 days"
+      "validDays": 60,
+      "limitPerMember": 1
     }
-  ],
-  "loyaltySummary": {
-    "currentPoints": 1480,
-    "streakDays": 18,
-    "activeChallenges": 2,
-    "challengeTitle": "Strongest Week",
-    "referralCode": "GYM-ROAM",
-    "referralsThisMonth": 3
-  }
+  ]
 }

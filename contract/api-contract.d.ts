@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '2.1';
+export type ApiContractVersion = '3.0';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -237,6 +237,8 @@ export interface EnrollmentSubmission {
   password: string;
   guardianName?: string;
   guardianSignature?: string;
+  /** Another member's referral code (#74). */
+  referralCode?: string;
 }
 
 export interface EnrollmentResult {
@@ -438,23 +440,108 @@ export interface PartnerGym {
   accessHours: string;
 }
 
-export interface MerchantPerk {
+export type PerkCategory = 'Coffee' | 'Recovery' | 'Retail' | 'Nutrition';
+
+/**
+ * A perk members buy with loyalty points (#74, Pillar 6 Epics 6.2 and 6.3): an offer of a local merchant or of the
+ * studio. Staff keep the catalog; it is no longer part of the studio record.
+ */
+export interface Perk {
   id: string;
   merchantName: string;
-  category: 'Coffee' | 'Recovery' | 'Retail' | 'Nutrition';
+  category: PerkCategory;
   offer: string;
   benefit: string;
   pointsCost: number;
-  validFor: string;
+  /** How long a coupon is good for after it is issued, in days. */
+  validDays: number;
+  /** How many coupons one member may take; null for no limit. */
+  limitPerMember: number | null;
+  active: boolean;
+  createdAt: string;
 }
 
-export interface LoyaltySummary {
-  currentPoints: number;
-  streakDays: number;
-  activeChallenges: number;
-  challengeTitle: string;
+/** POST /api/loyalty/perks and PUT /api/loyalty/perks/{id}. */
+export interface PerkDetails {
+  merchantName: string;
+  category: PerkCategory;
+  offer: string;
+  benefit: string;
+  pointsCost: number;
+  validDays: number;
+  limitPerMember: number | null;
+  /** Only on an edit; a new perk is active. */
+  active?: boolean;
+}
+
+export type LoyaltyActivity = 'check-in' | 'referral' | 'redemption' | 'adjustment';
+
+/** One change to a member's points. A member's balance is the sum of their entries. */
+export interface LoyaltyEntry {
+  id: string;
+  memberId: string;
+  activity: LoyaltyActivity;
+  /** Positive when earned, negative when spent or taken off. */
+  points: number;
+  at: string;
+  note: string;
+}
+
+/** A single-use coupon a member bought with points; the merchant or front desk checks its code once. */
+export interface PerkCoupon {
+  id: string;
+  memberId: string;
+  perkId: string;
+  /** The perk as it was when the coupon was issued. */
+  merchantName: string;
+  offer: string;
+  pointsCost: number;
+  code: string;
+  issuedAt: string;
+  expiresAt: string;
+  usedAt: string | null;
+}
+
+/**
+ * A member who joined with another member's referral code (Epic 6.4). It converts, and both members get points,
+ * when the new member's membership is activated within 30 days of joining.
+ */
+export interface Referral {
+  id: string;
+  referrerId: string;
+  referredId: string;
+  status: 'pending' | 'converted' | 'expired';
+  createdAt: string;
+  convertedAt?: string;
+}
+
+/** GET /api/loyalty/me, and GET /api/loyalty/members/{id} for staff. */
+export interface MemberLoyalty {
+  memberId: string;
+  points: number;
+  /** Weeks in a row, Monday to Sunday, with at least one check-in, up to this week or the last. */
+  streakWeeks: number;
+  /** The streak ends unless the member checks in this week. */
+  streakAtRisk: boolean;
   referralCode: string;
-  referralsThisMonth: number;
+  referralsConverted: number;
+  referralsPending: number;
+  /** The latest first, at most 50. */
+  entries: LoyaltyEntry[];
+  /** The latest first. */
+  coupons: PerkCoupon[];
+}
+
+/** POST /api/loyalty/coupons/check: a coupon that was good, now used. */
+export interface CouponCheck {
+  coupon: PerkCoupon;
+  memberName: string;
+}
+
+/** POST /api/loyalty/members/{id}/adjust */
+export interface PointsAdjustment {
+  points: number;
+  note: string;
 }
 
 export type FacilityAssetCategory = 'Cardio' | 'Strength' | 'Recovery' | 'Infrastructure' | 'Access Control';
@@ -673,8 +760,6 @@ export interface StudioDetails {
   announcements: StudioAnnouncement[];
   rules: string[];
   partnerGyms?: PartnerGym[];
-  merchantPerks?: MerchantPerk[];
-  loyaltySummary?: LoyaltySummary;
   facilityAssets?: FacilityAsset[];
   maintenanceTickets?: MaintenanceTicket[];
 }

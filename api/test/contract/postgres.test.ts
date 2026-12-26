@@ -201,8 +201,9 @@ if (!url) {
       expect(keys.map((key) => key.name)).toEqual([
         'access_passes_member_fk', 'class_bookings_class_fk', 'class_bookings_member_fk', 'class_substitutions_class_fk',
         'class_substitutions_instructor_fk', 'class_substitutions_substitute_fk', 'class_waitlist_class_fk',
-        'class_waitlist_member_fk', 'classes_instructor_fk', 'hygiene_logs_area_fk', 'maintenance_schedules_asset_fk',
-        'maintenance_tickets_asset_fk', 'orientation_requests_member_fk'
+        'class_waitlist_member_fk', 'classes_instructor_fk', 'hygiene_logs_area_fk', 'loyalty_entries_member_fk', 'maintenance_schedules_asset_fk',
+        'maintenance_tickets_asset_fk', 'orientation_requests_member_fk', 'perk_coupons_member_fk', 'perk_coupons_perk_fk',
+        'referral_codes_member_fk', 'referrals_referred_fk', 'referrals_referrer_fk'
       ]);
       for (const key of keys) {
         expect(key.deferred).toBe(true);
@@ -365,8 +366,9 @@ if (!url) {
       expect([...TENANT_TABLES_IN_DELETE_ORDER].sort()).toEqual(tenantOwned.map((table) => table.name));
       expect(tenantOwned.map((table) => table.name)).toEqual([
         'access_passes', 'class_bookings', 'class_substitutions', 'class_waitlist', 'classes', 'enrollments', 'facility_assets',
-        'hygiene_areas', 'hygiene_logs', 'instructors', 'locations', 'maintenance_schedules', 'maintenance_tickets', 'members',
-        'orientation_requests', 'rooms', 'tenant_invites', 'tenant_sessions', 'tenant_settings', 'tenant_users'
+        'hygiene_areas', 'hygiene_logs', 'instructors', 'locations', 'loyalty_entries', 'maintenance_schedules', 'maintenance_tickets', 'members',
+        'orientation_requests', 'perk_coupons', 'perks', 'referral_codes', 'referrals', 'rooms', 'tenant_invites', 'tenant_sessions',
+        'tenant_settings', 'tenant_users'
       ]);
       // Every table the repositories use, including any a later migration adds, follows the rules: all four
       // statements, except on the platform tables, which get only the ones the adapter runs.

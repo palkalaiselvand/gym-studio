@@ -34,12 +34,16 @@ import type {
   HygieneLog,
   Instructor,
   InviteRole,
+  LoyaltyEntry,
   MaintenanceSchedule,
   MaintenanceTicket,
   Member,
   OrientationRequest,
+  Perk,
+  PerkCoupon,
   PlanCode,
   PlanOverrides,
+  Referral,
   Room,
   SetupProgress,
   StudioClass,
@@ -197,7 +201,7 @@ export interface TenantRepository {
 export const TENANT_COLLECTIONS = [
   'members', 'locations', 'classes', 'classBookings', 'classWaitlist', 'rooms', 'instructors', 'classSubstitutions', 'enrollments',
   'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests',
-  'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs'
+  'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'perks', 'loyaltyEntries', 'perkCoupons', 'referralCodes', 'referrals'
 ] as const;
 export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
 
@@ -472,7 +476,22 @@ export interface RecordRepository<T extends { id: string }> {
   insert(ctx: TenantContext, record: T): Promise<void>;
   /** Replaces the stored record that has the same id; does nothing when there is none. */
   save(ctx: TenantContext, record: T): Promise<void>;
+  /** False when there was none. */
+  delete(ctx: TenantContext, id: string): Promise<boolean>;
   deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/** Records that each belong to one member, and go when the member does. */
+export interface MemberRecordRepository<T extends { id: string; memberId: string }> extends RecordRepository<T> {
+  listForMember(ctx: TenantContext, memberId: string): Promise<T[]>;
+  deleteForMember(ctx: TenantContext, memberId: string): Promise<void>;
+}
+
+/** A member's referral code (#74): the code is the id. */
+export interface ReferralCodeRecord {
+  id: string;
+  memberId: string;
+  createdAt: string;
 }
 
 export interface MaintenanceTicketRepository {
@@ -539,6 +558,16 @@ export interface Repositories extends PlatformRepositories {
   hygieneAreas: RecordRepository<HygieneArea>;
   /** Each names one of the areas. */
   hygieneLogs: RecordRepository<HygieneLog>;
+  /** The perk catalog (#74). */
+  perks: RecordRepository<Perk>;
+  /** Each member's points, one entry per change. */
+  loyaltyEntries: MemberRecordRepository<LoyaltyEntry>;
+  /** Codes are unique. Each names its member and its perk. */
+  perkCoupons: MemberRecordRepository<PerkCoupon>;
+  /** One per member. */
+  referralCodes: MemberRecordRepository<ReferralCodeRecord>;
+  /** At most one per referred member; each names both members. */
+  referrals: RecordRepository<Referral>;
 }
 
 // ---------------------------------------------------------------------------------------------------

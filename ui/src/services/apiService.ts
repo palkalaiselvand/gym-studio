@@ -8,8 +8,14 @@ import type {
   ClassDetails,
   ClassPlan,
   ClassSubstitution,
+  CouponCheck,
   FacilityAsset,
   FacilityAssetDetails,
+  MemberLoyalty,
+  Perk,
+  PerkCoupon,
+  PerkDetails,
+  PointsAdjustment,
   HygieneAreaDetails,
   HygieneAreaStatus,
   HygieneBoard,
@@ -472,6 +478,17 @@ export const apiService = {
   updateHygieneArea: (id: string, details: HygieneAreaDetails): Promise<HygieneAreaStatus> =>
     sendJson('PUT', `/facility/hygiene/areas/${encodeURIComponent(id)}`, details),
   logHygieneClean: (request: HygieneLogRequest): Promise<HygieneLog> => sendJson('POST', '/facility/hygiene/logs', request),
+
+  // Loyalty and perks (#74).
+  getMyLoyalty: (): Promise<MemberLoyalty> => getJson('/loyalty/me'),
+  getPerks: (): Promise<Perk[]> => getJson('/loyalty/perks'),
+  createPerk: (details: PerkDetails): Promise<Perk> => sendJson('POST', '/loyalty/perks', details),
+  updatePerk: (id: string, details: PerkDetails): Promise<Perk> => sendJson('PUT', `/loyalty/perks/${encodeURIComponent(id)}`, details),
+  redeemPerk: (id: string): Promise<PerkCoupon> => sendJson('POST', `/loyalty/perks/${encodeURIComponent(id)}/redeem`, {}),
+  checkCoupon: (code: string): Promise<CouponCheck> => sendJson('POST', '/loyalty/coupons/check', { code }),
+  getMemberLoyalty: (memberId: string): Promise<MemberLoyalty> => getJson(`/loyalty/members/${encodeURIComponent(memberId)}`),
+  adjustPoints: (memberId: string, adjustment: PointsAdjustment): Promise<MemberLoyalty> =>
+    sendJson('POST', `/loyalty/members/${encodeURIComponent(memberId)}/adjust`, adjustment),
 
   async downloadCustomerExport(): Promise<Blob> {
     return this.downloadAdminFile('/support/export');

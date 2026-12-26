@@ -91,7 +91,8 @@ export const enrollmentSchema = object({
   signerName: z.string(SIGNER_MESSAGE).trim(),
   channel: z.enum(['WEB', 'MOBILE_APP', 'KIOSK', 'SALES_REP', 'AGGREGATOR_HANDOFF'], 'Select a supported enrollment channel').default('WEB'),
   guardianName: text(0, 100, GUARDIAN_MESSAGE).default(''),
-  guardianSignature: text(0, 100, GUARDIAN_MESSAGE).default('')
+  guardianSignature: text(0, 100, GUARDIAN_MESSAGE).default(''),
+  referralCode: text(0, 40, 'That referral code is not valid').default('')
 }).superRefine((enrollment, context) => {
   if (!sameName(enrollment.signerName, enrollment.name)) {
     context.addIssue({ code: 'custom', path: ['signerName'], message: SIGNER_MESSAGE });
@@ -293,13 +294,6 @@ export const studioSchema = z.object({
     id: short, name: short, city: short, distanceMiles: amount, status: z.enum(['Active', 'Pilot', 'Testing']),
     reciprocityRate: short, guestAccessPerMonth: amount, accessHours: short
   }),
-  merchantPerks: list({
-    id: short, merchantName: short, category: z.enum(['Coffee', 'Recovery', 'Retail', 'Nutrition']), offer: short,
-    benefit: short, pointsCost: amount, validFor: short
-  }),
-  loyaltySummary: z.looseObject({
-    currentPoints: amount, streakDays: amount, activeChallenges: amount, challengeTitle: short, referralCode: short, referralsThisMonth: amount
-  })
 }, 'Send the request as a JSON object').partial() satisfies z.ZodType<Partial<StudioDetails>>;
 
 // ---------------------------------------------------------------------------------------------------

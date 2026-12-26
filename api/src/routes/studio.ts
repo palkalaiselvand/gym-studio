@@ -10,7 +10,7 @@ import { messageWithPath, readBody } from '../http/request.js';
 import { studioSchema } from '../http/schemas.js';
 
 const router = Router();
-const NETWORK_FIELDS = ['partnerGyms', 'merchantPerks', 'loyaltySummary'] as const;
+const NETWORK_FIELDS = ['partnerGyms'] as const;
 
 // GET /api/studio - Get studio information, facilities, hours and trainers
 export async function getStudioDetails(req: Request, res: Response) {

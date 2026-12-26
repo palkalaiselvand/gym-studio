@@ -29,6 +29,7 @@ import type {
   InstructorRepository,
   MaintenanceTicketRepository,
   MemberRepository,
+  MemberRecordRepository,
   OrientationRequestRepository,
   RecordRepository,
   Persistence,
@@ -130,7 +131,7 @@ function tenantRepository(db: Queryable): TenantRepository {
 
 /** Every tenant-owned table, each before the tables it references, so deleting in this order never breaks a reference. */
 export const TENANT_TABLES_IN_DELETE_ORDER = [
-  'tenant_sessions', 'tenant_invites', 'access_passes', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
+  'tenant_sessions', 'tenant_invites', 'access_passes', 'loyalty_entries', 'perk_coupons', 'perks', 'referral_codes', 'referrals', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
   'orientation_requests', 'maintenance_tickets', 'maintenance_schedules', 'facility_assets', 'hygiene_logs', 'hygiene_areas', 'classes', 'rooms', 'instructors', 'tenant_users', 'members',
   'locations', 'tenant_settings'
 ];
@@ -141,7 +142,8 @@ export const COLLECTION_TABLES: Record<TenantCollection, string> = {
   rooms: 'rooms', instructors: 'instructors', classSubstitutions: 'class_substitutions', enrollments: 'enrollments', users: 'tenant_users',
   sessions: 'tenant_sessions', invites: 'tenant_invites', settings: 'tenant_settings', accessPasses: 'access_passes',
   facilityAssets: 'facility_assets', maintenanceTickets: 'maintenance_tickets', orientationRequests: 'orientation_requests',
-  maintenanceSchedules: 'maintenance_schedules', hygieneAreas: 'hygiene_areas', hygieneLogs: 'hygiene_logs'
+  maintenanceSchedules: 'maintenance_schedules', hygieneAreas: 'hygiene_areas', hygieneLogs: 'hygiene_logs', perks: 'perks',
+  loyaltyEntries: 'loyalty_entries', perkCoupons: 'perk_coupons', referralCodes: 'referral_codes', referrals: 'referrals'
 };
 
 function tenantDataRepository(on: TenantScope): TenantDataRepository {
@@ -508,7 +510,17 @@ function recordRepository<T extends { id: string }>(on: TenantScope, table: stri
     findById: (ctx, id) => record<T>(on(ctx), sql.byId, [id]),
     async insert(ctx, row) { await on(ctx).query(sql.insert, [json(row)]); },
     async save(ctx, row) { await on(ctx).query(sql.replace, [row.id, json(row)]); },
+    delete: (ctx, id) => changed(on(ctx), sql.delete, [id]),
     async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+/** Records of one member each; the table has a member_id column. */
+function memberRecordRepository<T extends { id: string; memberId: string }>(on: TenantScope, table: string): MemberRecordRepository<T> {
+  return {
+    ...recordRepository<T>(on, table),
+    listForMember: (ctx, memberId) => records<T>(on(ctx), `SELECT data FROM ${table} WHERE tenant_id = $1 AND member_id = $2`, [memberId]),
+    async deleteForMember(ctx, memberId) { await on(ctx).query(`DELETE FROM ${table} WHERE tenant_id = $1 AND member_id = $2`, [memberId]); }
   };
 }
 
@@ -607,7 +619,12 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     orientationRequests: orientationRequestRepository(on),
     maintenanceSchedules: recordRepository(on, 'maintenance_schedules'),
     hygieneAreas: recordRepository(on, 'hygiene_areas'),
-    hygieneLogs: recordRepository(on, 'hygiene_logs')
+    hygieneLogs: recordRepository(on, 'hygiene_logs'),
+    perks: recordRepository(on, 'perks'),
+    loyaltyEntries: memberRecordRepository(on, 'loyalty_entries'),
+    perkCoupons: memberRecordRepository(on, 'perk_coupons'),
+    referralCodes: memberRecordRepository(on, 'referral_codes'),
+    referrals: recordRepository(on, 'referrals')
   };
 }
 
