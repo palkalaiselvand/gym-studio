@@ -639,6 +639,43 @@ CREATE INDEX tenant_request_metrics_hour ON tenant_request_metrics (hour);
 GRANT SELECT, INSERT, UPDATE, DELETE ON rate_limit_counters, tenant_request_metrics TO ${APP_ROLE};
 `;
 
+// Version 18 (#73): preventive maintenance schedules for assets, and the areas staff clean on a round with a log
+// of each clean. Each belongs to one location, like the assets and tickets.
+const located = (table: string) => `
+  location_id text GENERATED ALWAYS AS (data->>'locationId') STORED NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  CONSTRAINT ${table}_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants (id),
+  CONSTRAINT ${table}_location_fk FOREIGN KEY (tenant_id, location_id) REFERENCES locations (tenant_id, id)`;
+const FACILITY_DEPTH = `
+CREATE TABLE maintenance_schedules (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  asset_id text GENERATED ALWAYS AS (data->>'assetId') STORED NOT NULL,${located('maintenance_schedules')},
+  CONSTRAINT maintenance_schedules_asset_fk FOREIGN KEY (tenant_id, asset_id)
+    REFERENCES facility_assets (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX maintenance_schedules_asset_idx ON maintenance_schedules (tenant_id, asset_id);
+
+CREATE TABLE hygiene_areas (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,${located('hygiene_areas')}
+);
+CREATE UNIQUE INDEX hygiene_areas_name_key ON hygiene_areas (tenant_id, location_id, lower(data->>'name'));
+
+CREATE TABLE hygiene_logs (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  area_id text GENERATED ALWAYS AS (data->>'areaId') STORED NOT NULL,${located('hygiene_logs')},
+  CONSTRAINT hygiene_logs_area_fk FOREIGN KEY (tenant_id, area_id) REFERENCES hygiene_areas (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX hygiene_logs_area_idx ON hygiene_logs (tenant_id, area_id);
+${['maintenance_schedules', 'hygiene_areas', 'hygiene_logs'].map((table) => `${tenantOwned(table)}
+ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -657,5 +694,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 14, name: 'tenant invites', sql: TENANT_INVITES },
   { version: 15, name: 'retired license storage removed', sql: DROP_DEPLOYMENT_SETTINGS },
   { version: 16, name: 'job runs', sql: JOB_RUNS },
-  { version: 17, name: 'rate limits and request metrics', sql: RATE_LIMITS_AND_METRICS }
+  { version: 17, name: 'rate limits and request metrics', sql: RATE_LIMITS_AND_METRICS },
+  { version: 18, name: 'maintenance schedules and cleaning logs', sql: FACILITY_DEPTH }
 ];

@@ -271,3 +271,28 @@ describe('class schedule', () => {
     expect(screen.queryByRole('heading', { name: 'Class schedule' })).not.toBeInTheDocument();
   });
 });
+
+describe('facility work', () => {
+  it('opens for every staff role, and reloads the dashboard\'s facility panel on the way back', async () => {
+    vi.spyOn(apiService, 'getFacilityAssets').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getMaintenanceSchedules').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getHygieneBoard').mockResolvedValue({ areas: [], recent: [] });
+    vi.spyOn(apiService, 'getLocations').mockResolvedValue([]);
+    const summary = vi.mocked(apiService.getFacilitySummary);
+    const { unmount } = renderDashboard();
+    await userEvent.click(screen.getByRole('button', { name: 'Facility work' }));
+    expect(await screen.findByRole('form', { name: 'New asset' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide facility work' }));
+    expect(screen.queryByRole('heading', { name: 'Facility work' })).not.toBeInTheDocument();
+    unmount();
+
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Facility work' }));
+    expect(await screen.findByText('There are no assets yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'New asset' })).not.toBeInTheDocument();
+    const loads = summary.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByRole('heading', { name: 'Facility work' })).not.toBeInTheDocument();
+    expect(summary.mock.calls.length).toBe(loads + 1);
+  });
+});

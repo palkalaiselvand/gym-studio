@@ -10,7 +10,7 @@ import { repositories, RoomConflictError, unitOfWork, type Repositories } from '
 import {
   clashOn, instructorClash, isActive, newInstructor, newRoom, roomClash, timeText, TO_BE_ANNOUNCED, upcoming, weekdayOf
 } from '../application/schedule.js';
-import { locationView, type LocationView } from '../application/location-scope.js';
+import { chosenLocation, locationView, type LocationView } from '../application/location-scope.js';
 import type { TenantContext } from '../application/tenancy.js';
 import { fillOpenSpots } from '../application/waitlist.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
@@ -75,14 +75,6 @@ router.get('/', requireAuth, requireRoles('admin', 'staff', 'franchise-owner'), 
 // ---------------------------------------------------------------------------------------------------
 // Classes
 
-/** The account's location with this id, or the first of its locations: the main one for an account that has all. */
-async function locationOf(ctx: TenantContext, repos: Repositories, view: LocationView, id: string | undefined): Promise<string> {
-  const locations = (await repos.locations.list(ctx)).filter((candidate) => view.allows(candidate.id));
-  const location = id === undefined ? locations[0] : locations.find((candidate) => candidate.id === id);
-  if (!location) throw new HttpError(400, 'Choose one of the studio\'s locations');
-  return location.id;
-}
-
 /** The account's view of the tenant's locations. */
 const viewOf = (ctx: TenantContext, repos: Repositories, req: Request): Promise<LocationView> => locationView(ctx, repos, req.authUser!);
 
@@ -99,7 +91,7 @@ async function classFor(ctx: TenantContext, repos: Repositories, view: LocationV
 async function describedClass(
   ctx: TenantContext, repos: Repositories, view: LocationView, details: ClassDetails, current?: StudioClass
 ): Promise<StudioClass> {
-  const locationId = await locationOf(ctx, repos, view, details.locationId ?? current?.locationId);
+  const locationId = await chosenLocation(ctx, repos, view, details.locationId ?? current?.locationId);
   const { name, category, intensity, days, startTime, durationMinutes, capacity, instructorId, roomId } = details;
   const instructor = instructorId === null ? null : await repos.instructors.findById(ctx, instructorId);
   if (instructorId !== null && !instructor) throw new HttpError(400, 'Choose an instructor from the roster');
@@ -217,7 +209,7 @@ const ROOM_NAME_TAKEN = 'The location already has a room with that name';
 
 router.post('/rooms', requireAuth, canManage, change('The room could not be added', async (ctx, repos, req) => {
   const { name, locationId } = readBody(req, newRoomSchema);
-  const room = newRoom(name, await locationOf(ctx, repos, await viewOf(ctx, repos, req), locationId));
+  const room = newRoom(name, await chosenLocation(ctx, repos, await viewOf(ctx, repos, req), locationId));
   await repos.rooms.insertMany(ctx, [room]);
   return room;
 }, { created: true, duplicate: ROOM_NAME_TAKEN }));

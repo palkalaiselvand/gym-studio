@@ -9,13 +9,22 @@ import type {
   ClassPlan,
   ClassSubstitution,
   FacilityAsset,
+  FacilityAssetDetails,
+  HygieneAreaDetails,
+  HygieneAreaStatus,
+  HygieneBoard,
+  HygieneLog,
+  HygieneLogRequest,
+  MaintenanceCompletionRequest,
+  MaintenanceScheduleDetails,
+  MaintenanceScheduleView,
+  MaintenanceTicketView,
   Instructor,
   InvitePreview,
   IssuedInvite,
   PendingInvite,
   SetupProgress,
   StaffInviteRequest,
-  MaintenanceTicket,
   Member,
   MembershipCancellationReason,
   MembershipFreezeReason,
@@ -85,6 +94,18 @@ async function changeSchedule<T>(method: 'POST' | 'PUT' | 'PATCH', path: string,
     signal: AbortSignal.timeout(8000)
   });
   return readResponse<T>(response);
+}
+
+/** Reads a JSON answer. */
+async function getJson<T>(path: string): Promise<T> {
+  return readResponse<T>(await apiFetch(path, { signal: AbortSignal.timeout(3000) }));
+}
+
+/** Sends a JSON body and reads the answer. */
+async function sendJson<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown): Promise<T> {
+  return readResponse<T>(await apiFetch(path, {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(4000)
+  }));
 }
 
 export const apiService = {
@@ -424,15 +445,33 @@ export const apiService = {
     return studio;
   },
 
-  async getFacilitySummary(): Promise<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[]; summary?: Record<string, unknown> }> {
+  /** The assets and tickets of the locations the account works at, the most urgent tickets first. */
+  async getFacilitySummary(): Promise<{ assets: FacilityAsset[]; tickets: MaintenanceTicketView[]; summary?: Record<string, unknown> }> {
     const [assets, tickets, summary] = await Promise.all(
-      [publicPath('/facility/assets'), '/facility/tickets', '/facility/summary'].map(async (path) =>
+      ['/facility/assets', '/facility/tickets', '/facility/summary'].map(async (path) =>
         readResponse<unknown>(await apiFetch(path, { signal: AbortSignal.timeout(3000) })))
     );
     if (!Array.isArray(assets) || !Array.isArray(tickets)) throw new Error('The equipment and maintenance data is invalid.');
     this.isApiOnline = true;
     return { assets, tickets, summary: summary as Record<string, unknown> | undefined };
   },
+
+  // Facility work (#73): assets, preventive maintenance, and cleaning rounds.
+  getFacilityAssets: (): Promise<FacilityAsset[]> => getJson('/facility/assets'),
+  createFacilityAsset: (details: FacilityAssetDetails): Promise<FacilityAsset> => sendJson('POST', '/facility/assets', details),
+  updateFacilityAsset: (id: string, details: FacilityAssetDetails): Promise<FacilityAsset> =>
+    sendJson('PUT', `/facility/assets/${encodeURIComponent(id)}`, details),
+  getMaintenanceSchedules: (): Promise<MaintenanceScheduleView[]> => getJson('/facility/schedules'),
+  createMaintenanceSchedule: (details: MaintenanceScheduleDetails): Promise<MaintenanceScheduleView> => sendJson('POST', '/facility/schedules', details),
+  updateMaintenanceSchedule: (id: string, details: MaintenanceScheduleDetails): Promise<MaintenanceScheduleView> =>
+    sendJson('PUT', `/facility/schedules/${encodeURIComponent(id)}`, details),
+  completeMaintenanceSchedule: (id: string, request: MaintenanceCompletionRequest): Promise<MaintenanceScheduleView> =>
+    sendJson('POST', `/facility/schedules/${encodeURIComponent(id)}/complete`, request),
+  getHygieneBoard: (): Promise<HygieneBoard> => getJson('/facility/hygiene'),
+  createHygieneArea: (details: HygieneAreaDetails): Promise<HygieneAreaStatus> => sendJson('POST', '/facility/hygiene/areas', details),
+  updateHygieneArea: (id: string, details: HygieneAreaDetails): Promise<HygieneAreaStatus> =>
+    sendJson('PUT', `/facility/hygiene/areas/${encodeURIComponent(id)}`, details),
+  logHygieneClean: (request: HygieneLogRequest): Promise<HygieneLog> => sendJson('POST', '/facility/hygiene/logs', request),
 
   async downloadCustomerExport(): Promise<Blob> {
     return this.downloadAdminFile('/support/export');

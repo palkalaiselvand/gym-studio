@@ -39,8 +39,11 @@ describe('admin data export', () => {
       'classes',
       'enrollments',
       'facilityAssets',
+      'hygieneAreas',
+      'hygieneLogs',
       'instructors',
       'locations',
+      'maintenanceSchedules',
       'maintenanceTickets',
       'members',
       'orientationRequests',
@@ -75,7 +78,7 @@ describe('admin data export', () => {
       'password hashes', 'the access-pass signing key', 'sessions', 'open invitations and their links', 'access-pass tokens'
     ]);
     for (const user of response.body.data.userAccounts) {
-      expect(Object.keys(user).sort()).toEqual(['active', 'createdAt', 'email', 'id', 'memberId', 'role', 'studioId']);
+      expect(Object.keys(user).sort()).toEqual(['active', 'createdAt', 'email', 'id', 'locationIds', 'memberId', 'role', 'studioId']);
     }
   });
 

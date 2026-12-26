@@ -30,8 +30,11 @@ import type {
   DemoTemplateId,
   FacilityAsset,
   FacilityAssetStatus,
+  HygieneArea,
+  HygieneLog,
   Instructor,
   InviteRole,
+  MaintenanceSchedule,
   MaintenanceTicket,
   Member,
   OrientationRequest,
@@ -193,7 +196,8 @@ export interface TenantRepository {
  */
 export const TENANT_COLLECTIONS = [
   'members', 'locations', 'classes', 'classBookings', 'classWaitlist', 'rooms', 'instructors', 'classSubstitutions', 'enrollments',
-  'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests'
+  'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests',
+  'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs'
 ] as const;
 export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
 
@@ -451,6 +455,23 @@ export interface FacilityAssetRepository {
   /** Rejects an asset whose id or tag code is taken, or whose `locationId` is not one of the tenant's locations. */
   insertMany(ctx: TenantContext, assets: readonly FacilityAsset[]): Promise<void>;
   setStatus(ctx: TenantContext, id: string, status: FacilityAssetStatus, updatedAt: string): Promise<void>;
+  /** Replaces the stored asset that has the same id; does nothing when there is none. Rejects a tag code another asset has. */
+  save(ctx: TenantContext, asset: FacilityAsset): Promise<void>;
+  deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/**
+ * A tenant's records of one kind that need only these operations (the feature depth of #72–#75). Each kind's
+ * references (its location, asset, member, ...) are checked like any other record's: a write that names a record
+ * that does not exist is rejected.
+ */
+export interface RecordRepository<T extends { id: string }> {
+  list(ctx: TenantContext): Promise<T[]>;
+  findById(ctx: TenantContext, id: string): Promise<T | null>;
+  /** Rejects a record whose id, or unique field, is taken. */
+  insert(ctx: TenantContext, record: T): Promise<void>;
+  /** Replaces the stored record that has the same id; does nothing when there is none. */
+  save(ctx: TenantContext, record: T): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
@@ -512,6 +533,12 @@ export interface Repositories extends PlatformRepositories {
   facilityAssets: FacilityAssetRepository;
   maintenanceTickets: MaintenanceTicketRepository;
   orientationRequests: OrientationRequestRepository;
+  /** Preventive maintenance of an asset, at the asset's location. */
+  maintenanceSchedules: RecordRepository<MaintenanceSchedule>;
+  /** Unique by location and name, ignoring case. */
+  hygieneAreas: RecordRepository<HygieneArea>;
+  /** Each names one of the areas. */
+  hygieneLogs: RecordRepository<HygieneLog>;
 }
 
 // ---------------------------------------------------------------------------------------------------

@@ -65,3 +65,16 @@ export async function locationView(
     visible: (records) => withinScope(scope, records, mainId)
   };
 }
+
+/**
+ * The account's location with this id, or, when none is named, the first of its locations: the main one for an
+ * account that has all. Another location is refused as if it did not exist.
+ */
+export async function chosenLocation(
+  ctx: TenantContext, repos: Pick<Repositories, 'locations'>, view: LocationView, id: string | undefined
+): Promise<string> {
+  const locations = (await repos.locations.list(ctx)).filter((candidate) => view.allows(candidate.id));
+  const location = id === undefined ? locations[0] : locations.find((candidate) => candidate.id === id);
+  if (!location) throw new HttpError(400, 'Choose one of the studio\'s locations');
+  return location.id;
+}

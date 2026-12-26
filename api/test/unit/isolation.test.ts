@@ -78,6 +78,17 @@ const ROUTES: Record<string, string> = {
   'POST /api/facility/tickets': '404 for A\'s asset',
   'PATCH /api/facility/tickets/:id/status': '404 for A\'s ticket',
   'POST /api/facility/assets/:id/report': '404 for A\'s asset',
+  'GET /api/facility/assets': 'facility depth: B sees none of A\'s assets',
+  'POST /api/facility/assets': 'facility depth: 400 at A\'s location',
+  'PUT /api/facility/assets/:id': 'facility depth: 404 for A\'s asset',
+  'GET /api/facility/schedules': 'facility depth: B sees none of A\'s schedules',
+  'POST /api/facility/schedules': 'facility depth: 404 for A\'s asset',
+  'PUT /api/facility/schedules/:id': 'facility depth: 404 for A\'s schedule',
+  'POST /api/facility/schedules/:id/complete': 'facility depth: 404 for A\'s schedule',
+  'GET /api/facility/hygiene': 'facility depth: B sees none of A\'s areas and cleans',
+  'POST /api/facility/hygiene/areas': 'facility depth: 400 at A\'s location',
+  'PUT /api/facility/hygiene/areas/:id': 'facility depth: 404 for A\'s area',
+  'POST /api/facility/hygiene/logs': 'facility depth: 404 for A\'s area',
   'GET /api/orientations/me': 'holds only the member\'s own requests',
   'POST /api/orientations': 'creates for the member\'s own tenant',
   'DELETE /api/orientations/:id': '404 for A\'s request',
@@ -326,6 +337,38 @@ function isolationCases(): void {
     expect((await repos.maintenanceTickets.findById(server.ctx, aTicketId))!.status).toBe('Open');
     expect((await repos.orientationRequests.findPending(server.ctx, aOrientationId))).not.toBeNull();
     expect(await repos.classBookings.findForMember(server.ctx, aMember.memberId, A_CLASS)).not.toBeNull();
+  });
+
+  it('keeps facility depth apart: B\'s staff neither see nor change A\'s assets, schedules, and cleaning rounds', async () => {
+    const [aLocation] = await repos.locations.list(server.ctx);
+    const schedule = await aStaff.client.post('/api/facility/schedules', {
+      assetId: A_ASSET, title: 'A check', intervalDays: 7, checklist: ['Look'], nextDueOn: '2099-01-01'
+    });
+    expect(schedule.status, schedule.text).toBe(201);
+    const area = (await aStaff.client.post('/api/facility/hygiene/areas', { name: `A lockers ${Math.random()}`, intervalMinutes: 60 })).body.data;
+    expect((await aStaff.client.post('/api/facility/hygiene/logs', { areaId: area.id })).status).toBe(201);
+
+    expect(noneOf((await bStaff.get('/api/facility/assets')).body.data, new Set([A_ASSET]))).toEqual([]);
+    expect((await bStaff.get('/api/facility/schedules')).body.data).toEqual([]);
+    expect((await bStaff.get('/api/facility/hygiene')).body.data).toEqual({ areas: [], recent: [] });
+    const asset = { tagCode: 'B-NEW', category: 'Cardio', make: 'M', model: 'M', serialNumber: '', commissionDate: '2024-01-01',
+      warrantyExpiration: '2030-01-01', locationZone: 'Z', locationFloor: '', hasIoT: false };
+    const cases: Array<[number, string, string, unknown]> = [
+      [400, 'POST', '/assets', { ...asset, locationId: aLocation.id }],
+      [404, 'PUT', `/assets/${A_ASSET}`, asset],
+      [404, 'POST', '/schedules', { assetId: A_ASSET, title: 'B', intervalDays: 7, checklist: ['Look'], nextDueOn: '2099-01-01' }],
+      [404, 'PUT', `/schedules/${schedule.body.data.id}`, { assetId: A_ASSET, title: 'B', intervalDays: 7, checklist: ['Look'], nextDueOn: '2099-01-01' }],
+      [404, 'POST', `/schedules/${schedule.body.data.id}/complete`, { checkedItems: ['Look'] }],
+      [400, 'POST', '/hygiene/areas', { name: 'B', intervalMinutes: 60, locationId: aLocation.id }],
+      [404, 'PUT', `/hygiene/areas/${area.id}`, { name: 'B', intervalMinutes: 60 }],
+      [404, 'POST', '/hygiene/logs', { areaId: area.id }]
+    ];
+    for (const [status, method, route, body] of cases) {
+      const response = await bStaff.request(method, `/api/facility${route}`, body);
+      expect(response.status, `${method} ${route}: ${response.text}`).toBe(status);
+    }
+    expect((await repos.maintenanceSchedules.findById(server.ctx, schedule.body.data.id))!.title).toBe('A check');
+    expect((await repos.hygieneAreas.findById(server.ctx, area.id))!.name).toBe(area.name);
   });
 
   it('keeps the class schedule apart: B\'s staff neither see, change, nor use A\'s classes, rooms, instructors, and requests', async () => {

@@ -30,6 +30,7 @@ import type {
   MaintenanceTicketRepository,
   MemberRepository,
   OrientationRequestRepository,
+  RecordRepository,
   Persistence,
   Repositories,
   RoomRepository,
@@ -130,7 +131,7 @@ function tenantRepository(db: Queryable): TenantRepository {
 /** Every tenant-owned table, each before the tables it references, so deleting in this order never breaks a reference. */
 export const TENANT_TABLES_IN_DELETE_ORDER = [
   'tenant_sessions', 'tenant_invites', 'access_passes', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
-  'orientation_requests', 'maintenance_tickets', 'facility_assets', 'classes', 'rooms', 'instructors', 'tenant_users', 'members',
+  'orientation_requests', 'maintenance_tickets', 'maintenance_schedules', 'facility_assets', 'hygiene_logs', 'hygiene_areas', 'classes', 'rooms', 'instructors', 'tenant_users', 'members',
   'locations', 'tenant_settings'
 ];
 
@@ -139,7 +140,8 @@ export const COLLECTION_TABLES: Record<TenantCollection, string> = {
   members: 'members', locations: 'locations', classes: 'classes', classBookings: 'class_bookings', classWaitlist: 'class_waitlist',
   rooms: 'rooms', instructors: 'instructors', classSubstitutions: 'class_substitutions', enrollments: 'enrollments', users: 'tenant_users',
   sessions: 'tenant_sessions', invites: 'tenant_invites', settings: 'tenant_settings', accessPasses: 'access_passes',
-  facilityAssets: 'facility_assets', maintenanceTickets: 'maintenance_tickets', orientationRequests: 'orientation_requests'
+  facilityAssets: 'facility_assets', maintenanceTickets: 'maintenance_tickets', orientationRequests: 'orientation_requests',
+  maintenanceSchedules: 'maintenance_schedules', hygieneAreas: 'hygiene_areas', hygieneLogs: 'hygiene_logs'
 };
 
 function tenantDataRepository(on: TenantScope): TenantDataRepository {
@@ -480,6 +482,7 @@ function facilityAssetRepository(on: TenantScope): FacilityAssetRepository {
     count: (ctx) => count(on(ctx), 'facility_assets'),
     async insertMany(ctx, assets) { await on(ctx).query(sql.insertMany, [json(assets)]); },
     async setStatus(ctx, id, status, updatedAt) { await on(ctx).query(sql.merge, [id, json({ status, updatedAt })]); },
+    async save(ctx, asset) { await on(ctx).query(sql.replace, [asset.id, json(asset)]); },
     async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
@@ -493,6 +496,18 @@ function maintenanceTicketRepository(on: TenantScope): MaintenanceTicketReposito
     async insert(ctx, ticket) { await on(ctx).query(sql.insert, [json(ticket)]); },
     async insertMany(ctx, tickets) { await on(ctx).query(sql.insertMany, [json(tickets)]); },
     async update(ctx, id, changes) { await on(ctx).query(sql.merge, [id, json(changes)]); },
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+/** A kind of record that needs only list, find, insert, save, and delete; the table's keys check its references. */
+function recordRepository<T extends { id: string }>(on: TenantScope, table: string): RecordRepository<T> {
+  const sql = statements(table);
+  return {
+    list: (ctx) => records<T>(on(ctx), sql.list, []),
+    findById: (ctx, id) => record<T>(on(ctx), sql.byId, [id]),
+    async insert(ctx, row) { await on(ctx).query(sql.insert, [json(row)]); },
+    async save(ctx, row) { await on(ctx).query(sql.replace, [row.id, json(row)]); },
     async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
@@ -589,7 +604,10 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     accessPasses: accessPassRepository(on),
     facilityAssets: facilityAssetRepository(on),
     maintenanceTickets: maintenanceTicketRepository(on),
-    orientationRequests: orientationRequestRepository(on)
+    orientationRequests: orientationRequestRepository(on),
+    maintenanceSchedules: recordRepository(on, 'maintenance_schedules'),
+    hygieneAreas: recordRepository(on, 'hygiene_areas'),
+    hygieneLogs: recordRepository(on, 'hygiene_logs')
   };
 }
 

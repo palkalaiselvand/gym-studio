@@ -503,6 +503,153 @@ export interface MaintenanceTicket {
   resolvedAt?: string;
 }
 
+/**
+ * A ticket as staff read it (#73): when the team should have answered by, from its severity (P1 four hours, P2 a
+ * day, P3 a week after it was reported), and whether it is still open after that.
+ */
+export interface MaintenanceTicketView extends MaintenanceTicket {
+  respondBy: string;
+  escalated: boolean;
+}
+
+/** GET /api/facility/summary */
+export interface FacilitySummary {
+  totalAssets: number;
+  operational: number;
+  inMaintenance: number;
+  openTickets: number;
+  criticalTickets: number;
+  /** Open tickets past their response time. */
+  escalatedTickets: number;
+  /** Active maintenance schedules whose next date has passed. */
+  overdueMaintenance: number;
+  /** Active cleaning areas past their interval. */
+  overdueCleaning: number;
+  /** The open ticket to deal with first: escalated ones, then by severity, then the oldest. */
+  nextEscalation: MaintenanceTicketView | null;
+}
+
+/** POST /api/facility/assets and PUT /api/facility/assets/{id}. A new asset is Operational. */
+export interface FacilityAssetDetails {
+  /** The main location when missing. */
+  locationId?: string;
+  tagCode: string;
+  category: FacilityAssetCategory;
+  make: string;
+  model: string;
+  serialNumber: string;
+  commissionDate: string;
+  warrantyExpiration: string;
+  locationZone: string;
+  locationFloor: string;
+  hasIoT: boolean;
+  /** Only on an edit. */
+  status?: FacilityAssetStatus;
+}
+
+/** One time a maintenance schedule's checklist was worked through. */
+export interface MaintenanceCompletion {
+  /** The day it was done, YYYY-MM-DD. */
+  completedOn: string;
+  at: string;
+  /** The account that did it. */
+  by: string;
+  notes: string;
+  photoUrls: string[];
+}
+
+/** A preventive maintenance schedule for one asset (#73, Pillar 1 Epic 1.2): a checklist worked through every so many days. */
+export interface MaintenanceSchedule {
+  id: string;
+  /** The asset's location. */
+  locationId: string;
+  assetId: string;
+  title: string;
+  intervalDays: number;
+  checklist: string[];
+  /** YYYY-MM-DD. Moves on by intervalDays from the day it is done. */
+  nextDueOn: string;
+  active: boolean;
+  createdAt: string;
+  /** The latest first, at most 20. */
+  completions: MaintenanceCompletion[];
+}
+
+/** A schedule as staff read it. */
+export interface MaintenanceScheduleView extends MaintenanceSchedule {
+  assetTag: string;
+  overdue: boolean;
+}
+
+/** POST /api/facility/schedules and PUT /api/facility/schedules/{id}. */
+export interface MaintenanceScheduleDetails {
+  assetId: string;
+  title: string;
+  intervalDays: number;
+  checklist: string[];
+  nextDueOn: string;
+  /** Only on an edit. */
+  active?: boolean;
+}
+
+/** POST /api/facility/schedules/{id}/complete: every checklist item must be ticked. */
+export interface MaintenanceCompletionRequest {
+  checkedItems: string[];
+  notes?: string;
+  photoUrls?: string[];
+}
+
+/** A place staff clean on a round (#73, Pillar 1 Epic 1.4), such as a locker room, every so many minutes. */
+export interface HygieneArea {
+  id: string;
+  locationId: string;
+  /** Unique within its location, ignoring case. */
+  name: string;
+  intervalMinutes: number;
+  active: boolean;
+  createdAt: string;
+}
+
+/** One clean of an area. */
+export interface HygieneLog {
+  id: string;
+  locationId: string;
+  areaId: string;
+  at: string;
+  /** The account that logged it. */
+  by: string;
+  notes: string;
+}
+
+export interface HygieneAreaStatus extends HygieneArea {
+  lastCleanedAt: string | null;
+  /** When it should next be cleaned: an interval after the last clean, or now when it has never been cleaned. */
+  dueAt: string;
+  overdue: boolean;
+}
+
+/** GET /api/facility/hygiene: the areas, and the cleans of the last 24 hours, the latest first. */
+export interface HygieneBoard {
+  areas: HygieneAreaStatus[];
+  recent: HygieneLog[];
+}
+
+/** POST /api/facility/hygiene/areas and PUT /api/facility/hygiene/areas/{id}. */
+export interface HygieneAreaDetails {
+  /** The main location when missing; only on a new area. */
+  locationId?: string;
+  name: string;
+  intervalMinutes: number;
+  /** Only on an edit. */
+  active?: boolean;
+}
+
+/** POST /api/facility/hygiene/logs */
+export interface HygieneLogRequest {
+  areaId: string;
+  notes?: string;
+}
+
 export interface StudioDetails {
   name: string;
   tagline: string;

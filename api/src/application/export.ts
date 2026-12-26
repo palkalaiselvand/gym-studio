@@ -24,6 +24,9 @@ const IN_EXPORT: Record<TenantCollection, { key: string } | { excluded: string }
   facilityAssets: { key: 'facilityAssets' },
   maintenanceTickets: { key: 'maintenanceTickets' },
   orientationRequests: { key: 'orientationRequests' },
+  maintenanceSchedules: { key: 'maintenanceSchedules' },
+  hygieneAreas: { key: 'hygieneAreas' },
+  hygieneLogs: { key: 'hygieneLogs' },
   // Settings become the studio profile, branding, and setup progress; the access-pass signing key stays out.
   settings: { key: 'settings' },
   sessions: { excluded: 'sessions' },
@@ -34,8 +37,8 @@ const IN_EXPORT: Record<TenantCollection, { key: string } | { excluded: string }
 const SETTING_KEYS: Record<string, string> = { 'studio-profile': 'studioProfile', branding: 'branding', 'setup-progress': 'setupProgress' };
 
 /** A user account without its password hash. */
-function userAccount({ id, email, role, memberId, studioId, active, createdAt }: UserAccount) {
-  return { id, email, role, memberId: memberId ?? null, studioId, active, createdAt };
+function userAccount({ id, email, role, memberId, studioId, active, createdAt, locationIds }: UserAccount) {
+  return { id, email, role, memberId: memberId ?? null, studioId, active, createdAt, locationIds: locationIds ?? null };
 }
 
 export async function tenantExport(ctx: TenantContext, repos: Repositories) {

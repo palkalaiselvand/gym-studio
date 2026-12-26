@@ -28,7 +28,10 @@ import type {
   ClassSubstitution,
   ClassWaitlistEntry,
   FacilityAsset,
+  HygieneArea,
+  HygieneLog,
   Instructor,
+  MaintenanceSchedule,
   MaintenanceTicket,
   Member,
   OrientationRequest,
@@ -78,6 +81,23 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 function studioClass(id: string, overrides: Partial<StudioClass> = {}): StudioClass {
   return { ...seedClasses[0], id, ...overrides };
+}
+
+function maintenanceSchedule(id: string, overrides: Partial<MaintenanceSchedule> = {}): MaintenanceSchedule {
+  return {
+    id, locationId: MAIN, assetId: seedAssets[0].id, title: 'Belt check', intervalDays: 30, checklist: ['Check the belt', 'Lubricate the deck'],
+    nextDueOn: '2026-12-10', active: true, createdAt: '2026-12-01T00:00:00.000Z',
+    completions: [{ completedOn: '2026-11-10', at: '2026-11-10T09:00:00.000Z', by: 'staff@example.test', notes: 'Fine', photoUrls: [] }],
+    ...overrides
+  };
+}
+
+function hygieneArea(id: string, overrides: Partial<HygieneArea> = {}): HygieneArea {
+  return { id, locationId: MAIN, name: `Area ${id}`, intervalMinutes: 60, active: true, createdAt: '2026-12-01T00:00:00.000Z', ...overrides };
+}
+
+function hygieneLog(id: string, areaId: string, overrides: Partial<HygieneLog> = {}): HygieneLog {
+  return { id, locationId: MAIN, areaId, at: '2026-12-01T10:00:00.000Z', by: 'staff@example.test', notes: '', ...overrides };
 }
 
 function room(id: string, overrides: Partial<Room> = {}): Room {
@@ -1051,6 +1071,64 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
+  describe('maintenance schedules and cleaning records', () => {
+    beforeEach(async () => {
+      await repos.locations.insert(ctx, location('LOC-SECOND', ctx.tenantId));
+      await repos.facilityAssets.insertMany(ctx, seedAssets);
+    });
+
+    it('stores records whole, finds them, and replaces one on save', async () => {
+      await repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-1'));
+      await repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-2', { active: false }));
+      await repos.maintenanceSchedules.save(ctx, maintenanceSchedule('PMS-2', { nextDueOn: '2027-01-01', completions: [] }));
+      await repos.maintenanceSchedules.save(ctx, maintenanceSchedule('PMS-MISSING'));
+      expect(byId(await repos.maintenanceSchedules.list(ctx))).toEqual([
+        maintenanceSchedule('PMS-1'), maintenanceSchedule('PMS-2', { nextDueOn: '2027-01-01', completions: [] })
+      ]);
+      expect(await repos.maintenanceSchedules.findById(ctx, 'PMS-1')).toEqual(maintenanceSchedule('PMS-1'));
+      expect(await repos.maintenanceSchedules.findById(ctx, 'PMS-MISSING')).toBeNull();
+      await expect(repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-1'))).rejects.toThrow(DuplicateKeyError);
+      await repos.maintenanceSchedules.deleteAll(ctx);
+      expect(await repos.maintenanceSchedules.list(ctx)).toEqual([]);
+    });
+
+    it('keeps area names unique within a location, ignoring case', async () => {
+      await repos.hygieneAreas.insert(ctx, hygieneArea('HYA-1', { name: 'Locker room' }));
+      await repos.hygieneAreas.insert(ctx, hygieneArea('HYA-2', { name: 'Showers' }));
+      await expect(repos.hygieneAreas.insert(ctx, hygieneArea('HYA-3', { name: 'LOCKER ROOM' }))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.hygieneAreas.save(ctx, hygieneArea('HYA-2', { name: 'locker room' }))).rejects.toThrow(DuplicateKeyError);
+      await repos.hygieneAreas.insert(ctx, hygieneArea('HYA-3', { name: 'Locker room', locationId: 'LOC-SECOND' }));
+      expect(await repos.hygieneAreas.list(ctx)).toHaveLength(3);
+    });
+
+    it('refuses a record at a location that is not one of the tenant\'s, or naming a record that does not exist', async () => {
+      await expect(repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-1', { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.maintenanceSchedules.insert(ctx, maintenanceSchedule('PMS-1', { assetId: 'AST-UNKNOWN' }))).rejects.toThrow();
+      await expect(repos.hygieneLogs.insert(ctx, hygieneLog('HYL-1', 'HYA-UNKNOWN'))).rejects.toThrow();
+      await repos.hygieneAreas.insert(ctx, hygieneArea('HYA-1'));
+      await expect(repos.hygieneAreas.save(ctx, hygieneArea('HYA-1', { locationId: 'LOC-UNKNOWN' }))).rejects.toThrow();
+      // Tenant A's area, named by tenant B's record.
+      await expect(repos.hygieneLogs.insert(tenantB, hygieneLog('HYL-1', 'HYA-1', { locationId: MAIN }))).rejects.toThrow();
+      await repos.hygieneLogs.insert(ctx, hygieneLog('HYL-1', 'HYA-1'));
+      expect(await repos.hygieneLogs.list(ctx)).toEqual([hygieneLog('HYL-1', 'HYA-1')]);
+      expect(await repos.hygieneAreas.findById(ctx, 'HYA-1')).toEqual(hygieneArea('HYA-1'));
+      expect(await repos.hygieneLogs.list(tenantB)).toEqual([]);
+      // An area cannot go while its log names it.
+      await expect(repos.hygieneAreas.deleteAll(ctx)).rejects.toThrow();
+      await expect(repos.locations.deleteAll(ctx)).rejects.toThrow();
+    });
+
+    it('replaces a facility asset on save, keeping tag codes unique', async () => {
+      const [first, second] = seedAssets;
+      await repos.facilityAssets.save(ctx, { ...first, make: 'Rebuilt', locationId: 'LOC-SECOND' });
+      expect(await repos.facilityAssets.findById(ctx, first.id)).toEqual({ ...first, make: 'Rebuilt', locationId: 'LOC-SECOND' });
+      await expect(repos.facilityAssets.save(ctx, { ...second, tagCode: first.tagCode })).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.facilityAssets.save(ctx, { ...second, locationId: 'LOC-UNKNOWN' })).rejects.toThrow();
+      await repos.facilityAssets.save(ctx, { ...first, id: 'AST-MISSING', tagCode: 'NEW-TAG' });
+      expect(await repos.facilityAssets.findById(ctx, 'AST-MISSING')).toBeNull();
+    });
+  });
+
   describe('orientation requests', () => {
     beforeEach(async () => {
       await parents(ctx);
@@ -1290,6 +1368,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.facilityAssets.insertMany(tenant, seedAssets);
       await repos.maintenanceTickets.insertMany(tenant, seedTickets);
       await repos.orientationRequests.insert(tenant, orientation('ORI-1', 'MEM-1'));
+      await repos.maintenanceSchedules.insert(tenant, maintenanceSchedule('PMS-1'));
+      await repos.hygieneAreas.insert(tenant, hygieneArea('HYA-1'));
+      await repos.hygieneLogs.insert(tenant, hygieneLog('HYL-1', 'HYA-1'));
     }
 
     async function expectEmpty(tenant: TenantContext): Promise<void> {
@@ -1313,6 +1394,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.facilityAssets.list(tenant)).toEqual([]);
       expect(await repos.maintenanceTickets.list(tenant)).toEqual([]);
       expect(await repos.orientationRequests.list(tenant)).toEqual([]);
+      expect(await repos.maintenanceSchedules.list(tenant)).toEqual([]);
+      expect(await repos.hygieneAreas.list(tenant)).toEqual([]);
+      expect(await repos.hygieneLogs.findById(tenant, 'HYL-1')).toBeNull();
     }
 
     it('removes all of one tenant\'s records, and then the tenant, leaving other tenants as they were', async () => {
@@ -1390,6 +1474,9 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.accessPasses.deleteAll(tenantB);
       await repos.orientationRequests.deleteAll(tenantB);
       await repos.maintenanceTickets.deleteAll(tenantB);
+      await repos.maintenanceSchedules.deleteAll(tenantB);
+      await repos.hygieneLogs.deleteAll(tenantB);
+      await repos.hygieneAreas.deleteAll(tenantB);
       await repos.members.deleteAll(tenantB);
       await repos.classes.save(tenantB, { ...seedClasses[0], name: 'Tenant B' });
       await repos.classSubstitutions.deleteAll(tenantB);
