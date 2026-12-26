@@ -37,6 +37,7 @@ import type {
   SessionRepository,
   LocationRecord,
   LocationRepository,
+  StoredWaiver,
   StudioProfile,
   TenantRecord,
   TenantInviteRecord,
@@ -67,6 +68,7 @@ import type {
   Member,
   NetworkAgreement,
   NetworkVisit,
+  MembershipPricingUpdate,
   OfferingPolicy,
   OrientationRequest,
   Perk,
@@ -638,6 +640,8 @@ const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
 const SETUP_PROGRESS_KEY = 'setup-progress';
 const OFFERING_POLICY_KEY = 'offering-policy';
+const MEMBERSHIP_PRICING_KEY = 'membership-pricing';
+const WAIVER_KEY = 'waiver';
 
 function settingValue(table: Table<Setting>, key: string): any {
   return table.get(key)?.value ?? null;
@@ -656,7 +660,11 @@ function settingsRepository(tables: TablesFor, journal: Journal): TenantSettings
     async getSetupProgress(ctx) { return settingValue(t(ctx), SETUP_PROGRESS_KEY) as SetupProgress | null; },
     async saveSetupProgress(ctx, value) { t(ctx).upsert(SETUP_PROGRESS_KEY, { value }, journal); },
     async getOfferingPolicy(ctx) { return settingValue(t(ctx), OFFERING_POLICY_KEY) as OfferingPolicy | null; },
-    async saveOfferingPolicy(ctx, value) { t(ctx).upsert(OFFERING_POLICY_KEY, { value }, journal); }
+    async saveOfferingPolicy(ctx, value) { t(ctx).upsert(OFFERING_POLICY_KEY, { value }, journal); },
+    async getMembershipPricing(ctx) { return settingValue(t(ctx), MEMBERSHIP_PRICING_KEY) as MembershipPricingUpdate | null; },
+    async saveMembershipPricing(ctx, value) { t(ctx).upsert(MEMBERSHIP_PRICING_KEY, { value }, journal); },
+    async getWaiver(ctx) { return settingValue(t(ctx), WAIVER_KEY) as StoredWaiver | null; },
+    async saveWaiver(ctx, value) { t(ctx).upsert(WAIVER_KEY, { value }, journal); }
   };
 }
 

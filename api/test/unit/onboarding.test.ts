@@ -110,7 +110,7 @@ describe('onboarding a studio', () => {
       [{ planCode: 'GOLD' }, 400, ''],
       [{ ownerEmail: 'not-an-email' }, 400, 'email'],
       [{ location: { name: 'Main', timezone: 'Mars/Olympus', countryCode: 'IN' } }, 400, 'time zone'],
-      [{ location: { name: 'Main', timezone: 'Asia/Kolkata', countryCode: 'XX' } }, 400, 'Choose the studio’s country from the list'],
+      [{ location: { name: 'Main', timezone: 'Asia/Kolkata', countryCode: 'US' } }, 400, 'available for studios in India only'],
       [{ location: undefined }, 400, '']
     ];
     for (const [overrides, status, message] of cases) {

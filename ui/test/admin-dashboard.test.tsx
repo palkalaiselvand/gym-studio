@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminDashboard } from '../src/components/admin/AdminDashboard';
 import { apiService } from '../src/services/apiService';
 import type { Member } from '../src/types';
-import { daysFromToday, makeMember, makePlanSummary, TODAY } from './helpers';
+import { daysFromToday, makeMember, makePlanSummary, TODAY, makePricing } from './helpers';
 
 const members: Member[] = [
   makeMember({ id: 'M-ANNA', name: 'Anna Active', email: 'anna@example.com', phone: '555-1111' }, { tier: 'Gold', endDate: daysFromToday(10), paymentStatus: 'paid', autoRenew: true }),
@@ -208,13 +208,23 @@ describe('panels and facility data', () => {
     await userEvent.click(screen.getAllByRole('button', { name: /back to directory/i })[0]);
     expect(screen.queryByText('Create a staff account')).not.toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /branding & currency/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^branding$/i }));
     expect(await screen.findByText(/branding & localization/i)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /hide branding/i }));
     expect(screen.queryByText(/branding & localization/i)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: /branding & currency/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^branding$/i }));
     await userEvent.click(screen.getByRole('button', { name: /back to directory/i }));
     expect(screen.queryByText(/branding & localization/i)).not.toBeInTheDocument();
+
+    vi.spyOn(apiService, 'getMembershipPricing').mockResolvedValue(makePricing());
+    vi.spyOn(apiService, 'getStudioWaiver').mockResolvedValue({ version: 'demo-v1', text: 'Sample waiver', legalReviewRequired: true, updatedAt: null });
+    await userEvent.click(screen.getByRole('button', { name: /^plans & pricing$/i }));
+    expect(await screen.findByRole('heading', { name: /plans & pricing/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /hide plans & pricing/i }));
+    expect(screen.queryByRole('heading', { name: /plans & pricing/i })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /^plans & pricing$/i }));
+    await userEvent.click(await screen.findByRole('button', { name: /back to directory/i }));
+    expect(screen.queryByRole('heading', { name: /plans & pricing/i })).not.toBeInTheDocument();
   });
 
   it('shows facility data, or that it could not be loaded, and never "no open tickets" without data', async () => {

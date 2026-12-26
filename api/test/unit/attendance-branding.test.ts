@@ -66,10 +66,11 @@ describe('validateBranding', () => {
   const valid = { name: 'Suite Studio', tagline: 'Strong', primaryColor: '#ABCDEF', theme: 'light', fontFamily: 'georgia', countryCode: 'GB' };
   const logo = 'data:image/png;base64,iVBORw0KGgo=';
 
-  it('accepts valid settings and derives currency and locale from the country', () => {
+  it('accepts valid settings and always uses India, its rupee, and its formatting, whatever country is sent', () => {
     expect(validateBranding({ ...valid, logo })).toEqual({
-      value: { name: 'Suite Studio', tagline: 'Strong', logo, primaryColor: '#abcdef', theme: 'light', fontFamily: 'georgia', countryCode: 'GB', currency: 'GBP', locale: 'en-GB' }
+      value: { name: 'Suite Studio', tagline: 'Strong', logo, primaryColor: '#abcdef', theme: 'light', fontFamily: 'georgia', countryCode: 'IN', currency: 'INR', locale: 'en-IN' }
     });
+    expect(validateBranding({ ...valid, countryCode: undefined }).value).toMatchObject({ countryCode: 'IN', currency: 'INR' });
   });
 
   it('defaults theme and font, trims text, and allows no tagline or logo', () => {
@@ -90,7 +91,6 @@ describe('validateBranding', () => {
     ['a missing color', { ...valid, primaryColor: undefined }, 'Primary color must be a hex value like #10b981'],
     ['an unknown theme', { ...valid, theme: 'blue' }, 'Theme must be dark or light'],
     ['an unknown font', { ...valid, fontFamily: 'comic' }, 'Choose a supported font family'],
-    ['an unknown country', { ...valid, countryCode: 'XX' }, 'Unsupported country code'],
     ['a non-string logo', { ...valid, logo: 42 }, 'Logo must be an image'],
     ['an oversized logo', { ...valid, logo: `data:image/png;base64,${'A'.repeat(180_001)}` }, 'Logo is too large (max about 130 KB)'],
     ['a non-image logo', { ...valid, logo: 'https://example.com/logo.png' }, 'Logo must be a PNG, JPEG, WebP or SVG image']

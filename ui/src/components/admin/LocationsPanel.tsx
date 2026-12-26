@@ -13,7 +13,7 @@ const NEW_LOCATION: LocationFields = {
 
 const TEXT_FIELDS = [
   { key: 'address', label: 'Address' },
-  { key: 'cityStateZip', label: 'City, state, and postal code' },
+  { key: 'cityStateZip', label: 'City, state, and PIN code' },
   { key: 'phone', label: 'Phone' },
   { key: 'email', label: 'Email' }
 ] as const;

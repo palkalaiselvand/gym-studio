@@ -1338,6 +1338,20 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.settings.getOfferingPolicy(ctx)).toEqual({ ...policy, blockDays: 3 });
       expect(await repos.settings.getOfferingPolicy(tenantB)).toBeNull();
     });
+
+    it('keeps the membership pricing and the waiver per tenant, replacing each on save', async () => {
+      expect(await repos.settings.getMembershipPricing(ctx)).toBeNull();
+      expect(await repos.settings.getWaiver(ctx)).toBeNull();
+      const plan = { id: 'Basic' as const, name: 'Basic', monthlyPrice: 999, description: 'Floor', perks: ['Lockers'], offered: true };
+      await repos.settings.saveMembershipPricing(ctx, { plans: [plan], gstin: null });
+      await repos.settings.saveMembershipPricing(ctx, { plans: [{ ...plan, monthlyPrice: 1099 }], gstin: '29ABCDE1234F1Z5' });
+      expect(await repos.settings.getMembershipPricing(ctx)).toEqual({ plans: [{ ...plan, monthlyPrice: 1099 }], gstin: '29ABCDE1234F1Z5' });
+      await repos.settings.saveWaiver(ctx, { version: 'studio-v1', text: 'First', updatedAt: '2026-12-26T00:00:00.000Z' });
+      await repos.settings.saveWaiver(ctx, { version: 'studio-v2', text: 'Second', updatedAt: '2026-12-27T00:00:00.000Z' });
+      expect(await repos.settings.getWaiver(ctx)).toEqual({ version: 'studio-v2', text: 'Second', updatedAt: '2026-12-27T00:00:00.000Z' });
+      expect(await repos.settings.getMembershipPricing(tenantB)).toBeNull();
+      expect(await repos.settings.getWaiver(tenantB)).toBeNull();
+    });
   });
 
   describe('orientation requests', () => {
@@ -1596,6 +1610,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.networkVisits.insert(tenant, networkVisit('NVS-1'));
       await repos.networkAgreements.insert(tenant, agreement('AGR-1'));
       await repos.settings.saveOfferingPolicy(tenant, { cancelCutoffHours: 4, noShowLimit: 3, windowDays: 30, blockDays: 7 });
+      await repos.settings.saveMembershipPricing(tenant, { plans: [], gstin: null });
+      await repos.settings.saveWaiver(tenant, { version: 'studio-v1', text: 'Waiver', updatedAt: '2026-12-26T00:00:00.000Z' });
     }
 
     async function expectEmpty(tenant: TenantContext): Promise<void> {
@@ -1635,6 +1651,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.networkVisits.list(tenant)).toEqual([]);
       expect(await repos.networkAgreements.list(tenant)).toEqual([]);
       expect(await repos.settings.getOfferingPolicy(tenant)).toBeNull();
+      expect(await repos.settings.getMembershipPricing(tenant)).toBeNull();
+      expect(await repos.settings.getWaiver(tenant)).toBeNull();
     }
 
     it('removes all of one tenant\'s records, and then the tenant, leaving other tenants as they were', async () => {

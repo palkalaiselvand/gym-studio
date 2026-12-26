@@ -27,7 +27,6 @@ import { LiveClassSchedule } from './LiveClassSchedule';
 import { EditProfileModal } from './EditProfileModal';
 import { MembershipLifecyclePanel } from './MembershipLifecyclePanel';
 import { OrientationRequestPanel } from './OrientationRequestPanel';
-import { TIER_CONFIG } from '../../data/tiers';
 import { apiService } from '../../services/apiService';
 import { hasStudioAccess } from '../../utils/membership';
 
@@ -54,7 +53,6 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
   const [reservationsUnavailable, setReservationsUnavailable] = useState(false);
   const onToastRef = useRef(onToast);
 
-  const tierInfo = TIER_CONFIG[member.membership.tier] || TIER_CONFIG.Gold;
   const membershipAllowsAccess = hasStudioAccess(member);
 
   useEffect(() => {
@@ -318,7 +316,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
                   <span>Included Benefits with {member.membership.tier}:</span>
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '0.45rem' }}>
-                  {tierInfo.perks.map((perk, idx) => (
+                  {member.membership.perks.map((perk, idx) => (
                     <div key={idx} style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem', fontSize: '0.825rem', color: 'var(--text-secondary)' }}>
                       <CheckCircle2 size={15} color="var(--accent-primary)" style={{ flexShrink: 0, marginTop: '2px' }} />
                       <span>{perk}</span>

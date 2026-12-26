@@ -1,7 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useBranding } from '../../branding/branding';
-import { TIER_CONFIG } from '../../data/tiers';
-import type { Member, MembershipCancellationReason, MembershipFreezeReason, MembershipTier } from '../../types';
+import type { Member, MembershipCancellationReason, MembershipFreezeReason, MembershipPlan, MembershipTier } from '../../types';
 import { apiService } from '../../services/apiService';
 
 const TIERS: MembershipTier[] = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'];
@@ -57,6 +56,24 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
   const [cancellationReason, setCancellationReason] = useState<MembershipCancellationReason>('other');
   const [retentionOffer, setRetentionOffer] = useState<'pause' | 'downgrade' | 'declined'>('declined');
   const [isSaving, setIsSaving] = useState(false);
+  /** The studio's tiers, for their names and prices; until they load (or if they cannot), every tier is listed by its id. */
+  const [plans, setPlans] = useState<MembershipPlan[] | null>(null);
+
+  useEffect(() => {
+    let current = true;
+    apiService.getMembershipPricing()
+      .then((pricing) => { if (current) setPlans(pricing.plans); })
+      // The names and prices are a help here: without them the tiers are listed by id, and the API checks the choice.
+      .catch(() => undefined);
+    return () => { current = false; };
+  }, []);
+
+  const planOf = (tier: MembershipTier) => plans?.find(({ id }) => id === tier);
+  const isOffered = (tier: MembershipTier) => planOf(tier)?.offered ?? true;
+  const tierLabel = (tier: MembershipTier) => {
+    const plan = planOf(tier);
+    return plan ? `${plan.name} — ${money(plan.monthlyPrice)}/month` : tier;
+  };
 
   const currentTierIndex = TIERS.indexOf(membership.tier);
   const availableToChange = membership.status === 'active' &&
@@ -65,7 +82,10 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
     !membership.freeze &&
     !membership.cancellation &&
     !membership.pendingPlanChange;
-  const lowerTier = currentTierIndex > 0 ? TIERS[currentTierIndex - 1] : null;
+  const higherTiers = TIERS.filter((tier, index) => index > currentTierIndex && isOffered(tier));
+  const lowerTiers = TIERS.filter((tier, index) => index < currentTierIndex && isOffered(tier));
+  /** The nearest offered tier below the current one, for the retention offer. */
+  const lowerTier = lowerTiers.at(-1) ?? null;
   const pauseAvailable = membership.status === 'active' &&
     membership.endDate >= todayDate() &&
     !membership.freeze &&
@@ -181,9 +201,9 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
             )}
             {availableToChange && (
               <>
-                {currentTierIndex < TIERS.length - 1 && (
+                {higherTiers.length > 0 && (
                   <button type="button" className="btn-secondary" onClick={() => {
-                    setTargetTier(TIERS[currentTierIndex + 1]);
+                    setTargetTier(higherTiers[0]);
                     setAction('upgrade');
                   }}>Upgrade plan</button>
                 )}
@@ -284,11 +304,8 @@ export function MembershipLifecyclePanel({ member, onMemberChanged, onToast }: M
                   <label className="form-group">
                     <span className="form-label">New plan</span>
                     <select className="form-select" value={targetTier} onChange={(event) => setTargetTier(event.target.value as MembershipTier)}>
-                      {TIERS.filter((tier) => action === 'upgrade'
-                        ? TIERS.indexOf(tier) > currentTierIndex
-                        : TIERS.indexOf(tier) < currentTierIndex
-                      ).map((tier) => (
-                        <option key={tier} value={tier}                                                >{tier} — {money(TIER_CONFIG[tier].monthlyPrice)}/month</option>
+                      {(action === 'upgrade' ? higherTiers : lowerTiers).map((tier) => (
+                        <option key={tier} value={tier}>{tierLabel(tier)}</option>
                       ))}
                     </select>
                   </label>

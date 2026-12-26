@@ -39,7 +39,8 @@ const IN_EXPORT: Record<TenantCollection, { key: string } | { excluded: string }
   roamingRules: { key: 'roamingRules' },
   networkVisits: { key: 'networkVisits' },
   networkAgreements: { key: 'networkAgreements' },
-  // Settings become the studio profile, branding, and setup progress; the access-pass signing key stays out.
+  // Settings become the studio profile, branding, setup progress, offering policy, membership pricing, and waiver;
+  // the access-pass signing key stays out.
   settings: { key: 'settings' },
   sessions: { excluded: 'sessions' },
   invites: { excluded: 'open invitations and their links' },
@@ -47,7 +48,8 @@ const IN_EXPORT: Record<TenantCollection, { key: string } | { excluded: string }
 };
 
 const SETTING_KEYS: Record<string, string> = {
-  'studio-profile': 'studioProfile', branding: 'branding', 'setup-progress': 'setupProgress', 'offering-policy': 'offeringPolicy'
+  'studio-profile': 'studioProfile', branding: 'branding', 'setup-progress': 'setupProgress', 'offering-policy': 'offeringPolicy',
+  'membership-pricing': 'membershipPricing', waiver: 'waiver'
 };
 
 /** A user account without its password hash. */

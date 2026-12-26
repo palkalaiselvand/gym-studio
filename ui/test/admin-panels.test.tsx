@@ -44,7 +44,7 @@ describe('StatsOverview', () => {
     expect(within(stat('Total Members')).getByText('4')).toBeInTheDocument();
     expect(within(stat('Active Members')).getByText('3')).toBeInTheDocument();
     expect(within(stat('Active Members')).getByText('75%')).toBeInTheDocument();
-    expect(within(stat('Estimated Monthly Value')).getByText('$189')).toBeInTheDocument();
+    expect(within(stat('Estimated Monthly Value')).getByText('₹189')).toBeInTheDocument();
     expect(within(stat('Expiring < 30 Days')).getByText('1')).toBeInTheDocument();
     expect(within(stat('Overdue Status Records')).getByText('1')).toBeInTheDocument();
     expect(within(stat('Pause Utilization')).getByText('50%')).toBeInTheDocument();
@@ -54,7 +54,7 @@ describe('StatsOverview', () => {
 
   it('treats a missing price as zero', () => {
     render(<StatsOverview members={[makeMember({}, { pricePerMonth: undefined as never })]} />);
-    expect(within(stat('Estimated Monthly Value')).getByText('$0')).toBeInTheDocument();
+    expect(within(stat('Estimated Monthly Value')).getByText('₹0')).toBeInTheDocument();
   });
 });
 

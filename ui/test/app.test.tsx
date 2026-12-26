@@ -357,7 +357,7 @@ describe('enrollment', () => {
     await userEvent.click(screen.getByRole('button', { name: /continue/i }));
     for (const fieldset of screen.getAllByRole('group')) await userEvent.click(fieldset.querySelectorAll('input')[1]);
     await userEvent.click(screen.getByRole('button', { name: /continue/i }));
-    await userEvent.click(screen.getByLabelText(/agree to the sample activity waiver/i));
+    await userEvent.click(screen.getByLabelText(/agree to the activity waiver/i));
     await userEvent.click(screen.getByLabelText(/accept this membership summary/i));
     await userEvent.type(screen.getByLabelText(/type your full name as your signature/i), 'New Joiner');
     await userEvent.click(screen.getByRole('button', { name: /save enrollment/i }));

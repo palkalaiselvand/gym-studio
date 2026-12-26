@@ -7,8 +7,8 @@ import type { EnrollmentPlan, EnrollmentResult, EnrollmentWaiver } from '../src/
 import { makeMember, makeUser, TODAY } from './helpers';
 
 const plans: EnrollmentPlan[] = [
-  { id: 'Basic', name: 'Basic', monthlyPrice: 49, description: 'Floor access', perks: ['Gym floor', 'Lockers', 'App', 'Towels', 'Fifth perk'] },
-  { id: 'Gold', name: 'Gold', monthlyPrice: 89, description: 'Everything', perks: ['Classes'] }
+  { id: 'Basic', name: 'Basic', monthlyPrice: 999, description: 'Floor access', perks: ['Gym floor', 'Lockers', 'App', 'Towels', 'Fifth perk'], gst: null },
+  { id: 'Gold', name: 'Gold', monthlyPrice: 1999, description: 'Everything', perks: ['Classes'] }
 ];
 const waiver: EnrollmentWaiver = { version: 'v9', text: 'Waiver body text', legalReviewRequired: true };
 
@@ -53,7 +53,7 @@ async function answerScreening(yesFor: string[] = []) {
 }
 
 async function sign(name = 'Jordan Miller') {
-  await userEvent.click(screen.getByLabelText(/agree to the sample activity waiver/i));
+  await userEvent.click(screen.getByLabelText(/agree to the activity waiver/i));
   await userEvent.click(screen.getByLabelText(/accept this membership summary/i));
   await userEvent.type(field(/type your full name as your signature/i), name);
 }
@@ -144,7 +144,7 @@ describe('the four steps', () => {
     await userEvent.click(next());
 
     expect(currentStep()).toContain('Review & sign');
-    expect(screen.getByText('Basic · $49/month')).toBeInTheDocument();
+    expect(screen.getByText('Basic · ₹999/month')).toBeInTheDocument();
     expect(screen.getByText('First membership period ends: 2027-02-28')).toBeInTheDocument();
     expect(screen.getByText('Sample activity waiver · v9')).toBeInTheDocument();
     expect(screen.getByText(/legal review is required/i)).toBeInTheDocument();
@@ -158,7 +158,7 @@ describe('the four steps', () => {
       name: 'Jordan Miller', email: 'jordan@example.com', phone: '555-0101', planId: 'Basic', startDate: '2027-01-31', dateOfBirth: dobForAge(30),
       password: 'long-enough-password', channel: 'WEB',
       parqResponses: { heartCondition: false, chestPain: false, medicalAdvice: false, boneOrJointCondition: false },
-      waiverAccepted: true, contractAccepted: true, signerName: 'jordan miller'
+      waiverAccepted: true, contractAccepted: true, signerName: 'jordan miller', waiverVersion: 'v9'
     });
     expect(onCompleted).toHaveBeenCalledWith(saved);
     expect(await screen.findByText(`Thanks, ${saved.member.name}.`)).toBeInTheDocument();
@@ -281,7 +281,7 @@ describe('the four steps', () => {
       expect(field(/type your full name as your signature/i)).toHaveValue('');
       expect(screen.getByLabelText(/accept this membership summary/i)).not.toBeChecked();
       // The waiver acceptance is independent of the contract and stays.
-      expect(screen.getByLabelText(/agree to the sample activity waiver/i)).toBeChecked();
+      expect(screen.getByLabelText(/agree to the activity waiver/i)).toBeChecked();
       await userEvent.click(screen.getByLabelText(/accept this membership summary/i));
       await userEvent.type(field(/type your full name as your signature/i), signer);
       expect(screen.getByRole('button', { name: /save enrollment/i })).toBeEnabled();
@@ -290,7 +290,7 @@ describe('the four steps', () => {
     await back(3);
     await userEvent.click(screen.getByRole('button', { name: /gold/i }));
     await forward(3);
-    expect(screen.getByText('Gold · $89/month')).toBeInTheDocument();
+    expect(screen.getByText('Gold · ₹1,999/month')).toBeInTheDocument();
     await expectSignatureCleared();
 
     await back(2);
@@ -333,6 +333,23 @@ describe('the four steps', () => {
     await answerScreening();
     await userEvent.click(next());
     expect(screen.queryByText(/legal review is required/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Activity waiver · v9')).toBeInTheDocument();
+  });
+
+  it('shows the GST each price includes, and the GSTIN in the contract, when the studio charges GST', async () => {
+    const gst = { rate: 18, amount: 304.93, gstin: '29ABCDE1234F1Z5' };
+    load([{ ...plans[1], gst }, plans[0]]);
+    render(<EnrollmentWizard onClose={vi.fn()} onCompleted={vi.fn()} />);
+    expect(await screen.findByText('Includes ₹304.93 GST (18%)')).toBeInTheDocument();
+    expect(screen.getAllByText(/Includes .* GST/)).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: /Gold/ }));
+    await userEvent.click(next());
+    await fillDetails({ name: 'Ann Lee' });
+    await userEvent.click(next());
+    await answerScreening();
+    await userEvent.click(next());
+    expect(screen.getByText('Gold · ₹1,999/month, GST included')).toBeInTheDocument();
+    expect(screen.getByText(/at ₹1,999 per month, including ₹304\.93 GST at 18% \(GSTIN 29ABCDE1234F1Z5\), beginning/)).toBeInTheDocument();
   });
 });
 

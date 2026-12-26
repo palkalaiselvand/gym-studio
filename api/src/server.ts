@@ -7,6 +7,8 @@ import { handleError } from './http/errors.js';
 import { assignRequestId, refuseUnstorableText } from './http/request.js';
 import locationsRouter from './routes/locations.js';
 import setupRouter from './routes/setup.js';
+import membershipPlansRouter from './routes/membershipPlans.js';
+import waiverRouter from './routes/waiver.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
@@ -76,6 +78,8 @@ app.use('/api/orientations', orientationsRouter);
 app.use('/api/plan', planRouter);
 app.use('/api/locations', locationsRouter);
 app.use('/api/setup', setupRouter);
+app.use('/api/membership-plans', membershipPlansRouter);
+app.use('/api/waiver', waiverRouter);
 app.use('/api/public/t/:slug', publicRouter);
 // The vendor's console: platform sessions only (platform-auth.ts).
 app.use('/api/platform/auth', platformAuthRouter);

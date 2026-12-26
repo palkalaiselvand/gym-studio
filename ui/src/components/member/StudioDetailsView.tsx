@@ -170,7 +170,7 @@ export const StudioDetailsView: React.FC<StudioDetailsViewProps> = ({ studio }) 
                       </div>
                       <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>{gym.city}</div>
                       <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--text-muted)', marginTop: '0.5rem' }}>
-                        <span>{gym.distanceMiles} mi</span>
+                        <span>{(gym.distanceMiles * 1.609).toFixed(1)} km</span>
                         <span>{gym.reciprocityRate}</span>
                       </div>
                     </div>

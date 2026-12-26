@@ -39,6 +39,7 @@ import type {
   SessionRepository,
   LocationRecord,
   LocationRepository,
+  StoredWaiver,
   StudioProfile,
   TenantInviteRecord,
   TenantInviteRepository,
@@ -57,6 +58,7 @@ import type {
   ClassWaitlistEntry,
   FacilityAsset,
   MaintenanceTicket,
+  MembershipPricingUpdate,
   OfferingPolicy,
   OrientationRequest,
   SetupProgress
@@ -359,6 +361,8 @@ const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
 const SETUP_PROGRESS_KEY = 'setup-progress';
 const OFFERING_POLICY_KEY = 'offering-policy';
+const MEMBERSHIP_PRICING_KEY = 'membership-pricing';
+const WAIVER_KEY = 'waiver';
 
 async function value(db: Queryable, sql: string, params: unknown[]): Promise<any> {
   const result = await db.query<{ value: unknown }>(sql, params);
@@ -384,7 +388,11 @@ function settingsRepository(on: TenantScope): TenantSettingsRepository {
     getSetupProgress: (ctx) => value(on(ctx), get, [SETUP_PROGRESS_KEY]) as Promise<SetupProgress | null>,
     async saveSetupProgress(ctx, progress) { await on(ctx).query(upsert, [SETUP_PROGRESS_KEY, json(progress)]); },
     getOfferingPolicy: (ctx) => value(on(ctx), get, [OFFERING_POLICY_KEY]) as Promise<OfferingPolicy | null>,
-    async saveOfferingPolicy(ctx, policy) { await on(ctx).query(upsert, [OFFERING_POLICY_KEY, json(policy)]); }
+    async saveOfferingPolicy(ctx, policy) { await on(ctx).query(upsert, [OFFERING_POLICY_KEY, json(policy)]); },
+    getMembershipPricing: (ctx) => value(on(ctx), get, [MEMBERSHIP_PRICING_KEY]) as Promise<MembershipPricingUpdate | null>,
+    async saveMembershipPricing(ctx, pricing) { await on(ctx).query(upsert, [MEMBERSHIP_PRICING_KEY, json(pricing)]); },
+    getWaiver: (ctx) => value(on(ctx), get, [WAIVER_KEY]) as Promise<StoredWaiver | null>,
+    async saveWaiver(ctx, waiver) { await on(ctx).query(upsert, [WAIVER_KEY, json(waiver)]); }
   };
 }
 
