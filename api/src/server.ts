@@ -20,6 +20,7 @@ import orientationsRouter from './routes/orientations.js';
 import publicRouter from './routes/public.js';
 import { errorHandler } from './routes/errors.js';
 import { assertValidConfiguration } from './config.js';
+import { API_CONTRACT_VERSION } from './contract.js';
 import { requireObjectBody, requireSingleQueryValues } from './routes/validation.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
@@ -81,7 +82,8 @@ app.get('/api/health', (_req, res) => {
     status: 'online',
     timestamp: new Date().toISOString(),
     service: 'Gym Studio Management API',
-    database: getPersistence().description
+    database: getPersistence().description,
+    apiContractVersion: API_CONTRACT_VERSION
   });
 });
 

@@ -1,17 +1,9 @@
 import { repositories } from './application/persistence.js';
 import type { TenantContext } from './application/tenancy.js';
+import type { Branding } from './contract.js';
 
-export interface Branding {
-  name: string;
-  tagline: string;
-  logo: string | null;
-  primaryColor: string;
-  theme: 'dark' | 'light';
-  fontFamily: 'modern' | 'system' | 'arial' | 'georgia';
-  countryCode: string;
-  currency: string;
-  locale: string;
-}
+// A contract type, so the SPA reads the same shape.
+export type { Branding } from './contract.js';
 
 export const COUNTRIES: Array<{ code: string; name: string; currency: string; locale: string }> = [
   { code: 'US', name: 'United States', currency: 'USD', locale: 'en-US' },

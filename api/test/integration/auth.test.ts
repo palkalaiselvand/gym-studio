@@ -18,6 +18,7 @@ describe('health and envelope', () => {
     const response = await new ApiClient(server.baseUrl).get('/api/health');
     expect(response.status).toBe(200);
     expect(response.body.status).toBe('online');
+    expect(response.body.apiContractVersion).toMatch(/^\d+\.\d+$/);
   });
 
   it('returns the error envelope for unknown endpoints', async () => {

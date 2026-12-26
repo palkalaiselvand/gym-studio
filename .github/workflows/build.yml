@@ -34,6 +34,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm ci --prefix ui
 
+      - name: Check the API contract copies
+        id: contract
+        if: ${{ !cancelled() }}
+        run: npm run contract:check
+
       - name: Compile API
         id: compile_api
         if: ${{ !cancelled() && steps.install_api.outcome == 'success' }}
@@ -72,6 +77,7 @@ jobs:
           COMPILE_TESTS: ${{ steps.compile_tests.outcome }}
           COMPILE_UI_TESTS: ${{ steps.compile_ui_tests.outcome }}
           LINT_UI: ${{ steps.lint_ui.outcome }}
+          CONTRACT: ${{ steps.contract.outcome }}
         run: |
           mark() { case "$1" in success) echo "✅ passed";; failure) echo "❌ failed";; skipped|'') echo "⏭️ not run";; *) echo "$1";; esac; }
           {
@@ -81,6 +87,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Install API dependencies | $(mark "$INSTALL_API") |"
             echo "| Install UI dependencies | $(mark "$INSTALL_UI") |"
+            echo "| API contract copies | $(mark "$CONTRACT") |"
             echo "| Compile API | $(mark "$COMPILE_API") |"
             echo "| Compile UI (type-check and bundle) | $(mark "$COMPILE_UI") |"
             echo "| Compile API tests (type-check) | $(mark "$COMPILE_TESTS") |"

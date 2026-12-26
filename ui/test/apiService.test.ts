@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_BRANDING } from '../src/branding/branding';
 import { INITIAL_STUDIO_DETAILS } from '../src/data/mockData';
+import { API_CONTRACT_VERSION } from '../src/types';
 import { apiService } from '../src/services/apiService';
 import { storageService } from '../src/services/storageService';
 import { fail, makeMember, makeUser, mockFetch, ok, requests } from './helpers';
@@ -118,6 +119,19 @@ describe('health', () => {
     mockFetch({ 'GET /health': { networkError: true } });
     expect(await apiService.checkHealth()).toBe(false);
     expect(apiService.isApiOnline).toBe(false);
+  });
+
+  it('warns only when the API speaks another major version of the API contract', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const [major] = API_CONTRACT_VERSION.split('.');
+    for (const body of [{ status: 'online', apiContractVersion: `${major}.99` }, { status: 'online' }, undefined]) {
+      mockFetch({ 'GET /health': { status: 200, body } });
+      expect(await apiService.checkHealth()).toBe(true);
+    }
+    expect(warn).not.toHaveBeenCalled();
+    mockFetch({ 'GET /health': { status: 200, body: { status: 'online', apiContractVersion: `${Number(major) + 1}.0` } } });
+    expect(await apiService.checkHealth()).toBe(true);
+    expect(warn).toHaveBeenCalledWith(`The API uses contract version ${Number(major) + 1}.0; this app was built for ${API_CONTRACT_VERSION}.`);
   });
 });
 

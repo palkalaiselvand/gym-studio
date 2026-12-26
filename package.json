@@ -16,6 +16,8 @@
     "test": "npm --prefix api test && npm --prefix ui test",
     "test:coverage": "npm --prefix api run test:coverage && npm --prefix ui run test:coverage",
     "test:api": "npm --prefix api test",
-    "test:ui": "npm --prefix ui test"
+    "test:ui": "npm --prefix ui test",
+    "contract:sync": "node scripts/contract.mjs",
+    "contract:check": "node scripts/contract.mjs --check"
   }
 }

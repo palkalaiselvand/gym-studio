@@ -40,6 +40,7 @@ Run these from the repo root. Each package has its own `node_modules`, so run `n
 | --- | --- |
 | **Run everything locally (UI + API + data)** | `npm start` (dev seed) / `npm start -- -demo` / `npm start -- -docker [-demo]`; add `-reset` to reseed. Also `.\run` / `./run.sh` with the same flags. Runner: `scripts/run.mjs`. Local mode uses `DATABASE_URL`, or starts PostgreSQL in Docker (`gym-studio-postgres`, port 55432) |
 | Build API + UI | `npm run build` |
+| Sync / check the shared API contract copies | `npm run contract:sync` / `npm run contract:check` |
 | Build one side | `npm run build:api` / `npm run build:ui` |
 | Lint UI (oxlint) | `npm run lint --prefix ui` |
 | All tests + 100% coverage gates (what CI runs) | `npm run test:coverage` (reports: `api/coverage/index.html`, `ui/coverage/index.html`) |
@@ -148,7 +149,7 @@ The API reads `api/.env` (see `api/.env.example`). On an empty database, `ADMIN_
   - `canAccessMember` limits members to their own record.
   - **Staff-only data:** maintenance tickets (and the facility summary, which quotes one) and class waitlist names need a staff role; the public studio record never holds tickets (`application/studio.ts`). A route that can answer a member with a member record must return it through `memberForViewer` (`application/member-view.ts`), which leaves out the admin notes and the duplicate review.
 - **License gating is wired into `requireAuth`** (retired model: replaced by plan entitlements and tenant suspension in 6.4, removed in 6.6). Until then: in production, when the license is expired or missing, admin writes are denied. `canRunWithoutActiveLicense` exempts logout, license renewal, access verify, check-in, and `/api/facility/*`. Per-feature checks use `requireLicenseFeature(...)`. Enrollment checks the member cap by counting members inside its unit of work, which runs one at a time per tenant. All of this lives in `license.ts`, with Ed25519 offline verification and fail-closed behavior. An unsigned `PUT /api/license` is allowed outside production only.
-- `api/src/types.ts` (backend) and `ui/src/types/index.ts` (frontend) mirror each other. When an API contract changes, update both, and update the matching service methods.
+- **API contract (#67):** the shapes the API and the SPA share live in `contract/api-contract.ts`, with `API_CONTRACT_VERSION` (major.minor; raise the major for a breaking change). Edit only that file, then run `npm run contract:sync`, which writes the generated copies `api/src/contract.ts` and `ui/src/types/contract.ts`; `npm run contract:check` (in the Build workflow and `api/test/unit/contract.test.ts`) fails on a stale copy. `api/src/types.ts` and `ui/src/types/index.ts` re-export the contract; UI-only types stay in the latter. `GET /api/health` reports the version, and the SPA warns when the major differs. Update the matching service methods with any change.
 
 ### UI (`ui/src`)
 - `App.tsx` owns global state (session user, members, studio) and orchestration. It routes to `components/admin/AdminDashboard` or `components/member/MemberPortal` based on role.
