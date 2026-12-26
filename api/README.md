@@ -42,17 +42,11 @@ The sample waiver requires legal review. SMS onboarding, automated calendar book
 
 Submitting a preference does not book a calendar slot or send a notification. Staff confirmation is handled in the admin dashboard; displayed times are studio-local preferences and staff must follow up through existing channels.
 
-## License and support operations (former Phase 6, superseded)
+## Data export, diagnostics, and operations
 
-> **Superseded 2026-12-14.** The product is moving to a multi-tenant SaaS. License files are replaced by tenant plans and suspension (milestone 6.4), and export and diagnostics become tenant-scoped. The license code below is removed in milestone 6.6. See [Pillar 8](../product%20requirement/08_saas_platform_multitenancy.md).
+Admin-only `GET /api/support/export` downloads all of the studio's data in [export format version 2](../docs/tenant-export-format.md), without password hashes, sessions, invitation links, or access-pass tokens. `GET /api/support/diagnostics` describes that studio only (plan, status, record counts). The service's own diagnostics (runtime, schema version, job health, tenant counts) are platform-admin only at `GET /api/platform/diagnostics`, and each tenant's request metrics at `GET /api/platform/tenants/:id/metrics`.
 
-`GET /api/license` reports the local deployment license state. In production, configure `LICENSE_PUBLIC_KEY` with the vendor's Ed25519 public key and import a signed file through `POST /api/license/import` as an admin. The API validates and stores the envelope locally; license checks do not contact a vendor service. Unsigned `PUT /api/license` is limited to non-production demo use.
-
-Once a signed license is expired or a production deployment is unlicensed, authenticated admin write operations are denied except license renewal, sign-out, access verification, member check-in, and facility maintenance/reporting. Member access and self-service are not license-gated. Missing or invalid verification configuration fails closed for admin writes.
-
-Admin-only `GET /api/support/export` downloads customer data without password hashes, sessions, access-pass tokens, or signing material. `GET /api/support/diagnostics` returns aggregate runtime and datastore diagnostics; logs remain in the container runtime. Both endpoints contain operational/customer information and require admin authentication.
-
-The first-party Docker Compose installer, license signer/key generator, backup/restore and update/rollback operations are described in [the customer deployment runbook](../docs/phase6-customer-deployment.md). The license's SKU features and caps are no longer enforced: each tenant's plan decides them. The deployment guide lists packaging and acceptance-test gaps that remain before Phase 6 can be considered complete.
+Signed-in requests are limited per tenant and public requests per visitor address (`TENANT_REQUESTS_PER_MINUTE`, `PUBLIC_REQUESTS_PER_MINUTE`); logs are JSON lines on standard output (`LOG_LEVEL`). In production the API runs with a separate worker and a migration release step: see [the deployment reference](../docs/deployment.md) and [backup and restore](../docs/backup-and-restore.md). The earlier license, installer, and backup scripts were removed in milestone 6.6.
 
 ## Development
 

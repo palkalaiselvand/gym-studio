@@ -281,7 +281,7 @@ Feature: Graceful suspension
 | Admin export and diagnostics | Kept, scoped to one tenant. |
 | Branding | Kept, scoped to one tenant. |
 
-The runbook [`../docs/phase6-customer-deployment.md`](../docs/phase6-customer-deployment.md) is kept only as a historical reference until these components are removed.
+These components and their runbook were removed in milestone 6.6 (2026-12-26). Vendor hosting is described in [`../docs/deployment.md`](../docs/deployment.md).
 
 ---
 

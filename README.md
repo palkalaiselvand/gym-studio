@@ -56,9 +56,7 @@ As of 2026-12-14 the product is being turned into a **vendor-operated multi-tena
 - all tenants share one PostgreSQL database behind loosely coupled repository interfaces;
 - the sales team can create unlimited, expiring demo studios.
 
-See [Pillar 8](product%20requirement/08_saas_platform_multitenancy.md), the [roadmap](product%20requirement/07_iterative_implementation_roadmap.md) (Phase 6 milestones 6.0–6.6), and [PROGRESS.md](PROGRESS.md). **The running code is single-studio, on PostgreSQL since milestone 6.2; multi-tenancy is milestone 6.3.**
-
-The earlier self-hosted tooling (Docker Compose installer, offline signed licenses, air-gapped bundles, NeDB backup and update helpers) is documented in [docs/phase6-customer-deployment.md](docs/phase6-customer-deployment.md). It is **superseded** and will be removed in milestone 6.6.
+See [Pillar 8](product%20requirement/08_saas_platform_multitenancy.md), the [roadmap](product%20requirement/07_iterative_implementation_roadmap.md) (Phase 6 milestones 6.0–6.6), and [PROGRESS.md](PROGRESS.md). The code is multi-tenant on PostgreSQL. Hosting it: [deployment reference](docs/deployment.md), [backup and restore](docs/backup-and-restore.md), [tenant export format](docs/tenant-export-format.md). The earlier self-hosted tooling (installer, offline licenses, air-gapped bundles) was removed in milestone 6.6.
 
 ---
 

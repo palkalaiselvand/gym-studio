@@ -478,6 +478,35 @@ if (!url) {
       }
     });
 
+    it('serves through a runtime login that owns nothing, once the release step has migrated as the owner (#42)', async () => {
+      const { ownerUrl, dropOwner } = await createOwner();
+      const runtime = `test_runtime_${randomUUID().replaceAll('-', '').slice(0, 16)}`;
+      const runtimeUrl = new URL(url!);
+      runtimeUrl.username = runtime;
+      runtimeUrl.password = 'runtime-password';
+      await admin(`CREATE ROLE ${runtime} LOGIN PASSWORD 'runtime-password' NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS IN ROLE ${APP_ROLE}`);
+      try {
+        const schema = newSchema();
+        const release = createPostgresPersistence({ connectionString: ownerUrl.toString(), schema });
+        await release.init();
+        await release.close();
+        const app = createPostgresPersistence({ connectionString: runtimeUrl.toString(), schema });
+        await prepareSchema(app, false);
+        await app.repositories.tenants.insert(tenantRecord(ctx.tenantId, 'studio'));
+        await app.repositories.members.insert(ctx, { id: 'MEM-RUNTIME' } as never);
+        expect(await app.repositories.members.count(ctx)).toBe(1);
+        await app.close();
+        // It cannot change the schema.
+        const client = new pg.Client({ connectionString: runtimeUrl.toString(), options: `-c search_path=${schema}` });
+        await client.connect();
+        await expect(client.query('CREATE TABLE intruder (id integer)')).rejects.toThrow(/permission denied/);
+        await client.end();
+      } finally {
+        await admin(`DROP OWNED BY ${runtime}; DROP ROLE ${runtime}`);
+        await dropOwner();
+      }
+    });
+
     it('moves a version 3 studio into a profile and a main location, even for an owner that is not a superuser', async () => {
       const { ownerUrl, dropOwner } = await createOwner();
       const schema = newSchema();

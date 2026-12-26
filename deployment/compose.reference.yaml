@@ -1,0 +1,112 @@
+# Reference deployment for vendor hosting (6.6, #42): the API, the worker, the UI, and PostgreSQL, from the same
+# portable images as compose.local.yaml, with no cloud provider's services. docs/deployment.md explains each part.
+# In production PostgreSQL is usually a managed service with backups and point-in-time recovery
+# (docs/backup-and-restore.md); the db service here stands in for it.
+#
+#   docker compose --file deployment/compose.reference.yaml --env-file deployment/reference.env up --detach
+#
+# Release order: db healthy -> migrate (exits 0) -> api and worker -> ui. The api and the worker refuse to start on
+# a schema older than their code, so a failed migration stops the release instead of serving with a wrong schema.
+name: gym-studio
+
+x-api-image: &api-image
+  image: gym-studio-api:${APP_VERSION:?Set APP_VERSION}
+  build:
+    context: ..
+    dockerfile: deployment/api.Dockerfile
+
+x-runtime-environment: &runtime-environment
+  NODE_ENV: production
+  APP_VERSION: ${APP_VERSION}
+  # The runtime login role: it owns nothing and works through gym_studio_app (docs/deployment.md, "Database roles").
+  DATABASE_URL: postgresql://gym_runtime:${RUNTIME_DB_PASSWORD:?Set RUNTIME_DB_PASSWORD}@db:5432/gym
+  DATABASE_SCHEMA: gym
+  RUN_MIGRATIONS: "false"
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: gym_owner
+      POSTGRES_PASSWORD: ${OWNER_DB_PASSWORD:?Set OWNER_DB_PASSWORD}
+      POSTGRES_DB: gym
+      RUNTIME_DB_PASSWORD: ${RUNTIME_DB_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Creates the runtime login role on first start (docs/deployment.md, "Database roles").
+      - ./postgres-init.sh:/docker-entrypoint-initdb.d/10-runtime-role.sh:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host", "127.0.0.1", "--username", "gym_owner", "--dbname", "gym"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  # The release step: applies the schema migrations as the owner role, then exits.
+  migrate:
+    <<: *api-image
+    command: ["node", "dist/migrate.js"]
+    environment:
+      <<: *runtime-environment
+      MIGRATION_DATABASE_URL: postgresql://gym_owner:${OWNER_DB_PASSWORD}@db:5432/gym
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    <<: *api-image
+    environment:
+      <<: *runtime-environment
+      PORT: 5000
+      # The worker runs the scheduled jobs, so API replicas do not each run them.
+      RUN_SCHEDULED_JOBS: "false"
+      UI_ORIGINS: ${UI_ORIGINS:?Set UI_ORIGINS}
+      # nginx in the ui service, behind the hosting's TLS proxy: set to the number of proxies in front of the API.
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-2}
+      PLATFORM_ADMIN_EMAIL: ${PLATFORM_ADMIN_EMAIL:?Set PLATFORM_ADMIN_EMAIL for the first platform account}
+      PLATFORM_ADMIN_PASSWORD: ${PLATFORM_ADMIN_PASSWORD:?Set PLATFORM_ADMIN_PASSWORD}
+      TENANT_REQUESTS_PER_MINUTE: ${TENANT_REQUESTS_PER_MINUTE:-1200}
+      PUBLIC_REQUESTS_PER_MINUTE: ${PUBLIC_REQUESTS_PER_MINUTE:-300}
+      TENANT_RETENTION_DAYS: ${TENANT_RETENTION_DAYS:-30}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    expose:
+      - "5000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+    restart: unless-stopped
+
+  # Exactly one: it runs the membership lifecycle job, the demo purge, and housekeeping every minute.
+  worker:
+    <<: *api-image
+    command: ["node", "dist/worker.js"]
+    environment:
+      <<: *runtime-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  ui:
+    image: gym-studio-ui:${APP_VERSION}
+    build:
+      context: ..
+      dockerfile: deployment/ui.Dockerfile
+      args:
+        VITE_API_URL: /api
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  pgdata:
