@@ -66,6 +66,7 @@ export const ACTION_NAMES: Record<PlatformAuditAction, string> = {
   'tenant.suspended': 'Suspended a tenant',
   'tenant.reactivated': 'Reactivated a tenant',
   'tenant.offboarded': 'Offboarded a tenant',
+  'tenant.exported': 'Downloaded a tenant’s final export',
   'tenant.deleted': 'Deleted a tenant',
   'demo.created': 'Created a demo',
   'demo.reset': 'Reset a demo',

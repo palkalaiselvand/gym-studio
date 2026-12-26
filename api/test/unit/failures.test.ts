@@ -1,5 +1,5 @@
 // Every route's failure handling: a repository call fails, the route answers with the error envelope
-// (500, or 503 when the license cannot be verified), and multi-step writes roll back.
+// (500), and multi-step writes roll back.
 //
 // Failures are injected with vi.spyOn on the live repositories the routes use (see helpers/in-process.ts),
 // which turns that method of the adapter into a failing one.
@@ -130,8 +130,6 @@ const cases: FailureCase[] = [
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'settings', method: 'saveStudioProfile' },
   { route: 'GET /api/support/diagnostics', as: () => admin, repo: 'members', method: 'count' },
   { route: 'GET /api/support/export', as: () => admin, repo: 'members', method: 'list' },
-  // The admin-write check in requireAuth answers 503 when the (retired) license cannot be verified.
-  { route: 'PUT /api/studio', as: () => admin, body: () => ({ tagline: 'x' }), repo: 'license', method: 'getLegacyLicense', status: 503 },
   // Checks of the plan's features and limits.
   { route: 'POST /api/classes/CLS-3/book', as: () => member.client, repo: 'plans', method: 'findByCode' },
   { route: 'PUT /api/studio', as: () => admin, body: () => ({ partnerGyms: [] }), repo: 'plans', method: 'findByCode' },
@@ -228,6 +226,13 @@ describe('error messages that cannot be read', () => {
 });
 
 describe('middleware failures', () => {
+  it('passes a failure to read the session\'s tenant to the error handler (500)', async () => {
+    failWhen(repos.tenants, 'findById');
+    const response = await admin.get('/api/auth/me');
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ success: false, error: 'The request could not be completed' });
+  });
+
   it('passes a session lookup failure to the error handler (500)', async () => {
     failWhen(repos.sessions, 'findByTokenHash');
     const response = await admin.get('/api/auth/me');

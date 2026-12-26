@@ -11,15 +11,18 @@ import { HttpError } from '../http/errors.js';
 import { readBody } from '../http/request.js';
 import { newTenantSchema, planOverridesSchema, tenantPlanSchema } from '../http/schemas.js';
 import { platformAction, type PlatformCall } from '../platform-action.js';
-import type { CreatedTenant, PlatformTenant } from '../types.js';
+import type { CreatedTenant, PlatformAuditAction, PlatformTenant, TenantStatus } from '../types.js';
+import { tenantExport } from '../application/export.js';
+import { deletableAfter, TRANSITIONS } from '../application/lifecycle.js';
 
 const router = Router();
 const PROCESS = 'platform-console';
 
-async function describeTenant({ id, slug, name, status, isDemo, createdAt, planCode, overrides }: TenantRecord, repos: Repositories): Promise<PlatformTenant> {
+async function describeTenant(tenant: TenantRecord, repos: Repositories): Promise<PlatformTenant> {
+  const { id, slug, name, status, isDemo, createdAt, planCode, overrides, statusChangedAt = null } = tenant;
   const { limits } = await getEntitlements(id, repos);
   const usage = await repos.usage.get(systemContext(PROCESS, id));
-  return { id, slug, name, status, isDemo, createdAt, planCode, overrides, limits, usage };
+  return { id, slug, name, status, isDemo, createdAt, planCode, overrides, limits, usage, statusChangedAt, deletableAfter: deletableAfter(tenant) };
 }
 
 async function findTenant(req: Request, repos: Repositories): Promise<TenantRecord | null> {
@@ -115,6 +118,64 @@ router.put('/:id/limits', platformAction({
     ...overrides,
     previousMaxSeats: previous.maxSeats, previousMaxLocations: previous.maxLocations, previousMaxActiveMembers: previous.maxActiveMembers
   }));
+}));
+
+// ---------------------------------------------------------------------------------------------------
+// The tenant's lifecycle (#27, #28). Each change is allowed from the statuses TRANSITIONS lists, and refused with
+// 409 from any other.
+
+const DONE: Record<keyof typeof TRANSITIONS, string> = { suspend: 'suspended', reactivate: 'reactivated', offboard: 'offboarded', delete: 'deleted' };
+
+function lifecycleRoute(change: keyof typeof TRANSITIONS, action: PlatformAuditAction) {
+  return platformAction({
+    action, roles: ['platform-admin'], target: 'tenant', failure: `The tenant could not be ${DONE[change]}`
+  }, async ({ req, succeeded }): Promise<PlatformTenant> => {
+    const found = await findTenant(req, repositories());
+    if (!found) throw new HttpError(404, 'Tenant not found');
+    const ctx = systemContext(PROCESS, found.id);
+    return unitOfWork().run(ctx, async (repos) => {
+      const previous = (await repos.tenants.findById(found.id))!;
+      const { from, to } = TRANSITIONS[change];
+      if (!(from as readonly TenantStatus[]).includes(previous.status)) {
+        throw new HttpError(409, `The tenant is ${previous.status}, so it cannot be ${DONE[change]}`);
+      }
+      const ends = deletableAfter(previous);
+      if (change === 'delete' && Date.now() < Date.parse(ends!)) {
+        throw new HttpError(409, `The tenant is kept until ${ends}, when its retention window ends`);
+      }
+      const changes = { status: to, statusChangedAt: new Date().toISOString() };
+      await repos.tenants.update(found.id, changes);
+      // Offboarding signs everyone out; sign-in is refused from now on (auth.ts).
+      if (to === 'offboarding') await repos.sessions.deleteAll(ctx);
+      await succeeded(repos, { details: { status: to, previousStatus: previous.status } });
+      return describeTenant({ ...previous, ...changes }, repos);
+    });
+  });
+}
+
+// POST /api/platform/tenants/:id/suspend - Staff can read but not change; members, check-in, access, and facility
+// safety work go on.
+router.post('/:id/suspend', lifecycleRoute('suspend', 'tenant.suspended'));
+// POST .../reactivate - Lifts a suspension, or stops an offboarding within the retention window.
+router.post('/:id/reactivate', lifecycleRoute('reactivate', 'tenant.reactivated'));
+// POST .../offboard - Ends every session, refuses sign-in, and makes the studio's public pages unavailable.
+router.post('/:id/offboard', lifecycleRoute('offboard', 'tenant.offboarded'));
+// POST .../delete - Marks an offboarding tenant deleted once its retention window has passed. Its data stays until
+// the hard delete (#40) removes it.
+router.post('/:id/delete', lifecycleRoute('delete', 'tenant.deleted'));
+
+// GET /api/platform/tenants/:id/export - The tenant's final export, while it is offboarding (#28). This is the one
+// place the console reads member data, so each download is audited.
+router.get('/:id/export', platformAction({
+  action: 'tenant.exported', roles: ['platform-admin'], target: 'tenant', failure: 'The export could not be generated'
+}, async ({ req, succeeded }) => {
+  const repos = repositories();
+  const tenant = await findTenant(req, repos);
+  if (!tenant) throw new HttpError(404, 'Tenant not found');
+  if (tenant.status !== 'offboarding') throw new HttpError(409, 'A final export is available while the tenant is offboarding');
+  const exported = await tenantExport(systemContext(PROCESS, tenant.id), repos);
+  await succeeded(repos);
+  return exported;
 }));
 
 export default router;

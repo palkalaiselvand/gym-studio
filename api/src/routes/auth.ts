@@ -3,7 +3,9 @@ import { Router, type Request, type Response } from 'express';
 import { issuedInvite, newInvite, pendingInvite } from '../application/invites.js';
 import { repositories, unitOfWork, type UserAccount } from '../application/persistence.js';
 import { claimSeat } from '../application/plans.js';
+import { isClosed, UNAVAILABLE } from '../application/lifecycle.js';
 import type { TenantContext } from '../application/tenancy.js';
+import type { TenantSession } from '../types.js';
 import {
   clearSessionCookie,
   DUMMY_PASSWORD_HASH,
@@ -109,6 +111,9 @@ export async function login(req: Request, res: Response) {
     const { email, password } = readBody(req, loginSchema);
 
     const ctx = tenantContext(req);
+    // The unprefixed sign-in is the default tenant's; the public router already refuses a closed tenant's address.
+    const tenant = await repositories().tenants.findById(ctx.tenantId);
+    if (!tenant || isClosed(tenant.status)) return res.status(403).json({ success: false, error: UNAVAILABLE });
     const user = await repositories().users.findActiveByEmail(ctx, email);
     const passwordMatches = await verifyPassword(password, user?.passwordHash || DUMMY_PASSWORD_HASH);
     if (!user || !passwordMatches) {
@@ -125,13 +130,14 @@ export async function login(req: Request, res: Response) {
 }
 
 /** Starts a session for `user` and returns what a sign-in answers with. */
-export async function signIn(ctx: TenantContext, user: UserAccount, res: Response) {
+export async function signIn(ctx: TenantContext, user: UserAccount, res: Response): Promise<TenantSession> {
   const csrfToken = await startSession(ctx, user.id, res);
   // The tenant exists: its user is in it.
   const tenant = (await repositories().tenants.findById(ctx.tenantId))!;
   return {
     csrfToken,
     tenantSlug: tenant.slug,
+    tenantStatus: tenant.status,
     user: { id: user.id, email: user.email, role: user.role, memberId: user.memberId || null, studioId: user.studioId }
   };
 }
@@ -178,14 +184,10 @@ router.delete('/invites/:id', requireAuth, requireRoles('admin'), async (req: Re
 
 router.post('/login', login);
 
-router.get('/me', requireAuth, async (req: Request, res: Response) => {
-  try {
-    // The session's tenant, so the UI can tell whether the session belongs to the address it is showing.
-    const tenant = (await repositories().tenants.findById(req.tenantId!))!;
-    res.json({ success: true, data: { user: req.authUser, csrfToken: req.authSession?.csrfToken, tenantSlug: tenant.slug } });
-  } catch (error) {
-    respondToError(req, res, error, 'Session could not be loaded');
-  }
+// The session's tenant is in the answer, so the UI can tell whether the session belongs to the address it shows.
+router.get('/me', requireAuth, (req: Request, res: Response) => {
+  const data: TenantSession = { user: req.authUser!, csrfToken: req.authSession!.csrfToken, tenantSlug: req.tenantSlug!, tenantStatus: req.tenantStatus! };
+  res.json({ success: true, data });
 });
 
 router.post('/logout', requireAuth, async (req: Request, res: Response) => {

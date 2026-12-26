@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AdminDashboard } from '../src/components/admin/AdminDashboard';
@@ -242,61 +242,22 @@ describe('panels and facility data', () => {
   });
 });
 
-describe('license banner', () => {
-  it.each([
-    ['expired', 'alert', /license renewal required/i],
-    ['unlicensed', 'alert', /license renewal required/i],
-    ['grace-period', 'status', /grace period is active/i]
-  ] as const)('warns when the license is %s and opens license management', async (status, role, text) => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status } as LicenseConfig);
+describe('suspension banner', () => {
+  it('tells staff of a suspended studio what they can still do', async () => {
+    const view = renderDashboard({ isSuspended: true });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your studio’s account is suspended.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Contact your provider.');
+    view.unmount();
     renderDashboard();
-    const banner = await screen.findByText(text);
-    expect(banner.closest(`[role="${role}"]`)).not.toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Manage license' }));
-    expect(await screen.findByText(/branding & localization/i)).toBeInTheDocument();
+    await screen.findByText('Membership Management');
+    expect(screen.queryByText(/account is suspended/)).not.toBeInTheDocument();
   });
 
-  it('shows no banner for an active license or for users who cannot manage it', async () => {
-    const license = vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'expired' } as LicenseConfig);
-    renderDashboard({ canManageTeam: false });
+  it('no longer reads the retired license', async () => {
+    const license = vi.spyOn(apiService, 'getLicense');
+    renderDashboard();
     await screen.findByText('Membership Management');
     expect(license).not.toHaveBeenCalled();
-    expect(screen.queryByText(/license renewal required/i)).not.toBeInTheDocument();
-  });
-
-  it('refreshes the license every minute, logs failures, and stops after unmounting', async () => {
-    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const intervals: Array<() => void> = [];
-    vi.spyOn(window, 'setInterval').mockImplementation(((callback: () => void) => { intervals.push(callback); return 1; }) as never);
-    const clear = vi.spyOn(window, 'clearInterval').mockImplementation(() => {});
-    let resolveLate!: (license: LicenseConfig) => void;
-    const getLicense = vi.spyOn(apiService, 'getLicense')
-      .mockResolvedValueOnce({ status: 'active' } as LicenseConfig)
-      .mockRejectedValueOnce(new Error('offline'))
-      .mockImplementationOnce(() => new Promise((resolve) => { resolveLate = resolve; }));
-    const { unmount } = renderDashboard();
-    await waitFor(() => expect(getLicense).toHaveBeenCalledTimes(1));
-    await act(async () => intervals[0]());
-    expect(error).toHaveBeenCalledWith('Deployment license status could not be loaded', expect.any(Error));
-    await act(async () => intervals[0]());
-    unmount();
-    expect(clear).toHaveBeenCalledWith(1);
-    await act(async () => resolveLate({ status: 'expired' } as LicenseConfig));
-    expect(screen.queryByText(/license renewal required/i)).not.toBeInTheDocument();
-  });
-
-  it('updates the banner when a license is imported', async () => {
-    vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'expired', sku: 'STARTER', customerName: 'C', expiresAt: null } as LicenseConfig);
-    vi.spyOn(apiService, 'importLicense').mockResolvedValue({ status: 'active', sku: 'GROWTH', customerName: 'C', expiresAt: null } as LicenseConfig);
-    renderDashboard();
-    await screen.findByText(/license renewal required/i);
-    await userEvent.click(screen.getByRole('button', { name: 'Manage license' }));
-    const payload = { licenseId: 'L', customerName: 'C', sku: 'GROWTH', issuedAt: 'i', expiresAt: 'e', gracePeriodDays: 1, maxStudios: 1, maxMembers: 1, features: [], customDomain: null, emailFrom: null };
-    await userEvent.setup({ applyAccept: false }).upload(
-      document.querySelector('input[accept^="application/json"]') as HTMLInputElement,
-      new File([JSON.stringify({ payload, signature: 's' })], 'license.json', { type: 'application/json' })
-    );
-    await waitFor(() => expect(screen.queryByText(/license renewal required/i)).not.toBeInTheDocument());
   });
 });
 

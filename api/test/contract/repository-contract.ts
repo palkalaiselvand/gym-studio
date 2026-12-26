@@ -889,6 +889,16 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.sessions.findByTokenHash(ctx, 'hash-3')).toBeNull();
       expect(await repos.sessions.findByTokenHash(ctx, 'hash-4')).toBeNull();
     });
+
+    it('deletes every session of one tenant, and no other tenant\'s', async () => {
+      await repos.sessions.insert(tenantB, session('hash-a', 'USR-1', '2026-12-31T00:00:00.000Z'));
+      await repos.sessions.insert(ctx, session('hash-a', 'USR-1', '2026-12-31T00:00:00.000Z'));
+      await repos.sessions.insert(ctx, session('hash-b', 'USR-2', '2026-12-31T00:00:00.000Z'));
+      await repos.sessions.deleteAll(ctx);
+      expect(await repos.sessions.findByTokenHash(ctx, 'hash-a')).toBeNull();
+      expect(await repos.sessions.findByTokenHash(ctx, 'hash-b')).toBeNull();
+      expect(await repos.sessions.findByTokenHash(tenantB, 'hash-a')).not.toBeNull();
+    });
   });
 
   describe('tenant invites', () => {
