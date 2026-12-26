@@ -124,6 +124,8 @@ export interface TenantRecord {
   /** The tenant's own limits in place of the plan's. */
   overrides: PlanOverrides;
   createdAt: string;
+  /** When the status last changed. Absent on tenants whose status never changed. */
+  statusChangedAt?: string;
 }
 
 /**
@@ -165,7 +167,7 @@ export interface TenantRepository {
    * Sets the given fields and leaves the others unchanged; does nothing when there is no such tenant. Rejects a plan
    * that does not exist.
    */
-  update(id: string, changes: Partial<Pick<TenantRecord, 'name' | 'status' | 'planCode' | 'overrides'>>): Promise<void>;
+  update(id: string, changes: Partial<Pick<TenantRecord, 'name' | 'status' | 'statusChangedAt' | 'planCode' | 'overrides'>>): Promise<void>;
 }
 
 export interface MemberRepository {
@@ -370,6 +372,8 @@ export interface SessionRepository {
   deleteForUser(ctx: TenantContext, userId: string): Promise<void>;
   /** Removes the user's sessions that expired before `now` (an ISO timestamp). */
   deleteExpiredForUser(ctx: TenantContext, userId: string, now: string): Promise<void>;
+  /** Removes every session of the tenant (#28). */
+  deleteAll(ctx: TenantContext): Promise<void>;
 }
 
 /** Per-tenant settings and secrets. */

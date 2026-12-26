@@ -10,8 +10,8 @@ import {
   type UserRole
 } from './application/tenancy.js';
 import { clearCookie, hasCsrfToken, isExpired, isWrite, newSession, readCookie, setCookie, tokenHash, type SessionCookie } from './http/session-cookie.js';
-import { getLicense, type LicenseConfig } from './license.js';
-import type { AuthenticatedUser } from './types.js';
+import { isClosed, SUSPENDED, UNAVAILABLE } from './application/lifecycle.js';
+import type { AuthenticatedUser, TenantStatus } from './types.js';
 
 export type { UserRole } from './application/tenancy.js';
 
@@ -37,6 +37,9 @@ declare global {
        * /api/public/t/{slug}/...). Unset on the unprefixed public routes, which act for the default tenant.
        */
       tenantId?: string;
+      /** The session's tenant's address and status (set by requireAuth). */
+      tenantSlug?: string;
+      tenantStatus?: TenantStatus;
     }
   }
 }
@@ -105,10 +108,12 @@ export async function startSession(ctx: TenantContext, userId: string, res: Resp
 
 export const clearSessionCookie = (res: Response): void => clearCookie(res, SESSION_COOKIE);
 
-function canRunWithoutActiveLicense(path: string): boolean {
-  return path === '/api/license' ||
-    path === '/api/license/import' ||
-    path === '/api/auth/logout' ||
+/**
+ * What a suspended studio's staff can still do (#27): sign out, check members in, verify access passes, and keep
+ * facility safety work going. Members are never restricted.
+ */
+function canRunWhileSuspended(path: string): boolean {
+  return path === '/api/auth/logout' ||
     path === '/api/access/verify' ||
     /^\/api\/members\/[^/]+\/check-in$/.test(path) ||
     path.startsWith('/api/facility/');
@@ -139,7 +144,16 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
       res.status(401).json({ success: false, error: 'Session expired; sign in again' });
       return;
     }
-    const user = await users.findActiveById(ctx, session.userId);
+    const [user, tenant] = await Promise.all([users.findActiveById(ctx, session.userId), repositories().tenants.findById(tenantId)]);
+    // An offboarding or deleted studio's sessions were ended; one started meanwhile is ended here.
+    if (!tenant || isClosed(tenant.status)) {
+      await sessions.deleteByTokenHash(ctx, session.tokenHash);
+      clearSessionCookie(res);
+      res.status(401).json({ success: false, error: UNAVAILABLE });
+      return;
+    }
+    req.tenantSlug = tenant.slug;
+    req.tenantStatus = tenant.status;
     if (!user) {
       await sessions.deleteByTokenHash(ctx, session.tokenHash);
       clearSessionCookie(res);
@@ -163,29 +177,9 @@ export async function requireAuth(req: Request, res: Response, next: NextFunctio
     }
 
     const path = req.originalUrl.split('?')[0];
-    if (
-      req.authUser.role === 'admin' &&
-      isWrite(req) &&
-      !canRunWithoutActiveLicense(path)
-    ) {
-      let license: LicenseConfig;
-      try {
-        license = await getLicense();
-      } catch (error: unknown) {
-        console.error('Unable to verify deployment license before administrative action', error);
-        res.status(503).json({
-          success: false,
-          error: 'The deployment license could not be verified; retry after the license configuration is checked.'
-        });
-        return;
-      }
-      if (license.status === 'expired' || license.status === 'unlicensed') {
-        res.status(403).json({
-          success: false,
-          error: 'This administrative action is unavailable because the deployment license has expired or is not installed.'
-        });
-        return;
-      }
+    if (req.authUser.role !== 'member' && isWrite(req) && !canRunWhileSuspended(path) && req.tenantStatus === 'suspended') {
+      res.status(403).json({ success: false, error: SUSPENDED });
+      return;
     }
     next();
   } catch (error) {

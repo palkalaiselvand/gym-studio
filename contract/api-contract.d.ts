@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '1.3';
+export type ApiContractVersion = '1.4';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -21,6 +21,15 @@ export interface AuthenticatedUser {
   role: UserRole;
   memberId: string | null;
   studioId: string;
+}
+
+/** What a sign-in, an accepted invitation, and GET /api/auth/me answer with. */
+export interface TenantSession {
+  user: AuthenticatedUser;
+  csrfToken: string;
+  tenantSlug: string;
+  /** A suspended studio's staff can read but not change (#27); members are not affected. */
+  tenantStatus: TenantStatus;
 }
 
 export interface StaffAccount {
@@ -569,6 +578,7 @@ export type PlatformAuditAction =
   | 'tenant.suspended'
   | 'tenant.reactivated'
   | 'tenant.offboarded'
+  | 'tenant.exported'
   | 'tenant.deleted'
   | 'demo.created'
   | 'demo.reset'
@@ -685,6 +695,10 @@ export interface PlatformTenant {
   overrides: PlanOverrides;
   limits: PlanLimits;
   usage: TenantUsage;
+  /** When the status last changed, or null if it never has. */
+  statusChangedAt: string | null;
+  /** While offboarding: from when the tenant may be deleted (the retention window, #28). Otherwise null. */
+  deletableAfter: string | null;
 }
 
 export interface TenantPlanChange {

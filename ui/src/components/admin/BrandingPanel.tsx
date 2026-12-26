@@ -6,7 +6,6 @@ import type { Branding, LicenseConfig, SignedLicenseFile } from '../../types';
 
 interface BrandingPanelProps {
   onBack: () => void;
-  onLicenseUpdated: (license: LicenseConfig) => void;
 }
 
 const MAX_LOGO_BYTES = 130 * 1024;
@@ -33,7 +32,7 @@ function isSignedLicenseFile(value: unknown): value is SignedLicenseFile {
     (typeof payload.emailFrom === 'string' || payload.emailFrom === null);
 }
 
-export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack, onLicenseUpdated }) => {
+export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack }) => {
   const { branding, setBranding } = useBranding();
   const [draft, setDraft] = useState<Branding>(branding);
   const [licenseDraft, setLicenseDraft] = useState<LicenseConfig | null>(null);
@@ -117,7 +116,6 @@ export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack, onLicenseU
       if (!isSignedLicenseFile(parsed)) throw new Error('The selected file is not a signed license document.');
       const updated = await apiService.importLicense(parsed);
       setLicenseDraft(updated);
-      onLicenseUpdated(updated);
       setLicenseError('');
       setSaved(true);
     } catch (importError) {

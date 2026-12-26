@@ -165,26 +165,26 @@ describe('BrandingPanel', () => {
 
   it('shows the license status, or that it is unavailable', async () => {
     vi.spyOn(apiService, 'getLicense').mockResolvedValueOnce(license).mockResolvedValueOnce({ ...license, status: 'active', expiresAt: null }).mockRejectedValueOnce(new Error('Forbidden')).mockRejectedValueOnce('boom');
-    const first = render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={vi.fn()} />);
+    const first = render(<BrandingPanel onBack={vi.fn()} />);
     expect(await screen.findByText('GRACE PERIOD')).toBeInTheDocument();
     expect(screen.getByText(/Expires/)).toBeInTheDocument();
     first.unmount();
-    const second = render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={vi.fn()} />);
+    const second = render(<BrandingPanel onBack={vi.fn()} />);
     expect(await screen.findByText('ACTIVE')).toBeInTheDocument();
     expect(screen.queryByText(/Expires/)).not.toBeInTheDocument();
     second.unmount();
-    const third = render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={vi.fn()} />);
+    const third = render(<BrandingPanel onBack={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('Forbidden');
     expect(screen.getByText('License status unavailable.')).toBeInTheDocument();
     third.unmount();
-    render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={vi.fn()} />);
+    render(<BrandingPanel onBack={vi.fn()} />);
     expect(await screen.findByRole('alert')).toHaveTextContent('License status could not be loaded.');
   });
 
   it('edits and previews branding live, then saves it', async () => {
     vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
     const save = vi.spyOn(apiService, 'updateBranding').mockImplementation(async (branding) => branding);
-    render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={vi.fn()} />);
+    render(<BrandingPanel onBack={vi.fn()} />);
     const u = user();
     await u.clear(screen.getByLabelText('Studio name'));
     await u.type(screen.getByLabelText('Studio name'), 'Iron Works');
@@ -213,7 +213,7 @@ describe('BrandingPanel', () => {
   it('reports save failures', async () => {
     vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
     vi.spyOn(apiService, 'updateBranding').mockRejectedValueOnce(new Error('Studio name must be 2-60 characters')).mockRejectedValueOnce('boom');
-    render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={vi.fn()} />);
+    render(<BrandingPanel onBack={vi.fn()} />);
     await user().click(screen.getByRole('button', { name: /save branding/i }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Studio name must be 2-60 characters');
     await user().click(screen.getByRole('button', { name: /save branding/i }));
@@ -222,7 +222,7 @@ describe('BrandingPanel', () => {
 
   it('accepts a small image logo, rejects other files, and can return to the default icon', async () => {
     vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
-    render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={vi.fn()} />);
+    render(<BrandingPanel onBack={vi.fn()} />);
     const u = user();
     fireEvent.change(logoInput(), { target: { files: [] } });
     expect(screen.queryByAltText('Logo preview')).not.toBeInTheDocument();
@@ -241,8 +241,7 @@ describe('BrandingPanel', () => {
     vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
     const imported = { ...license, status: 'active', sku: 'ENTERPRISE' } as LicenseConfig;
     const importLicense = vi.spyOn(apiService, 'importLicense').mockResolvedValue(imported);
-    const onLicenseUpdated = vi.fn();
-    render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={onLicenseUpdated} />);
+    render(<BrandingPanel onBack={vi.fn()} />);
     await screen.findByText('GRACE PERIOD');
     const u = user();
     const upload = async (content: string, size?: number) => {
@@ -285,7 +284,6 @@ describe('BrandingPanel', () => {
       await upload(signed({ sku, customDomain, emailFrom }));
     }
     expect(importLicense).toHaveBeenCalledTimes(3);
-    expect(onLicenseUpdated).toHaveBeenCalledWith(imported);
     expect(await screen.findByText('ACTIVE')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByText('Configuration saved.')).toBeInTheDocument();
@@ -297,7 +295,7 @@ describe('BrandingPanel', () => {
     vi.spyOn(apiService, 'importLicense')
       .mockImplementationOnce(() => new Promise((_resolve, rej) => { reject = rej; }))
       .mockRejectedValueOnce('boom');
-    render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={vi.fn()} />);
+    render(<BrandingPanel onBack={vi.fn()} />);
     const u = user();
     await u.upload(licenseInput(), new File([signed()], 'license.json', { type: 'application/json' }));
     expect(await screen.findByText('Verifying...')).toBeInTheDocument();
@@ -317,7 +315,7 @@ describe('BrandingPanel', () => {
     Object.defineProperty(URL, 'revokeObjectURL', { value: revokeObjectURL, configurable: true });
     const clicked: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { clicked.push(this.download); });
-    render(<BrandingPanel onBack={vi.fn()} onLicenseUpdated={vi.fn()} />);
+    render(<BrandingPanel onBack={vi.fn()} />);
 
     await user().click(screen.getByRole('button', { name: /download support diagnostics/i }));
     await waitFor(() => expect(screen.getByRole('button', { name: /export customer data/i })).toBeEnabled());
@@ -336,7 +334,7 @@ describe('BrandingPanel', () => {
   it('restores the saved branding when leaving without saving', async () => {
     vi.spyOn(apiService, 'getLicense').mockResolvedValue(license);
     const onBack = vi.fn();
-    render(<BrandingPanel onBack={onBack} onLicenseUpdated={vi.fn()} />);
+    render(<BrandingPanel onBack={onBack} />);
     fireEvent.input(screen.getByLabelText('Primary color'), { target: { value: '#112233' } });
     await userEvent.click(screen.getByRole('button', { name: /back to directory/i }));
     expect(document.documentElement.style.getPropertyValue('--accent-primary')).toBe(DEFAULT_BRANDING.primaryColor);

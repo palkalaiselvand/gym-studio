@@ -547,6 +547,7 @@ function sessionRepository(tables: TablesFor, journal: Journal): SessionReposito
     async findByTokenHash(ctx, tokenHash) { return t(ctx).get(tokenHash); },
     async deleteByTokenHash(ctx, tokenHash) { t(ctx).delete(tokenHash, journal); },
     async deleteForUser(ctx, userId) { t(ctx).deleteWhere((session) => session.userId === userId, journal); },
+    async deleteAll(ctx) { t(ctx).deleteWhere(() => true, journal); },
     async deleteExpiredForUser(ctx, userId, now) {
       t(ctx).deleteWhere((session) => session.userId === userId && session.expiresAt < now, journal);
     }

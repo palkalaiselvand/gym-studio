@@ -25,12 +25,14 @@ describe('the studio address', () => {
 
   it('tells whether a studio is registered at the address', async () => {
     mockFetch({ 'GET /public/t/studio/branding': ok(DEFAULT_BRANDING) });
-    expect(await apiService.tenantExists()).toBe(true);
+    expect(await apiService.studioAvailability()).toBe('available');
     mockFetch({ 'GET /public/t/studio/branding': fail('Studio not found', 404) });
-    expect(await apiService.tenantExists()).toBe(false);
+    expect(await apiService.studioAvailability()).toBe('missing');
+    mockFetch({ 'GET /public/t/studio/branding': fail('This studio is no longer available', 410) });
+    expect(await apiService.studioAvailability()).toBe('closed');
     // Offline: the address may be right; the app shows its offline state instead.
     mockFetch({ 'GET /public/t/studio/branding': { networkError: true } });
-    expect(await apiService.tenantExists()).toBe(true);
+    expect(await apiService.studioAvailability()).toBe('available');
   });
 });
 

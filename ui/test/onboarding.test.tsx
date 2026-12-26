@@ -29,7 +29,7 @@ afterEach(() => {
 describe('the service calls', () => {
   it('reach the API at the right addresses', async () => {
     window.history.replaceState(null, '', '/t/lotus');
-    const signedIn = { user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'lotus' };
+    const signedIn = { user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'lotus', tenantStatus: 'active' };
     const fetch = mockFetch({
       [`GET /public/t/lotus/invites/${TOKEN}`]: ok(PREVIEW),
       [`POST /public/t/lotus/invites/${TOKEN}/accept`]: ok(signedIn, 201),
@@ -79,7 +79,7 @@ describe('the service calls', () => {
 describe('an invitation link', () => {
   it('shows who it is for, checks the two passwords match, and signs the new account in', async () => {
     vi.spyOn(apiService, 'getInvite').mockResolvedValue(PREVIEW);
-    const accept = vi.spyOn(apiService, 'acceptInvite').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'lotus' });
+    const accept = vi.spyOn(apiService, 'acceptInvite').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'lotus', tenantStatus: 'active' });
     const onAccepted = vi.fn();
     render(<AcceptInvite token={TOKEN} onAccepted={onAccepted} onLeave={vi.fn()} />);
     expect(screen.getByText('Opening your invitation…')).toBeInTheDocument();
@@ -97,7 +97,7 @@ describe('an invitation link', () => {
     await userEvent.type(screen.getByLabelText('Type the password again'), 'long-enough-password');
     await userEvent.click(screen.getByRole('button', { name: /create my account/i }));
     expect(accept).toHaveBeenCalledWith(TOKEN, 'long-enough-password');
-    await waitFor(() => expect(onAccepted).toHaveBeenCalledWith(makeUser('staff')));
+    await waitFor(() => expect(onAccepted).toHaveBeenCalledWith({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'lotus', tenantStatus: 'active' }));
   });
 
   it('names the role of an administrator and a franchise owner', async () => {
@@ -146,7 +146,7 @@ describe('an invitation link', () => {
 
   it('opens from the studio app at its address, and leads to the new account’s view', async () => {
     vi.spyOn(apiService, 'checkHealth').mockResolvedValue(true);
-    vi.spyOn(apiService, 'tenantExists').mockResolvedValue(true);
+    vi.spyOn(apiService, 'studioAvailability').mockResolvedValue('available');
     vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue(null);
     vi.spyOn(apiService, 'getMembers').mockResolvedValue([]);
     vi.spyOn(apiService, 'getFacilitySummary').mockResolvedValue({ assets: [], tickets: [] });
@@ -154,7 +154,7 @@ describe('an invitation link', () => {
     vi.spyOn(apiService, 'getOrientationRequests').mockResolvedValue([]);
     vi.spyOn(apiService, 'getStudioDetails').mockResolvedValue(makeStudio());
     vi.spyOn(apiService, 'getInvite').mockResolvedValue(PREVIEW);
-    vi.spyOn(apiService, 'acceptInvite').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio' });
+    vi.spyOn(apiService, 'acceptInvite').mockResolvedValue({ user: makeUser('staff'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active' });
     window.history.replaceState(null, '', `/t/studio/invite/${TOKEN}`);
     const view = render(<App />);
     await userEvent.type(await screen.findByLabelText(/^Password/), 'long-enough-password');
@@ -328,8 +328,8 @@ describe('the first-run checklist', () => {
 
   it('opens branding, team access, and enrollment from the dashboard', async () => {
     vi.spyOn(apiService, 'checkHealth').mockResolvedValue(true);
-    vi.spyOn(apiService, 'tenantExists').mockResolvedValue(true);
-    vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'studio' });
+    vi.spyOn(apiService, 'studioAvailability').mockResolvedValue('available');
+    vi.spyOn(apiService, 'getCurrentUser').mockResolvedValue({ user: makeUser('admin'), csrfToken: 'c', tenantSlug: 'studio', tenantStatus: 'active' });
     vi.spyOn(apiService, 'getMembers').mockResolvedValue([]);
     vi.spyOn(apiService, 'getFacilitySummary').mockResolvedValue({ assets: [], tickets: [] });
     vi.spyOn(apiService, 'getLicense').mockResolvedValue({ status: 'active' } as never);

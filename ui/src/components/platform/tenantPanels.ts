@@ -3,6 +3,7 @@
 // calls onChange with the API's answer after changing it.
 import type { FC } from 'react';
 import type { PlatformRole, PlatformTenant } from '../../types';
+import { TenantLifecyclePanel } from './TenantLifecyclePanel';
 import { TenantPlanPanel } from './TenantPlanPanel';
 
 export interface TenantPanelProps {
@@ -17,5 +18,6 @@ export interface TenantPanel {
 }
 
 export const TENANT_PANELS: readonly TenantPanel[] = [
-  { id: 'plan', roles: ['platform-admin'], Component: TenantPlanPanel }
+  { id: 'plan', roles: ['platform-admin'], Component: TenantPlanPanel },
+  { id: 'lifecycle', roles: ['platform-admin'], Component: TenantLifecyclePanel }
 ];
