@@ -14,11 +14,15 @@ import {
   Shield,
   Sparkles,
   Phone,
-  Mail
+  Mail,
+  Snowflake
 } from 'lucide-react';
 import type { Member, StudioDetails } from '../../types';
 import { DigitalPassCard } from './DigitalPassCard';
 import { StudioDetailsView } from './StudioDetailsView';
+import { LoyaltyPanel } from './LoyaltyPanel';
+import { RecoveryPanel } from './RecoveryPanel';
+import { NetworkCard } from './NetworkCard';
 import { LiveClassSchedule } from './LiveClassSchedule';
 import { EditProfileModal } from './EditProfileModal';
 import { MembershipLifecyclePanel } from './MembershipLifecyclePanel';
@@ -43,7 +47,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
   onToast
 }) => {
   const { money } = useBranding();
-  const [activeTab, setActiveTab] = useState<'profile' | 'studio' | 'classes' | 'orientation' | 'rules'>('profile');
+  const [activeTab, setActiveTab] = useState<'profile' | 'studio' | 'classes' | 'recovery' | 'points' | 'orientation' | 'rules'>('profile');
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
   const [bookedClassIds, setBookedClassIds] = useState<string[]>([]);
   const [waitlistedClassIds, setWaitlistedClassIds] = useState<string[]>([]);
@@ -169,6 +173,22 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
         >
           <Calendar size={18} />
           <span>Class Schedule & Booking</span>
+        </button>
+
+        <button
+          className={`tab-btn ${activeTab === 'recovery' ? 'active' : ''}`}
+          onClick={() => setActiveTab('recovery')}
+        >
+          <Snowflake size={18} />
+          <span>Recovery & Training</span>
+        </button>
+
+        <button
+          className={`tab-btn ${activeTab === 'points' ? 'active' : ''}`}
+          onClick={() => setActiveTab('points')}
+        >
+          <Award size={18} />
+          <span>Points & Perks</span>
         </button>
 
         <button
@@ -433,7 +453,12 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
       )}
 
       {/* Tab 2: Studio Details */}
-      {activeTab === 'studio' && <StudioDetailsView studio={studio} />}
+      {activeTab === 'studio' && (
+        <>
+          <StudioDetailsView studio={studio} />
+          <NetworkCard />
+        </>
+      )}
 
       {/* Tab 3: Class Schedule */}
       {activeTab === 'classes' && (
@@ -473,6 +498,10 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
           />
         </div>
       )}
+
+      {activeTab === 'recovery' && <RecoveryPanel onToast={onToast} />}
+
+      {activeTab === 'points' && <LoyaltyPanel onToast={onToast} />}
 
       {activeTab === 'orientation' && (
         <OrientationRequestPanel memberId={member.id} onToast={onToast} />

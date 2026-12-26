@@ -30,13 +30,28 @@ import type {
   DemoTemplateId,
   FacilityAsset,
   FacilityAssetStatus,
+  HygieneArea,
+  HygieneLog,
   Instructor,
   InviteRole,
+  LoyaltyEntry,
+  MaintenanceSchedule,
   MaintenanceTicket,
   Member,
+  NetworkAgreement,
+  NetworkVisit,
+  OfferingPolicy,
   OrientationRequest,
+  Perk,
+  PerkCoupon,
   PlanCode,
   PlanOverrides,
+  PtCreditEntry,
+  PtSession,
+  RecoveryBooking,
+  RecoveryService,
+  RoamingRule,
+  Referral,
   Room,
   SetupProgress,
   StudioClass,
@@ -72,6 +87,8 @@ export interface UserAccount {
   studioId: string;
   createdAt: string;
   active: boolean;
+  /** A staff or franchise-owner account's locations (#76); missing for an account that works at all of them. */
+  locationIds?: string[];
 }
 
 export interface SessionRecord {
@@ -191,7 +208,9 @@ export interface TenantRepository {
  */
 export const TENANT_COLLECTIONS = [
   'members', 'locations', 'classes', 'classBookings', 'classWaitlist', 'rooms', 'instructors', 'classSubstitutions', 'enrollments',
-  'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests'
+  'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests',
+  'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'perks', 'loyaltyEntries', 'perkCoupons', 'referralCodes', 'referrals',
+  'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions', 'roamingRules', 'networkVisits', 'networkAgreements'
 ] as const;
 export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
 
@@ -429,6 +448,9 @@ export interface TenantSettingsRepository {
   /** The first-run checklist's state, or null when the admin has not touched it. */
   getSetupProgress(ctx: TenantContext): Promise<SetupProgress | null>;
   saveSetupProgress(ctx: TenantContext, progress: SetupProgress): Promise<void>;
+  /** The no-show policy (#72), or null when the studio keeps the default. */
+  getOfferingPolicy(ctx: TenantContext): Promise<OfferingPolicy | null>;
+  saveOfferingPolicy(ctx: TenantContext, policy: OfferingPolicy): Promise<void>;
 }
 
 export interface AccessPassRepository {
@@ -449,7 +471,39 @@ export interface FacilityAssetRepository {
   /** Rejects an asset whose id or tag code is taken, or whose `locationId` is not one of the tenant's locations. */
   insertMany(ctx: TenantContext, assets: readonly FacilityAsset[]): Promise<void>;
   setStatus(ctx: TenantContext, id: string, status: FacilityAssetStatus, updatedAt: string): Promise<void>;
+  /** Replaces the stored asset that has the same id; does nothing when there is none. Rejects a tag code another asset has. */
+  save(ctx: TenantContext, asset: FacilityAsset): Promise<void>;
   deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/**
+ * A tenant's records of one kind that need only these operations (the feature depth of #72–#75). Each kind's
+ * references (its location, asset, member, ...) are checked like any other record's: a write that names a record
+ * that does not exist is rejected.
+ */
+export interface RecordRepository<T extends { id: string }> {
+  list(ctx: TenantContext): Promise<T[]>;
+  findById(ctx: TenantContext, id: string): Promise<T | null>;
+  /** Rejects a record whose id, or unique field, is taken. */
+  insert(ctx: TenantContext, record: T): Promise<void>;
+  /** Replaces the stored record that has the same id; does nothing when there is none. */
+  save(ctx: TenantContext, record: T): Promise<void>;
+  /** False when there was none. */
+  delete(ctx: TenantContext, id: string): Promise<boolean>;
+  deleteAll(ctx: TenantContext): Promise<void>;
+}
+
+/** Records that each belong to one member, and go when the member does. */
+export interface MemberRecordRepository<T extends { id: string; memberId: string }> extends RecordRepository<T> {
+  listForMember(ctx: TenantContext, memberId: string): Promise<T[]>;
+  deleteForMember(ctx: TenantContext, memberId: string): Promise<void>;
+}
+
+/** A member's referral code (#74): the code is the id. */
+export interface ReferralCodeRecord {
+  id: string;
+  memberId: string;
+  createdAt: string;
 }
 
 export interface MaintenanceTicketRepository {
@@ -510,6 +564,36 @@ export interface Repositories extends PlatformRepositories {
   facilityAssets: FacilityAssetRepository;
   maintenanceTickets: MaintenanceTicketRepository;
   orientationRequests: OrientationRequestRepository;
+  /** Preventive maintenance of an asset, at the asset's location. */
+  maintenanceSchedules: RecordRepository<MaintenanceSchedule>;
+  /** Unique by location and name, ignoring case. */
+  hygieneAreas: RecordRepository<HygieneArea>;
+  /** Each names one of the areas. */
+  hygieneLogs: RecordRepository<HygieneLog>;
+  /** The perk catalog (#74). */
+  perks: RecordRepository<Perk>;
+  /** Each member's points, one entry per change. */
+  loyaltyEntries: MemberRecordRepository<LoyaltyEntry>;
+  /** Codes are unique. Each names its member and its perk. */
+  perkCoupons: MemberRecordRepository<PerkCoupon>;
+  /** One per member. */
+  referralCodes: MemberRecordRepository<ReferralCodeRecord>;
+  /** At most one per referred member; each names both members. */
+  referrals: RecordRepository<Referral>;
+  /** Recovery amenities, each at one location (#72). */
+  recoveryServices: RecordRepository<RecoveryService>;
+  /** A unit of a slot is held by at most one booking that is not cancelled. Each names its member and its service. */
+  recoveryBookings: MemberRecordRepository<RecoveryBooking>;
+  /** Each member's personal-training credits, one entry per change. */
+  ptCreditEntries: MemberRecordRepository<PtCreditEntry>;
+  /** Each names its member and instructor, at one location. */
+  ptSessions: MemberRecordRepository<PtSession>;
+  /** At most one rule from one location to another (#75). Each names both locations. */
+  roamingRules: RecordRepository<RoamingRule>;
+  /** The usage ledger. Entries are only added, and removed with their member. */
+  networkVisits: RecordRepository<NetworkVisit>;
+  /** This tenant's copies of its agreements with other tenants; at most one with a partner that has not ended. */
+  networkAgreements: RecordRepository<NetworkAgreement>;
 }
 
 // ---------------------------------------------------------------------------------------------------

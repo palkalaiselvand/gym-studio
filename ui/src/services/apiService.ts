@@ -8,14 +8,45 @@ import type {
   ClassDetails,
   ClassPlan,
   ClassSubstitution,
+  CouponCheck,
   FacilityAsset,
+  FacilityAssetDetails,
+  MemberLoyalty,
+  MemberNetwork,
+  MemberOfferings,
+  NetworkAgreement,
+  NetworkLedger,
+  RoamingRule,
+  RoamingRuleDetails,
+  RoamingTerms,
+  AccessVerification,
+  OfferingPolicy,
+  PtCreditGrant,
+  PtSessionRequest,
+  PtSessionView,
+  RecoveryBookingView,
+  RecoveryService,
+  RecoveryServiceDetails,
+  RecoverySlot,
+  Perk,
+  PerkCoupon,
+  PerkDetails,
+  PointsAdjustment,
+  HygieneAreaDetails,
+  HygieneAreaStatus,
+  HygieneBoard,
+  HygieneLog,
+  HygieneLogRequest,
+  MaintenanceCompletionRequest,
+  MaintenanceScheduleDetails,
+  MaintenanceScheduleView,
+  MaintenanceTicketView,
   Instructor,
   InvitePreview,
   IssuedInvite,
   PendingInvite,
   SetupProgress,
   StaffInviteRequest,
-  MaintenanceTicket,
   Member,
   MembershipCancellationReason,
   MembershipFreezeReason,
@@ -23,6 +54,8 @@ import type {
   Room,
   ScheduledClass,
   StaffAccount,
+  StaffAccountCreate,
+  StaffAccountUpdate,
   StudioClass,
   StudioDetails,
   StudioLocation,
@@ -83,6 +116,18 @@ async function changeSchedule<T>(method: 'POST' | 'PUT' | 'PATCH', path: string,
     signal: AbortSignal.timeout(8000)
   });
   return readResponse<T>(response);
+}
+
+/** Reads a JSON answer. */
+async function getJson<T>(path: string): Promise<T> {
+  return readResponse<T>(await apiFetch(path, { signal: AbortSignal.timeout(3000) }));
+}
+
+/** Sends a JSON body and reads the answer. */
+async function sendJson<T>(method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown): Promise<T> {
+  return readResponse<T>(await apiFetch(path, {
+    method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(4000)
+  }));
 }
 
 export const apiService = {
@@ -213,7 +258,7 @@ export const apiService = {
     return readResponse<StaffAccount[]>(response);
   },
 
-  async createStaffAccount(input: { email: string; password: string; role: StaffAccount['role'] }): Promise<StaffAccount> {
+  async createStaffAccount(input: StaffAccountCreate): Promise<StaffAccount> {
     const response = await apiFetch('/auth/users', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -223,7 +268,7 @@ export const apiService = {
     return readResponse<StaffAccount>(response);
   },
 
-  async updateStaffAccount(id: string, updates: { active?: boolean; role?: StaffAccount['role']; password?: string }): Promise<StaffAccount> {
+  async updateStaffAccount(id: string, updates: StaffAccountUpdate): Promise<StaffAccount> {
     const response = await apiFetch(`/auth/users/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -402,14 +447,14 @@ export const apiService = {
     return readResponse<{ token: string; expiresAt: string }>(response);
   },
 
-  async verifyAccessPass(token: string): Promise<{ accessGranted: boolean; memberId: string; memberName: string }> {
+  async verifyAccessPass(token: string, locationId?: string): Promise<AccessVerification> {
     const response = await apiFetch('/access/verify', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ token }),
+      body: JSON.stringify(locationId ? { token, locationId } : { token }),
       signal: AbortSignal.timeout(4000)
     });
-    return readResponse<{ accessGranted: boolean; memberId: string; memberName: string }>(response);
+    return readResponse<AccessVerification>(response);
   },
 
   // The reads below never substitute sample or cached data for a missing answer: they throw, and the caller shows it.
@@ -422,15 +467,85 @@ export const apiService = {
     return studio;
   },
 
-  async getFacilitySummary(): Promise<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[]; summary?: Record<string, unknown> }> {
+  /** The assets and tickets of the locations the account works at, the most urgent tickets first. */
+  async getFacilitySummary(): Promise<{ assets: FacilityAsset[]; tickets: MaintenanceTicketView[]; summary?: Record<string, unknown> }> {
     const [assets, tickets, summary] = await Promise.all(
-      [publicPath('/facility/assets'), '/facility/tickets', '/facility/summary'].map(async (path) =>
+      ['/facility/assets', '/facility/tickets', '/facility/summary'].map(async (path) =>
         readResponse<unknown>(await apiFetch(path, { signal: AbortSignal.timeout(3000) })))
     );
     if (!Array.isArray(assets) || !Array.isArray(tickets)) throw new Error('The equipment and maintenance data is invalid.');
     this.isApiOnline = true;
     return { assets, tickets, summary: summary as Record<string, unknown> | undefined };
   },
+
+  // Facility work (#73): assets, preventive maintenance, and cleaning rounds.
+  getFacilityAssets: (): Promise<FacilityAsset[]> => getJson('/facility/assets'),
+  createFacilityAsset: (details: FacilityAssetDetails): Promise<FacilityAsset> => sendJson('POST', '/facility/assets', details),
+  updateFacilityAsset: (id: string, details: FacilityAssetDetails): Promise<FacilityAsset> =>
+    sendJson('PUT', `/facility/assets/${encodeURIComponent(id)}`, details),
+  getMaintenanceSchedules: (): Promise<MaintenanceScheduleView[]> => getJson('/facility/schedules'),
+  createMaintenanceSchedule: (details: MaintenanceScheduleDetails): Promise<MaintenanceScheduleView> => sendJson('POST', '/facility/schedules', details),
+  updateMaintenanceSchedule: (id: string, details: MaintenanceScheduleDetails): Promise<MaintenanceScheduleView> =>
+    sendJson('PUT', `/facility/schedules/${encodeURIComponent(id)}`, details),
+  completeMaintenanceSchedule: (id: string, request: MaintenanceCompletionRequest): Promise<MaintenanceScheduleView> =>
+    sendJson('POST', `/facility/schedules/${encodeURIComponent(id)}/complete`, request),
+  getHygieneBoard: (): Promise<HygieneBoard> => getJson('/facility/hygiene'),
+  createHygieneArea: (details: HygieneAreaDetails): Promise<HygieneAreaStatus> => sendJson('POST', '/facility/hygiene/areas', details),
+  updateHygieneArea: (id: string, details: HygieneAreaDetails): Promise<HygieneAreaStatus> =>
+    sendJson('PUT', `/facility/hygiene/areas/${encodeURIComponent(id)}`, details),
+  logHygieneClean: (request: HygieneLogRequest): Promise<HygieneLog> => sendJson('POST', '/facility/hygiene/logs', request),
+
+  // Loyalty and perks (#74).
+  getMyLoyalty: (): Promise<MemberLoyalty> => getJson('/loyalty/me'),
+  getPerks: (): Promise<Perk[]> => getJson('/loyalty/perks'),
+  createPerk: (details: PerkDetails): Promise<Perk> => sendJson('POST', '/loyalty/perks', details),
+  updatePerk: (id: string, details: PerkDetails): Promise<Perk> => sendJson('PUT', `/loyalty/perks/${encodeURIComponent(id)}`, details),
+  redeemPerk: (id: string): Promise<PerkCoupon> => sendJson('POST', `/loyalty/perks/${encodeURIComponent(id)}/redeem`, {}),
+  checkCoupon: (code: string): Promise<CouponCheck> => sendJson('POST', '/loyalty/coupons/check', { code }),
+  getMemberLoyalty: (memberId: string): Promise<MemberLoyalty> => getJson(`/loyalty/members/${encodeURIComponent(memberId)}`),
+  adjustPoints: (memberId: string, adjustment: PointsAdjustment): Promise<MemberLoyalty> =>
+    sendJson('POST', `/loyalty/members/${encodeURIComponent(memberId)}/adjust`, adjustment),
+
+  // Recovery slots, personal training, and the no-show policy (#72).
+  getMyOfferings: (): Promise<MemberOfferings> => getJson('/offerings/me'),
+  getMemberOfferings: (memberId: string): Promise<MemberOfferings> => getJson(`/offerings/members/${encodeURIComponent(memberId)}`),
+  getOfferingPolicy: (): Promise<OfferingPolicy> => getJson('/offerings/policy'),
+  saveOfferingPolicy: (policy: OfferingPolicy): Promise<OfferingPolicy> => sendJson('PUT', '/offerings/policy', policy),
+  getRecoveryServices: (): Promise<RecoveryService[]> => getJson('/offerings/recovery'),
+  createRecoveryService: (details: RecoveryServiceDetails): Promise<RecoveryService> => sendJson('POST', '/offerings/recovery', details),
+  updateRecoveryService: (id: string, details: RecoveryServiceDetails): Promise<RecoveryService> =>
+    sendJson('PUT', `/offerings/recovery/${encodeURIComponent(id)}`, details),
+  getRecoverySlots: (serviceId: string, date: string): Promise<RecoverySlot[]> =>
+    getJson(`/offerings/recovery/${encodeURIComponent(serviceId)}/slots?date=${encodeURIComponent(date)}`),
+  bookRecoverySlot: (serviceId: string, date: string, startTime: string): Promise<RecoveryBookingView> =>
+    sendJson('POST', `/offerings/recovery/${encodeURIComponent(serviceId)}/book`, { date, startTime }),
+  getRecoveryBookings: (date: string): Promise<RecoveryBookingView[]> => getJson(`/offerings/recovery/bookings?date=${encodeURIComponent(date)}`),
+  cancelRecoveryBooking: (id: string): Promise<RecoveryBookingView> => sendJson('POST', `/offerings/recovery/bookings/${encodeURIComponent(id)}/cancel`, {}),
+  markRecoveryBooking: (id: string, status: 'attended' | 'no-show'): Promise<RecoveryBookingView> =>
+    sendJson('PATCH', `/offerings/recovery/bookings/${encodeURIComponent(id)}`, { status }),
+  grantPtCredits: (grant: PtCreditGrant): Promise<MemberOfferings> => sendJson('POST', '/offerings/pt/credits', grant),
+  /** Sessions from today on. */
+  getPtSessions: (): Promise<PtSessionView[]> => getJson('/offerings/pt/sessions'),
+  bookPtSession: (request: PtSessionRequest): Promise<PtSessionView> => sendJson('POST', '/offerings/pt/sessions', request),
+  cancelPtSession: (id: string): Promise<PtSessionView> => sendJson('POST', `/offerings/pt/sessions/${encodeURIComponent(id)}/cancel`, {}),
+  markPtSession: (id: string, status: 'attended' | 'no-show'): Promise<PtSessionView> =>
+    sendJson('PATCH', `/offerings/pt/sessions/${encodeURIComponent(id)}`, { status }),
+
+  // Network: roaming rules, the usage ledger, and agreements with other studios (#75).
+  getMyNetwork: (): Promise<MemberNetwork> => getJson('/network/me'),
+  getRoamingRules: (): Promise<RoamingRule[]> => getJson('/network/rules'),
+  createRoamingRule: (details: RoamingRuleDetails): Promise<RoamingRule> => sendJson('POST', '/network/rules', details),
+  updateRoamingRule: (id: string, details: RoamingRuleDetails): Promise<RoamingRule> => sendJson('PUT', `/network/rules/${encodeURIComponent(id)}`, details),
+  setHomeLocation: (memberId: string, locationId: string): Promise<Member> =>
+    sendJson('PUT', `/network/members/${encodeURIComponent(memberId)}/home`, { locationId }),
+  getNetworkLedger: (month: string): Promise<NetworkLedger> => getJson(`/network/visits?month=${encodeURIComponent(month)}`),
+  getAgreements: (): Promise<NetworkAgreement[]> => getJson('/network/agreements'),
+  proposeAgreement: (partnerSlug: string, terms: RoamingTerms): Promise<NetworkAgreement> => sendJson('POST', '/network/agreements', { partnerSlug, terms }),
+  acceptAgreement: (id: string, terms: RoamingTerms): Promise<NetworkAgreement> =>
+    sendJson('POST', `/network/agreements/${encodeURIComponent(id)}/accept`, { terms }),
+  setAgreementTerms: (id: string, terms: RoamingTerms): Promise<NetworkAgreement> =>
+    sendJson('PUT', `/network/agreements/${encodeURIComponent(id)}/terms`, { terms }),
+  endAgreement: (id: string): Promise<NetworkAgreement> => sendJson('POST', `/network/agreements/${encodeURIComponent(id)}/end`, {}),
 
   async downloadCustomerExport(): Promise<Blob> {
     return this.downloadAdminFile('/support/export');

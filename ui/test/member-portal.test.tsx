@@ -237,3 +237,27 @@ describe('class schedule tab', () => {
     expect(fourth.props.onToast).not.toHaveBeenCalled();
   });
 });
+
+describe('points tab', () => {
+  it('shows the member\'s points and perks', async () => {
+    vi.spyOn(apiService, 'getMyLoyalty').mockResolvedValue({
+      memberId: 'M', points: 40, streakWeeks: 0, streakAtRisk: false, referralCode: 'REF-AAAAAA', referralsConverted: 0, referralsPending: 0, entries: [], coupons: []
+    });
+    vi.spyOn(apiService, 'getPerks').mockResolvedValue([]);
+    renderPortal();
+    await userEvent.click(tab(/points & perks/i));
+    expect(await screen.findByText('40 points')).toBeInTheDocument();
+  });
+});
+
+describe('recovery and training tab', () => {
+  it('shows the member\'s bookings and credits', async () => {
+    vi.spyOn(apiService, 'getMyOfferings').mockResolvedValue({
+      memberId: 'M', ptCredits: 3, ptCreditLots: [{ expiresOn: null, credits: 3 }], ptSessions: [], recoveryBookings: [], strikes: 0, blockedUntil: null
+    });
+    vi.spyOn(apiService, 'getRecoveryServices').mockResolvedValue([]);
+    renderPortal();
+    await userEvent.click(tab(/recovery & training/i));
+    expect(await screen.findByText('3 credits')).toBeInTheDocument();
+  });
+});

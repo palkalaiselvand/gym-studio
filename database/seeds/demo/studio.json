@@ -88,7 +88,11 @@
       "trainer": "Maya Torres",
       "time": "07:00 AM - 07:50 AM",
       "startTime": "07:00",
-      "days": ["Mon", "Wed", "Fri"],
+      "days": [
+        "Mon",
+        "Wed",
+        "Fri"
+      ],
       "duration": "50 mins",
       "durationMinutes": 50,
       "capacity": 18,
@@ -103,7 +107,11 @@
       "trainer": "Jordan Cruz",
       "time": "08:00 AM - 09:00 AM",
       "startTime": "08:00",
-      "days": ["Tue", "Thu", "Sat"],
+      "days": [
+        "Tue",
+        "Thu",
+        "Sat"
+      ],
       "duration": "60 mins",
       "durationMinutes": 60,
       "capacity": 12,
@@ -118,7 +126,12 @@
       "trainer": "Chloe Laurent",
       "time": "06:30 AM - 07:30 AM",
       "startTime": "06:30",
-      "days": ["Mon", "Wed", "Sat", "Sun"],
+      "days": [
+        "Mon",
+        "Wed",
+        "Sat",
+        "Sun"
+      ],
       "duration": "60 mins",
       "durationMinutes": 60,
       "capacity": 20,
@@ -133,7 +146,11 @@
       "trainer": "Tyson Vance",
       "time": "05:30 PM - 06:30 PM",
       "startTime": "17:30",
-      "days": ["Mon", "Tue", "Thu"],
+      "days": [
+        "Mon",
+        "Tue",
+        "Thu"
+      ],
       "duration": "60 mins",
       "durationMinutes": 60,
       "capacity": 16,
@@ -148,7 +165,11 @@
       "trainer": "Maya Torres",
       "time": "06:45 PM - 07:35 PM",
       "startTime": "18:45",
-      "days": ["Tue", "Thu", "Fri"],
+      "days": [
+        "Tue",
+        "Thu",
+        "Fri"
+      ],
       "duration": "50 mins",
       "durationMinutes": 50,
       "capacity": 24,
@@ -369,7 +390,7 @@
       "accessHours": "Tue–Sun · 7:00 AM–8:00 PM"
     }
   ],
-  "merchantPerks": [
+  "perks": [
     {
       "id": "PERK-101",
       "merchantName": "Ridge & Root Coffee",
@@ -377,7 +398,8 @@
       "offer": "Free oat milk upgrade",
       "benefit": "One complimentary beverage add-on with any purchase",
       "pointsCost": 75,
-      "validFor": "30 days"
+      "validDays": 30,
+      "limitPerMember": 1
     },
     {
       "id": "PERK-102",
@@ -386,7 +408,8 @@
       "offer": "Infrared sauna pass",
       "benefit": "30-minute recovery session for members with a training streak",
       "pointsCost": 120,
-      "validFor": "60 days"
+      "validDays": 60,
+      "limitPerMember": 1
     },
     {
       "id": "PERK-103",
@@ -395,7 +418,8 @@
       "offer": "10% off high-performance apparel",
       "benefit": "Discount applies to base-tech layers and performance socks",
       "pointsCost": 150,
-      "validFor": "90 days"
+      "validDays": 90,
+      "limitPerMember": 1
     },
     {
       "id": "PERK-104",
@@ -404,15 +428,8 @@
       "offer": "Protein bundle discount",
       "benefit": "Buy 2 protein packs and receive 1 free shaker",
       "pointsCost": 200,
-      "validFor": "45 days"
+      "validDays": 45,
+      "limitPerMember": 1
     }
-  ],
-  "loyaltySummary": {
-    "currentPoints": 1480,
-    "streakDays": 18,
-    "activeChallenges": 2,
-    "challengeTitle": "Strongest Week",
-    "referralCode": "GYM-ROAM",
-    "referralsThisMonth": 3
-  }
+  ]
 }

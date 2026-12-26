@@ -31,8 +31,13 @@ Each list holds the records as the API returns them elsewhere (`contract/api-con
 | `classBookings`, `classWaitlist` | Reservations and waiting lists |
 | `enrollments` | Signed enrollments, with their contract snapshots |
 | `facilityAssets`, `maintenanceTickets` | Equipment and its maintenance history |
+| `maintenanceSchedules`, `hygieneAreas`, `hygieneLogs` | Preventive maintenance and cleaning rounds (#73) |
+| `perks`, `loyaltyEntries`, `perkCoupons`, `referralCodes`, `referrals` | The perk catalog, points, coupons, and referrals (#74) |
+| `recoveryServices`, `recoveryBookings`, `ptCreditEntries`, `ptSessions` | Recovery slots and personal training (#72) |
+| `offeringPolicy` | The no-show and late-cancellation policy, when the studio set one |
+| `roamingRules`, `networkVisits`, `networkAgreements` | Roaming rules, the usage ledger, and the studio's copies of its agreements with other studios (#75). A partner's member appears only by reference. |
 | `orientationRequests` | Orientation requests |
-| `userAccounts` | Staff and member sign-ins: id, email, role, member, studio, active, created. Never a password hash. |
+| `userAccounts` | Staff and member sign-ins: id, email, role, member, studio, assigned locations (#76), active, created. Never a password hash. |
 
 ## Left out
 
@@ -51,5 +56,6 @@ exported.
 
 | Version | Change |
 | --- | --- |
+| 2 (feature depth) | Same version, more keys: the collections of #72–#76 above; members may carry `homeLocationId`, and accounts `locationIds`. |
 | 2 (6.6) | Adds `format` and `tenant`; `studios` (the profile merged with the main location and classes) is replaced by `studioProfile`, `locations`, and `classes`; adds `setupProgress`. |
 | 1 (6.1) | First version. |

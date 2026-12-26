@@ -205,9 +205,9 @@ describe('studio and facility', () => {
   });
 
   it('loads facility data, tolerating a missing summary', async () => {
-    mockFetch({ 'GET /public/t/studio/facility/assets': ok([{ id: 'A' }]), 'GET /facility/tickets': ok([{ id: 'T' }]), 'GET /facility/summary': ok({ totalAssets: 1 }) });
+    mockFetch({ 'GET /facility/assets': ok([{ id: 'A' }]), 'GET /facility/tickets': ok([{ id: 'T' }]), 'GET /facility/summary': ok({ totalAssets: 1 }) });
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [{ id: 'A' }], tickets: [{ id: 'T' }], summary: { totalAssets: 1 } });
-    mockFetch({ 'GET /public/t/studio/facility/assets': ok([]), 'GET /facility/tickets': ok([]), 'GET /facility/summary': ok(undefined) });
+    mockFetch({ 'GET /facility/assets': ok([]), 'GET /facility/tickets': ok([]), 'GET /facility/summary': ok(undefined) });
     expect(await apiService.getFacilitySummary()).toEqual({ assets: [], tickets: [], summary: undefined });
   });
 
@@ -216,8 +216,33 @@ describe('studio and facility', () => {
     ['the equipment list is missing', ok(null), ok([]), 'The equipment and maintenance data is invalid.'],
     ['the ticket list is missing', ok([]), ok('x'), 'The equipment and maintenance data is invalid.']
   ])('fails instead of reporting no tickets when %s', async (_label, assets, tickets, message) => {
-    mockFetch({ 'GET /public/t/studio/facility/assets': assets, 'GET /facility/tickets': tickets, 'GET /facility/summary': ok({}) });
+    mockFetch({ 'GET /facility/assets': assets, 'GET /facility/tickets': tickets, 'GET /facility/summary': ok({}) });
     await expect(apiService.getFacilitySummary()).rejects.toThrow(message);
+  });
+});
+
+describe('facility work', () => {
+  it('reads and changes assets, maintenance schedules, and cleaning rounds at their addresses', async () => {
+    const echo = ({ body }: { body: unknown }) => ok(body ?? 'read');
+    const fetch = mockFetch({
+      'GET /facility/assets': echo, 'POST /facility/assets': echo, 'PUT /facility/assets/A%201': echo,
+      'GET /facility/schedules': echo, 'POST /facility/schedules': echo, 'PUT /facility/schedules/S1': echo, 'POST /facility/schedules/S1/complete': echo,
+      'GET /facility/hygiene': echo, 'POST /facility/hygiene/areas': echo, 'PUT /facility/hygiene/areas/H1': echo, 'POST /facility/hygiene/logs': echo
+    });
+    const asset = { tagCode: 'T' } as never;
+    const schedule = { title: 'S' } as never;
+    expect(await apiService.getFacilityAssets()).toBe('read');
+    expect(await apiService.createFacilityAsset(asset)).toEqual({ tagCode: 'T' });
+    expect(await apiService.updateFacilityAsset('A 1', asset)).toEqual({ tagCode: 'T' });
+    expect(await apiService.getMaintenanceSchedules()).toBe('read');
+    expect(await apiService.createMaintenanceSchedule(schedule)).toEqual({ title: 'S' });
+    expect(await apiService.updateMaintenanceSchedule('S1', schedule)).toEqual({ title: 'S' });
+    expect(await apiService.completeMaintenanceSchedule('S1', { checkedItems: ['a'] })).toEqual({ checkedItems: ['a'] });
+    expect(await apiService.getHygieneBoard()).toBe('read');
+    expect(await apiService.createHygieneArea({ name: 'Lockers', intervalMinutes: 60 })).toEqual({ name: 'Lockers', intervalMinutes: 60 });
+    expect(await apiService.updateHygieneArea('H1', { name: 'L', intervalMinutes: 30, active: false })).toMatchObject({ active: false });
+    expect(await apiService.logHygieneClean({ areaId: 'H1' })).toEqual({ areaId: 'H1' });
+    expect(requests(fetch)).toHaveLength(11);
   });
 });
 

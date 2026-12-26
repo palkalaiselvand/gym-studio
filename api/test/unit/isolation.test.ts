@@ -19,7 +19,7 @@ import { systemContext, type TenantContext } from '../../src/application/tenancy
 import { hashPassword } from '../../src/auth.js';
 import type { FacilityAsset, StudioDetails } from '../../src/types.js';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, createStaff, enrollmentBody, signInAdmin, STAFF_PASSWORD, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
+import { activeMember, createStaff, enrollmentBody, setPlan, signInAdmin, STAFF_PASSWORD, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { tenantRecord } from '../helpers/tenants.js';
 
@@ -78,6 +78,17 @@ const ROUTES: Record<string, string> = {
   'POST /api/facility/tickets': '404 for A\'s asset',
   'PATCH /api/facility/tickets/:id/status': '404 for A\'s ticket',
   'POST /api/facility/assets/:id/report': '404 for A\'s asset',
+  'GET /api/facility/assets': 'facility depth: B sees none of A\'s assets',
+  'POST /api/facility/assets': 'facility depth: 400 at A\'s location',
+  'PUT /api/facility/assets/:id': 'facility depth: 404 for A\'s asset',
+  'GET /api/facility/schedules': 'facility depth: B sees none of A\'s schedules',
+  'POST /api/facility/schedules': 'facility depth: 404 for A\'s asset',
+  'PUT /api/facility/schedules/:id': 'facility depth: 404 for A\'s schedule',
+  'POST /api/facility/schedules/:id/complete': 'facility depth: 404 for A\'s schedule',
+  'GET /api/facility/hygiene': 'facility depth: B sees none of A\'s areas and cleans',
+  'POST /api/facility/hygiene/areas': 'facility depth: 400 at A\'s location',
+  'PUT /api/facility/hygiene/areas/:id': 'facility depth: 404 for A\'s area',
+  'POST /api/facility/hygiene/logs': 'facility depth: 404 for A\'s area',
   'GET /api/orientations/me': 'holds only the member\'s own requests',
   'POST /api/orientations': 'creates for the member\'s own tenant',
   'DELETE /api/orientations/:id': '404 for A\'s request',
@@ -99,6 +110,43 @@ const ROUTES: Record<string, string> = {
   'GET /api/public/t/:slug/enrollments/plans': 'public: the same catalog for every tenant until 6.4',
   'GET /api/public/t/:slug/enrollments/waiver': 'public: the same waiver for every tenant until 6.4',
   'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)',
+  'GET /api/public/t/:slug/referrals/:code': 'loyalty: A\'s code is not valid at B',
+  'GET /api/loyalty/me': 'loyalty: B\'s member sees only their own points',
+  'GET /api/network/me': 'network: B\'s member sees only B\'s locations and agreements',
+  'GET /api/network/rules': 'network: B sees none of A\'s rules',
+  'POST /api/network/rules': 'network: 400 for A\'s locations',
+  'PUT /api/network/rules/:id': 'network: 404 for A\'s rule',
+  'PUT /api/network/members/:id/home': 'network: 404 for A\'s member',
+  'GET /api/network/visits': 'network: B sees none of A\'s ledger',
+  'GET /api/network/agreements': 'network: B sees none of A\'s agreements with others',
+  'POST /api/network/agreements': 'network: an agreement is between two studios by design; both must agree (network.test.ts)',
+  'POST /api/network/agreements/:id/accept': 'network: 404 for A\'s agreement',
+  'PUT /api/network/agreements/:id/terms': 'network: 404 for A\'s agreement',
+  'POST /api/network/agreements/:id/end': 'network: 404 for A\'s agreement',
+  'GET /api/offerings/me': 'offerings: B\'s member sees only their own',
+  'GET /api/offerings/members/:id': 'offerings: 404 for A\'s member',
+  'GET /api/offerings/policy': 'offerings: each tenant keeps its own policy',
+  'PUT /api/offerings/policy': 'offerings: B\'s change leaves A\'s policy',
+  'GET /api/offerings/recovery': 'offerings: B sees none of A\'s services',
+  'POST /api/offerings/recovery': 'offerings: 400 at A\'s location',
+  'PUT /api/offerings/recovery/:id': 'offerings: 404 for A\'s service',
+  'GET /api/offerings/recovery/:id/slots': 'offerings: 404 for A\'s service',
+  'POST /api/offerings/recovery/:id/book': 'offerings: 404 for A\'s service',
+  'GET /api/offerings/recovery/bookings': 'offerings: B sees none of A\'s bookings',
+  'POST /api/offerings/recovery/bookings/:id/cancel': 'offerings: 404 for A\'s booking',
+  'PATCH /api/offerings/recovery/bookings/:id': 'offerings: 404 for A\'s booking',
+  'POST /api/offerings/pt/credits': 'offerings: 404 for A\'s member',
+  'POST /api/offerings/pt/sessions': 'offerings: 404 for A\'s member',
+  'GET /api/offerings/pt/sessions': 'offerings: B sees none of A\'s sessions',
+  'POST /api/offerings/pt/sessions/:id/cancel': 'offerings: 404 for A\'s session',
+  'PATCH /api/offerings/pt/sessions/:id': 'offerings: 404 for A\'s session',
+  'GET /api/loyalty/perks': 'loyalty: B sees none of A\'s perks',
+  'POST /api/loyalty/perks': 'loyalty: adds to B\'s catalog only (loyalty.test.ts)',
+  'PUT /api/loyalty/perks/:id': 'loyalty: 404 for A\'s perk',
+  'POST /api/loyalty/perks/:id/redeem': 'loyalty: 404 for A\'s perk',
+  'POST /api/loyalty/coupons/check': 'loyalty: 404 for A\'s coupon code',
+  'GET /api/loyalty/members/:id': 'loyalty: 404 for A\'s member',
+  'POST /api/loyalty/members/:id/adjust': 'loyalty: 404 for A\'s member',
   'POST /api/platform/auth/login': 'platform: the vendor\'s accounts, no tenant data (platform-auth.test.ts)',
   'GET /api/platform/auth/me': 'platform: refuses tenant sessions; answers for the platform account (platform-auth.test.ts)',
   'POST /api/platform/auth/logout': 'platform: refuses tenant sessions; ends the platform session (platform-auth.test.ts)',
@@ -249,6 +297,7 @@ async function aIds() {
   };
 }
 
+let offeringRuns = 0;
 const noneOf = (found: Array<{ id: string }>, forbidden: Set<string>) => found.filter((record) => forbidden.has(record.id));
 
 function isolationCases(): void {
@@ -326,6 +375,166 @@ function isolationCases(): void {
     expect((await repos.maintenanceTickets.findById(server.ctx, aTicketId))!.status).toBe('Open');
     expect((await repos.orientationRequests.findPending(server.ctx, aOrientationId))).not.toBeNull();
     expect(await repos.classBookings.findForMember(server.ctx, aMember.memberId, A_CLASS)).not.toBeNull();
+  });
+
+  it('keeps the network apart: B neither sees nor changes A\'s rules, ledger, agreements, and home locations', async () => {
+    const [aMain] = await repos.locations.list(server.ctx);
+    const aSecond = `LOC-ISO-${Math.random().toString(36).slice(2, 8)}`;
+    await repos.locations.insert(server.ctx, { ...aMain, id: aSecond, name: 'A second', createdAt: '2999-01-01T00:00:00.000Z' });
+    // B can change rules and agreements on its plan, so what stops it is only that the records are A's.
+    await setPlan(server, { planCode: 'GROWTH', slug: 'tenant-b' });
+    const open = { monthlyFreeVisits: null, overQuotaFeeCents: null, tiers: [] };
+    const rule = { id: `RMR-ISO-${Math.random()}`, fromLocationId: aMain.id, toLocationId: aSecond, ...open, active: true, createdAt: new Date().toISOString() };
+    await repos.roamingRules.insert(server.ctx, rule);
+    const visit = {
+      id: `NVS-ISO-${Math.random()}`, kind: 'location' as const, memberId: aMember.memberId, memberRef: null, homeLocationId: aMain.id, visitedLocationId: aSecond,
+      agreementId: null, partnerName: null, feeCents: 0, month: new Date().toISOString().slice(0, 7), at: new Date().toISOString()
+    };
+    await repos.networkVisits.insert(server.ctx, visit);
+    const agreement = {
+      id: `AGR-ISO-${Math.random()}`, pairId: 'PAIR-ISO', partnerTenantId: `00000000-0000-4000-8000-${Date.now().toString().padStart(12, '0').slice(-12)}`,
+      partnerName: 'Elsewhere',
+      status: 'awaiting-us' as const, ourTerms: null, partnerTerms: open, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString()
+    };
+    await repos.networkAgreements.insert(server.ctx, agreement);
+
+    expect(noneOf((await bStaff.get('/api/network/rules')).body.data, new Set([rule.id]))).toEqual([]);
+    expect(noneOf((await bStaff.get('/api/network/visits')).body.data.visits, new Set([visit.id]))).toEqual([]);
+    expect(noneOf((await bStaff.get('/api/network/agreements')).body.data, new Set([agreement.id]))).toEqual([]);
+    const mine = (await bMember.get('/api/network/me')).body.data;
+    expect(mine.places.map((place: { id: string }) => place.id)).not.toContain(aSecond);
+    expect(mine.homeLocationId).not.toBe(aMain.id);
+
+    const cases: Array<[ApiClient, number, string, string, unknown?]> = [
+      [bAdmin, 400, 'POST', '/rules', { fromLocationId: aMain.id, toLocationId: aSecond, ...open }],
+      [bAdmin, 404, 'PUT', `/rules/${rule.id}`, open],
+      [bStaff, 404, 'PUT', `/members/${aMember.memberId}/home`, { locationId: aSecond }],
+      [bAdmin, 404, 'POST', `/agreements/${agreement.id}/accept`, { terms: open }],
+      [bAdmin, 404, 'PUT', `/agreements/${agreement.id}/terms`, { terms: open }],
+      [bAdmin, 404, 'POST', `/agreements/${agreement.id}/end`]
+    ];
+    for (const [client, status, method, route, body] of cases) {
+      const response = await client.request(method, `/api/network${route}`, body);
+      expect(response.status, `${method} ${route}: ${response.text}`).toBe(status);
+    }
+    expect(await repos.roamingRules.findById(server.ctx, rule.id)).toEqual(rule);
+    expect((await repos.networkAgreements.findById(server.ctx, agreement.id))!.status).toBe('awaiting-us');
+    expect((await repos.members.findById(server.ctx, aMember.memberId))!.homeLocationId).toBeUndefined();
+    await repos.networkAgreements.delete(server.ctx, agreement.id);
+    await repos.networkVisits.delete(server.ctx, visit.id);
+    await repos.roamingRules.delete(server.ctx, rule.id);
+    await server.sql('DELETE FROM locations WHERE id = $1', [aSecond]);
+    await setPlan(server, { planCode: 'STARTER', slug: 'tenant-b' });
+  });
+
+  it('keeps offerings apart: B neither sees nor changes A\'s recovery services, bookings, credits, and sessions', async () => {
+    const [aLocation] = await repos.locations.list(server.ctx);
+    const caps = { Basic: null, Silver: null, Gold: null, Platinum: null, VIP: null };
+    const service = (await aStaff.client.post('/api/offerings/recovery', {
+      name: `A sauna ${Math.random()}`, slotMinutes: 30, units: 2, opensAt: '00:00', closesAt: '23:30', monthlyCaps: caps
+    })).body.data;
+    // Each run of these cases books another day.
+    offeringRuns += 1;
+    const tomorrow = new Date(Date.now() + (1 + offeringRuns) * 86_400_000).toISOString().slice(0, 10);
+    const booking = await aMember.client.post(`/api/offerings/recovery/${service.id}/book`, { date: tomorrow, startTime: '10:00' });
+    expect(booking.status, booking.text).toBe(201);
+    const instructor = (await aStaff.client.get('/api/schedule')).body.data.instructors.find((one: { active: boolean }) => one.active);
+    expect((await aStaff.client.post('/api/offerings/pt/credits', { memberId: aMember.memberId, credits: 1, expiresInDays: null, note: 'A pack' })).status).toBe(201);
+    const session = await aStaff.client.post('/api/offerings/pt/sessions', {
+      memberId: aMember.memberId, instructorId: instructor.id, date: tomorrow, startTime: '05:00', durationMinutes: 60
+    });
+    expect(session.status, session.text).toBe(201);
+    const policy = (await aAdmin.get('/api/offerings/policy')).body.data;
+
+    expect(noneOf((await bStaff.get('/api/offerings/recovery')).body.data, new Set([service.id]))).toEqual([]);
+    expect(noneOf((await bStaff.get(`/api/offerings/recovery/bookings?date=${tomorrow}`)).body.data, new Set([booking.body.data.id]))).toEqual([]);
+    expect(noneOf((await bStaff.get('/api/offerings/pt/sessions')).body.data, new Set([session.body.data.id]))).toEqual([]);
+    expect((await bMember.get('/api/offerings/me')).body.data.memberId).toBe(bMemberId);
+    expect((await bAdmin.put('/api/offerings/policy', { cancelCutoffHours: 1, noShowLimit: 9, windowDays: 9, blockDays: 9 })).status).toBe(200);
+    expect((await aAdmin.get('/api/offerings/policy')).body.data).toEqual(policy);
+
+    const details = { name: 'B', slotMinutes: 30, units: 1, opensAt: '06:00', closesAt: '20:00', monthlyCaps: caps };
+    const cases: Array<[ApiClient, number, string, string, unknown?]> = [
+      [bStaff, 400, 'POST', '/recovery', { ...details, locationId: aLocation.id }],
+      [bStaff, 404, 'PUT', `/recovery/${service.id}`, details],
+      [bMember, 404, 'GET', `/recovery/${service.id}/slots?date=${tomorrow}`],
+      [bMember, 404, 'POST', `/recovery/${service.id}/book`, { date: tomorrow, startTime: '10:00' }],
+      [bStaff, 404, 'POST', `/recovery/bookings/${booking.body.data.id}/cancel`],
+      [bStaff, 404, 'PATCH', `/recovery/bookings/${booking.body.data.id}`, { status: 'no-show' }],
+      [bStaff, 404, 'POST', '/pt/credits', { memberId: aMember.memberId, credits: 5, expiresInDays: null, note: 'From B' }],
+      [bStaff, 404, 'POST', '/pt/sessions', { memberId: aMember.memberId, instructorId: instructor.id, date: tomorrow, startTime: '08:00', durationMinutes: 60 }],
+      [bStaff, 404, 'POST', `/pt/sessions/${session.body.data.id}/cancel`],
+      [bStaff, 404, 'PATCH', `/pt/sessions/${session.body.data.id}`, { status: 'no-show' }],
+      [bStaff, 404, 'GET', `/members/${aMember.memberId}`]
+    ];
+    for (const [client, status, method, route, body] of cases) {
+      const response = await client.request(method, `/api/offerings${route}`, body);
+      expect(response.status, `${method} ${route}: ${response.text}`).toBe(status);
+    }
+    expect((await repos.recoveryBookings.findById(server.ctx, booking.body.data.id))!.status).toBe('booked');
+    expect((await repos.ptSessions.findById(server.ctx, session.body.data.id))!.status).toBe('booked');
+  });
+
+  it('keeps loyalty apart: B neither sees nor uses A\'s perks, coupons, codes, and members\' points', async () => {
+    const perkId = `PRK-A-${Math.random()}`;
+    await repos.perks.insert(server.ctx, {
+      id: perkId, merchantName: 'A coffee', category: 'Coffee', offer: 'Free', benefit: '', pointsCost: 0, validDays: 30, limitPerMember: null,
+      active: true, createdAt: new Date().toISOString()
+    });
+    const aCode = (await aMember.client.get('/api/loyalty/me')).body.data.referralCode;
+    const coupon = (await aMember.client.post(`/api/loyalty/perks/${perkId}/redeem`)).body.data;
+    expect(coupon.code).toBeDefined();
+
+    expect((await new ApiClient(server.baseUrl).get(`${B}/referrals/${aCode}`)).body.data).toEqual({ valid: false });
+    expect(noneOf((await bStaff.get('/api/loyalty/perks')).body.data, new Set([perkId]))).toEqual([]);
+    expect((await bMember.get('/api/loyalty/me')).body.data.memberId).toBe(bMemberId);
+    const perk = { merchantName: 'B', category: 'Coffee', offer: 'B', pointsCost: 0, validDays: 30, limitPerMember: null };
+    const cases: Array<[ApiClient, string, string, unknown?]> = [
+      [bAdmin, 'PUT', `/api/loyalty/perks/${perkId}`, perk],
+      [bMember, 'POST', `/api/loyalty/perks/${perkId}/redeem`],
+      [bStaff, 'POST', '/api/loyalty/coupons/check', { code: coupon.code }],
+      [bStaff, 'GET', `/api/loyalty/members/${aMember.memberId}`],
+      [bAdmin, 'POST', `/api/loyalty/members/${aMember.memberId}/adjust`, { points: 5, note: 'From B' }]
+    ];
+    for (const [client, method, route, body] of cases) {
+      const response = await client.request(method, route, body);
+      expect([404, 403], `${method} ${route}: ${response.text}`).toContain(response.status);
+      if (method !== 'PUT') expect(response.status, `${method} ${route}: ${response.text}`).toBe(404);
+    }
+    expect((await repos.perkCoupons.findById(server.ctx, coupon.id))!.usedAt).toBeNull();
+    expect((await repos.perks.findById(server.ctx, perkId))!.merchantName).toBe('A coffee');
+  });
+
+  it('keeps facility depth apart: B\'s staff neither see nor change A\'s assets, schedules, and cleaning rounds', async () => {
+    const [aLocation] = await repos.locations.list(server.ctx);
+    const schedule = await aStaff.client.post('/api/facility/schedules', {
+      assetId: A_ASSET, title: 'A check', intervalDays: 7, checklist: ['Look'], nextDueOn: '2099-01-01'
+    });
+    expect(schedule.status, schedule.text).toBe(201);
+    const area = (await aStaff.client.post('/api/facility/hygiene/areas', { name: `A lockers ${Math.random()}`, intervalMinutes: 60 })).body.data;
+    expect((await aStaff.client.post('/api/facility/hygiene/logs', { areaId: area.id })).status).toBe(201);
+
+    expect(noneOf((await bStaff.get('/api/facility/assets')).body.data, new Set([A_ASSET]))).toEqual([]);
+    expect((await bStaff.get('/api/facility/schedules')).body.data).toEqual([]);
+    expect((await bStaff.get('/api/facility/hygiene')).body.data).toEqual({ areas: [], recent: [] });
+    const asset = { tagCode: 'B-NEW', category: 'Cardio', make: 'M', model: 'M', serialNumber: '', commissionDate: '2024-01-01',
+      warrantyExpiration: '2030-01-01', locationZone: 'Z', locationFloor: '', hasIoT: false };
+    const cases: Array<[number, string, string, unknown]> = [
+      [400, 'POST', '/assets', { ...asset, locationId: aLocation.id }],
+      [404, 'PUT', `/assets/${A_ASSET}`, asset],
+      [404, 'POST', '/schedules', { assetId: A_ASSET, title: 'B', intervalDays: 7, checklist: ['Look'], nextDueOn: '2099-01-01' }],
+      [404, 'PUT', `/schedules/${schedule.body.data.id}`, { assetId: A_ASSET, title: 'B', intervalDays: 7, checklist: ['Look'], nextDueOn: '2099-01-01' }],
+      [404, 'POST', `/schedules/${schedule.body.data.id}/complete`, { checkedItems: ['Look'] }],
+      [400, 'POST', '/hygiene/areas', { name: 'B', intervalMinutes: 60, locationId: aLocation.id }],
+      [404, 'PUT', `/hygiene/areas/${area.id}`, { name: 'B', intervalMinutes: 60 }],
+      [404, 'POST', '/hygiene/logs', { areaId: area.id }]
+    ];
+    for (const [status, method, route, body] of cases) {
+      const response = await bStaff.request(method, `/api/facility${route}`, body);
+      expect(response.status, `${method} ${route}: ${response.text}`).toBe(status);
+    }
+    expect((await repos.maintenanceSchedules.findById(server.ctx, schedule.body.data.id))!.title).toBe('A check');
+    expect((await repos.hygieneAreas.findById(server.ctx, area.id))!.name).toBe(area.name);
   });
 
   it('keeps the class schedule apart: B\'s staff neither see, change, nor use A\'s classes, rooms, instructors, and requests', async () => {

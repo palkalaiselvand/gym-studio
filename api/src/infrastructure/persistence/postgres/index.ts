@@ -29,7 +29,9 @@ import type {
   InstructorRepository,
   MaintenanceTicketRepository,
   MemberRepository,
+  MemberRecordRepository,
   OrientationRequestRepository,
+  RecordRepository,
   Persistence,
   Repositories,
   RoomRepository,
@@ -55,6 +57,7 @@ import type {
   ClassWaitlistEntry,
   FacilityAsset,
   MaintenanceTicket,
+  OfferingPolicy,
   OrientationRequest,
   SetupProgress
 } from '../../../types.js';
@@ -129,8 +132,8 @@ function tenantRepository(db: Queryable): TenantRepository {
 
 /** Every tenant-owned table, each before the tables it references, so deleting in this order never breaks a reference. */
 export const TENANT_TABLES_IN_DELETE_ORDER = [
-  'tenant_sessions', 'tenant_invites', 'access_passes', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
-  'orientation_requests', 'maintenance_tickets', 'facility_assets', 'classes', 'rooms', 'instructors', 'tenant_users', 'members',
+  'tenant_sessions', 'tenant_invites', 'access_passes', 'roaming_rules', 'network_visits', 'network_agreements', 'recovery_bookings', 'recovery_services', 'pt_credit_entries', 'pt_sessions', 'loyalty_entries', 'perk_coupons', 'perks', 'referral_codes', 'referrals', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
+  'orientation_requests', 'maintenance_tickets', 'maintenance_schedules', 'facility_assets', 'hygiene_logs', 'hygiene_areas', 'classes', 'rooms', 'instructors', 'tenant_users', 'members',
   'locations', 'tenant_settings'
 ];
 
@@ -139,7 +142,11 @@ export const COLLECTION_TABLES: Record<TenantCollection, string> = {
   members: 'members', locations: 'locations', classes: 'classes', classBookings: 'class_bookings', classWaitlist: 'class_waitlist',
   rooms: 'rooms', instructors: 'instructors', classSubstitutions: 'class_substitutions', enrollments: 'enrollments', users: 'tenant_users',
   sessions: 'tenant_sessions', invites: 'tenant_invites', settings: 'tenant_settings', accessPasses: 'access_passes',
-  facilityAssets: 'facility_assets', maintenanceTickets: 'maintenance_tickets', orientationRequests: 'orientation_requests'
+  facilityAssets: 'facility_assets', maintenanceTickets: 'maintenance_tickets', orientationRequests: 'orientation_requests',
+  maintenanceSchedules: 'maintenance_schedules', hygieneAreas: 'hygiene_areas', hygieneLogs: 'hygiene_logs', perks: 'perks',
+  loyaltyEntries: 'loyalty_entries', perkCoupons: 'perk_coupons', referralCodes: 'referral_codes', referrals: 'referrals',
+  recoveryServices: 'recovery_services', recoveryBookings: 'recovery_bookings', ptCreditEntries: 'pt_credit_entries', ptSessions: 'pt_sessions',
+  roamingRules: 'roaming_rules', networkVisits: 'network_visits', networkAgreements: 'network_agreements'
 };
 
 function tenantDataRepository(on: TenantScope): TenantDataRepository {
@@ -351,6 +358,7 @@ const BRANDING_KEY = 'branding';
 const ACCESS_PASS_KEY = 'access-pass-signing-key';
 const STUDIO_PROFILE_KEY = 'studio-profile';
 const SETUP_PROGRESS_KEY = 'setup-progress';
+const OFFERING_POLICY_KEY = 'offering-policy';
 
 async function value(db: Queryable, sql: string, params: unknown[]): Promise<any> {
   const result = await db.query<{ value: unknown }>(sql, params);
@@ -374,7 +382,9 @@ function settingsRepository(on: TenantScope): TenantSettingsRepository {
     getStudioProfile: (ctx) => value(on(ctx), get, [STUDIO_PROFILE_KEY]) as Promise<StudioProfile | null>,
     async saveStudioProfile(ctx, profile) { await on(ctx).query(upsert, [STUDIO_PROFILE_KEY, json(profile)]); },
     getSetupProgress: (ctx) => value(on(ctx), get, [SETUP_PROGRESS_KEY]) as Promise<SetupProgress | null>,
-    async saveSetupProgress(ctx, progress) { await on(ctx).query(upsert, [SETUP_PROGRESS_KEY, json(progress)]); }
+    async saveSetupProgress(ctx, progress) { await on(ctx).query(upsert, [SETUP_PROGRESS_KEY, json(progress)]); },
+    getOfferingPolicy: (ctx) => value(on(ctx), get, [OFFERING_POLICY_KEY]) as Promise<OfferingPolicy | null>,
+    async saveOfferingPolicy(ctx, policy) { await on(ctx).query(upsert, [OFFERING_POLICY_KEY, json(policy)]); }
   };
 }
 
@@ -480,6 +490,7 @@ function facilityAssetRepository(on: TenantScope): FacilityAssetRepository {
     count: (ctx) => count(on(ctx), 'facility_assets'),
     async insertMany(ctx, assets) { await on(ctx).query(sql.insertMany, [json(assets)]); },
     async setStatus(ctx, id, status, updatedAt) { await on(ctx).query(sql.merge, [id, json({ status, updatedAt })]); },
+    async save(ctx, asset) { await on(ctx).query(sql.replace, [asset.id, json(asset)]); },
     async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
   };
 }
@@ -494,6 +505,28 @@ function maintenanceTicketRepository(on: TenantScope): MaintenanceTicketReposito
     async insertMany(ctx, tickets) { await on(ctx).query(sql.insertMany, [json(tickets)]); },
     async update(ctx, id, changes) { await on(ctx).query(sql.merge, [id, json(changes)]); },
     async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+/** A kind of record that needs only list, find, insert, save, and delete; the table's keys check its references. */
+function recordRepository<T extends { id: string }>(on: TenantScope, table: string): RecordRepository<T> {
+  const sql = statements(table);
+  return {
+    list: (ctx) => records<T>(on(ctx), sql.list, []),
+    findById: (ctx, id) => record<T>(on(ctx), sql.byId, [id]),
+    async insert(ctx, row) { await on(ctx).query(sql.insert, [json(row)]); },
+    async save(ctx, row) { await on(ctx).query(sql.replace, [row.id, json(row)]); },
+    delete: (ctx, id) => changed(on(ctx), sql.delete, [id]),
+    async deleteAll(ctx) { await on(ctx).query(sql.deleteAll, []); }
+  };
+}
+
+/** Records of one member each; the table has a member_id column. */
+function memberRecordRepository<T extends { id: string; memberId: string }>(on: TenantScope, table: string): MemberRecordRepository<T> {
+  return {
+    ...recordRepository<T>(on, table),
+    listForMember: (ctx, memberId) => records<T>(on(ctx), `SELECT data FROM ${table} WHERE tenant_id = $1 AND member_id = $2`, [memberId]),
+    async deleteForMember(ctx, memberId) { await on(ctx).query(`DELETE FROM ${table} WHERE tenant_id = $1 AND member_id = $2`, [memberId]); }
   };
 }
 
@@ -589,7 +622,22 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     accessPasses: accessPassRepository(on),
     facilityAssets: facilityAssetRepository(on),
     maintenanceTickets: maintenanceTicketRepository(on),
-    orientationRequests: orientationRequestRepository(on)
+    orientationRequests: orientationRequestRepository(on),
+    maintenanceSchedules: recordRepository(on, 'maintenance_schedules'),
+    hygieneAreas: recordRepository(on, 'hygiene_areas'),
+    hygieneLogs: recordRepository(on, 'hygiene_logs'),
+    perks: recordRepository(on, 'perks'),
+    loyaltyEntries: memberRecordRepository(on, 'loyalty_entries'),
+    perkCoupons: memberRecordRepository(on, 'perk_coupons'),
+    referralCodes: memberRecordRepository(on, 'referral_codes'),
+    referrals: recordRepository(on, 'referrals'),
+    recoveryServices: recordRepository(on, 'recovery_services'),
+    recoveryBookings: memberRecordRepository(on, 'recovery_bookings'),
+    ptCreditEntries: memberRecordRepository(on, 'pt_credit_entries'),
+    ptSessions: memberRecordRepository(on, 'pt_sessions'),
+    roamingRules: recordRepository(on, 'roaming_rules'),
+    networkVisits: recordRepository(on, 'network_visits'),
+    networkAgreements: recordRepository(on, 'network_agreements')
   };
 }
 

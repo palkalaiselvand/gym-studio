@@ -639,6 +639,194 @@ CREATE INDEX tenant_request_metrics_hour ON tenant_request_metrics (hour);
 GRANT SELECT, INSERT, UPDATE, DELETE ON rate_limit_counters, tenant_request_metrics TO ${APP_ROLE};
 `;
 
+// Version 18 (#73): preventive maintenance schedules for assets, and the areas staff clean on a round with a log
+// of each clean. Each belongs to one location, like the assets and tickets.
+const located = (table: string) => `
+  location_id text GENERATED ALWAYS AS (data->>'locationId') STORED NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  CONSTRAINT ${table}_tenant_fk FOREIGN KEY (tenant_id) REFERENCES tenants (id),
+  CONSTRAINT ${table}_location_fk FOREIGN KEY (tenant_id, location_id) REFERENCES locations (tenant_id, id)`;
+const FACILITY_DEPTH = `
+CREATE TABLE maintenance_schedules (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  asset_id text GENERATED ALWAYS AS (data->>'assetId') STORED NOT NULL,${located('maintenance_schedules')},
+  CONSTRAINT maintenance_schedules_asset_fk FOREIGN KEY (tenant_id, asset_id)
+    REFERENCES facility_assets (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX maintenance_schedules_asset_idx ON maintenance_schedules (tenant_id, asset_id);
+
+CREATE TABLE hygiene_areas (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,${located('hygiene_areas')}
+);
+CREATE UNIQUE INDEX hygiene_areas_name_key ON hygiene_areas (tenant_id, location_id, lower(data->>'name'));
+
+CREATE TABLE hygiene_logs (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  area_id text GENERATED ALWAYS AS (data->>'areaId') STORED NOT NULL,${located('hygiene_logs')},
+  CONSTRAINT hygiene_logs_area_fk FOREIGN KEY (tenant_id, area_id) REFERENCES hygiene_areas (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX hygiene_logs_area_idx ON hygiene_logs (tenant_id, area_id);
+${['maintenance_schedules', 'hygiene_areas', 'hygiene_logs'].map((table) => `${tenantOwned(table)}
+ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+`;
+
+// Version 19 (#74): loyalty points, perk coupons, and referrals, each of one member, and the perk catalog. The
+// perks that were part of the studio record move to the catalog, and the studio record's made-up loyalty summary
+// goes: each member's points are now their own.
+const memberOwned = (table: string, column = 'member_id', field = 'memberId') => `
+  ${column} text GENERATED ALWAYS AS (data->>'${field}') STORED NOT NULL,
+  CONSTRAINT ${table}_${column.replace('_id', '')}_fk FOREIGN KEY (tenant_id, ${column})
+    REFERENCES members (tenant_id, id) DEFERRABLE INITIALLY DEFERRED`;
+const LOYALTY = `
+CREATE TABLE perks (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+
+CREATE TABLE loyalty_entries (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id),${memberOwned('loyalty_entries')}
+);
+CREATE INDEX loyalty_entries_member_idx ON loyalty_entries (tenant_id, member_id);
+
+CREATE TABLE perk_coupons (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  code text GENERATED ALWAYS AS (data->>'code') STORED NOT NULL,
+  perk_id text GENERATED ALWAYS AS (data->>'perkId') STORED NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  UNIQUE (tenant_id, code),${memberOwned('perk_coupons')},
+  CONSTRAINT perk_coupons_perk_fk FOREIGN KEY (tenant_id, perk_id) REFERENCES perks (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX perk_coupons_member_idx ON perk_coupons (tenant_id, member_id);
+
+CREATE TABLE referral_codes (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id),${memberOwned('referral_codes')},
+  UNIQUE (tenant_id, member_id)
+);
+
+CREATE TABLE referrals (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id),${memberOwned('referrals', 'referrer_id', 'referrerId')},${memberOwned('referrals', 'referred_id', 'referredId')},
+  UNIQUE (tenant_id, referred_id)
+);
+CREATE INDEX referrals_referrer_idx ON referrals (tenant_id, referrer_id);
+${['perks', 'loyalty_entries', 'perk_coupons', 'referral_codes', 'referrals'].map((table) => `${tenantOwned(table)}
+ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+
+ALTER TABLE perks NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE tenant_settings NO FORCE ROW LEVEL SECURITY;
+INSERT INTO perks (tenant_id, data)
+SELECT tenant_id, jsonb_build_object(
+  'id', 'PRK-' || gen_random_uuid(),
+  'merchantName', COALESCE(perk->>'merchantName', ''),
+  'category', CASE WHEN perk->>'category' IN ('Coffee', 'Recovery', 'Retail', 'Nutrition') THEN perk->>'category' ELSE 'Retail' END,
+  'offer', COALESCE(perk->>'offer', ''),
+  'benefit', COALESCE(perk->>'benefit', ''),
+  'pointsCost', CASE WHEN jsonb_typeof(perk->'pointsCost') = 'number' THEN round((perk->>'pointsCost')::numeric)::int ELSE 0 END,
+  'validDays', 30,
+  'limitPerMember', NULL,
+  'active', true,
+  'createdAt', ${NOW_TEXT})
+FROM tenant_settings, jsonb_array_elements(CASE WHEN jsonb_typeof(value->'merchantPerks') = 'array' THEN value->'merchantPerks' ELSE '[]' END) AS perk
+WHERE key = 'studio-profile';
+UPDATE tenant_settings SET value = value - 'merchantPerks' - 'loyaltySummary' WHERE key = 'studio-profile';
+ALTER TABLE perks FORCE ROW LEVEL SECURITY;
+ALTER TABLE tenant_settings FORCE ROW LEVEL SECURITY;
+`;
+
+// Version 20 (#72): recovery amenities booked in time slices, and personal-training credits and sessions. The
+// database keeps a unit of a slot to one booking that is not cancelled, so two members booking the last pod at once
+// cannot both get it.
+const OFFERINGS = `
+CREATE TABLE recovery_services (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,${located('recovery_services')}
+);
+
+CREATE TABLE recovery_bookings (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  service_id text GENERATED ALWAYS AS (data->>'serviceId') STORED NOT NULL,${located('recovery_bookings')},${memberOwned('recovery_bookings')},
+  CONSTRAINT recovery_bookings_service_fk FOREIGN KEY (tenant_id, service_id)
+    REFERENCES recovery_services (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE UNIQUE INDEX recovery_bookings_slot_key ON recovery_bookings
+  (tenant_id, service_id, (data->>'date'), (data->>'startTime'), (data->>'unit')) WHERE data->>'status' <> 'cancelled';
+CREATE INDEX recovery_bookings_member_idx ON recovery_bookings (tenant_id, member_id);
+
+CREATE TABLE pt_credit_entries (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id),${memberOwned('pt_credit_entries')}
+);
+CREATE INDEX pt_credit_entries_member_idx ON pt_credit_entries (tenant_id, member_id);
+
+CREATE TABLE pt_sessions (
+  tenant_id uuid NOT NULL,
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  instructor_id text GENERATED ALWAYS AS (data->>'instructorId') STORED NOT NULL,${located('pt_sessions')},${memberOwned('pt_sessions')},
+  CONSTRAINT pt_sessions_instructor_fk FOREIGN KEY (tenant_id, instructor_id) REFERENCES instructors (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE INDEX pt_sessions_member_idx ON pt_sessions (tenant_id, member_id);
+${['recovery_services', 'recovery_bookings', 'pt_credit_entries', 'pt_sessions'].map((table) => `${tenantOwned(table)}
+ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+`;
+
+// Network (#75): roaming rules between a tenant's locations, the usage ledger, and each tenant's copy of its agreements with
+// other tenants. Ledger entries name no other row, so they outlast a rule or an agreement.
+const NETWORK = `
+CREATE TABLE roaming_rules (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  from_location_id text GENERATED ALWAYS AS (data->>'fromLocationId') STORED NOT NULL,
+  to_location_id text GENERATED ALWAYS AS (data->>'toLocationId') STORED NOT NULL,
+  PRIMARY KEY (tenant_id, id),
+  CONSTRAINT roaming_rules_from_fk FOREIGN KEY (tenant_id, from_location_id) REFERENCES locations (tenant_id, id) DEFERRABLE INITIALLY DEFERRED,
+  CONSTRAINT roaming_rules_to_fk FOREIGN KEY (tenant_id, to_location_id) REFERENCES locations (tenant_id, id) DEFERRABLE INITIALLY DEFERRED
+);
+CREATE UNIQUE INDEX roaming_rules_route_key ON roaming_rules (tenant_id, from_location_id, to_location_id);
+
+CREATE TABLE network_visits (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE INDEX network_visits_month_idx ON network_visits (tenant_id, (data->>'month'));
+
+CREATE TABLE network_agreements (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX network_agreements_partner_key ON network_agreements (tenant_id, (data->>'partnerTenantId')) WHERE data->>'status' <> 'ended';
+${['roaming_rules', 'network_visits', 'network_agreements'].map((table) => `${tenantOwned(table)}
+ALTER TABLE ${table} FORCE ROW LEVEL SECURITY;`).join('\n')}
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -657,5 +845,9 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 14, name: 'tenant invites', sql: TENANT_INVITES },
   { version: 15, name: 'retired license storage removed', sql: DROP_DEPLOYMENT_SETTINGS },
   { version: 16, name: 'job runs', sql: JOB_RUNS },
-  { version: 17, name: 'rate limits and request metrics', sql: RATE_LIMITS_AND_METRICS }
+  { version: 17, name: 'rate limits and request metrics', sql: RATE_LIMITS_AND_METRICS },
+  { version: 18, name: 'maintenance schedules and cleaning logs', sql: FACILITY_DEPTH },
+  { version: 19, name: 'loyalty points, perk coupons, and referrals', sql: LOYALTY },
+  { version: 20, name: 'recovery bookings and personal-training credits', sql: OFFERINGS },
+  { version: 21, name: 'roaming rules, usage ledger, and network agreements', sql: NETWORK }
 ];

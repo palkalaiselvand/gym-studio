@@ -271,3 +271,79 @@ describe('class schedule', () => {
     expect(screen.queryByRole('heading', { name: 'Class schedule' })).not.toBeInTheDocument();
   });
 });
+
+describe('facility work', () => {
+  it('opens for every staff role, and reloads the dashboard\'s facility panel on the way back', async () => {
+    vi.spyOn(apiService, 'getFacilityAssets').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getMaintenanceSchedules').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getHygieneBoard').mockResolvedValue({ areas: [], recent: [] });
+    vi.spyOn(apiService, 'getLocations').mockResolvedValue([]);
+    const summary = vi.mocked(apiService.getFacilitySummary);
+    const { unmount } = renderDashboard();
+    await userEvent.click(screen.getByRole('button', { name: 'Facility work' }));
+    expect(await screen.findByRole('form', { name: 'New asset' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide facility work' }));
+    expect(screen.queryByRole('heading', { name: 'Facility work' })).not.toBeInTheDocument();
+    unmount();
+
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Facility work' }));
+    expect(await screen.findByText('There are no assets yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'New asset' })).not.toBeInTheDocument();
+    const loads = summary.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByRole('heading', { name: 'Facility work' })).not.toBeInTheDocument();
+    expect(summary.mock.calls.length).toBe(loads + 1);
+  });
+});
+
+describe('loyalty and perks', () => {
+  it('opens for every staff role and closes again', async () => {
+    vi.spyOn(apiService, 'getPerks').mockResolvedValue([]);
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Loyalty & perks' }));
+    expect(await screen.findByText('There are no perks yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('form', { name: 'Check a coupon' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide loyalty' }));
+    expect(screen.queryByText('There are no perks yet.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Loyalty & perks' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByText('There are no perks yet.')).not.toBeInTheDocument();
+  });
+});
+
+describe('recovery and training', () => {
+  it('opens for every staff role and closes again', async () => {
+    vi.spyOn(apiService, 'getRecoveryServices').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getRecoveryBookings').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getPtSessions').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getOfferingPolicy').mockResolvedValue({ cancelCutoffHours: 4, noShowLimit: 3, windowDays: 30, blockDays: 7 });
+    vi.spyOn(apiService, 'getClassPlan').mockResolvedValue({ instructors: [] } as never);
+    vi.spyOn(apiService, 'getLocations').mockResolvedValue([]);
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Recovery & training' }));
+    expect(await screen.findByText('There are no recovery services yet.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide recovery & training' }));
+    expect(screen.queryByText('There are no recovery services yet.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Recovery & training' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByText('There are no recovery services yet.')).not.toBeInTheDocument();
+  });
+});
+
+describe('network', () => {
+  it('opens for every staff role and closes again', async () => {
+    vi.spyOn(apiService, 'getRoamingRules').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getAgreements').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getLocations').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getNetworkLedger').mockResolvedValue({ month: '2026-12', visits: [], statement: [] });
+    renderDashboard({ canManageMembers: false, canManageTeam: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Network' }));
+    expect(await screen.findByText('You have no partner studios yet.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Hide network' }));
+    expect(screen.queryByText('You have no partner studios yet.')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Network' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to directory' }));
+    expect(screen.queryByText('You have no partner studios yet.')).not.toBeInTheDocument();
+  });
+});

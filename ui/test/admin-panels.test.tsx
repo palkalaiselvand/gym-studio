@@ -7,7 +7,7 @@ import { OrientationRequestsPanel } from '../src/components/admin/OrientationReq
 import { StatsOverview } from '../src/components/admin/StatsOverview';
 import { TeamAccessPanel } from '../src/components/admin/TeamAccessPanel';
 import { apiService } from '../src/services/apiService';
-import type { FacilityAsset, MaintenanceTicket, OrientationRequest, StaffAccount } from '../src/types';
+import type { FacilityAsset, MaintenanceTicket, OrientationRequest, StaffAccount, StudioLocation } from '../src/types';
 import { daysFromToday, makeMember, makePlanSummary } from './helpers';
 
 /** A promise the test resolves or rejects later. */
@@ -17,6 +17,10 @@ function deferred<T>() {
   const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
   return { promise, resolve, reject };
 }
+
+const site = (id: string, name: string): StudioLocation => ({
+  id, name, timezone: 'America/New_York', address: '', cityStateZip: '', phone: '', email: '', hours: { weekdays: '', saturday: '', sunday: '' }, isMain: id === 'LOC-1', createdAt: 'c'
+});
 
 const stat = (title: string) => screen.getByText(title).closest('.stat-card') as HTMLElement;
 
@@ -196,12 +200,13 @@ describe('TeamAccessPanel', () => {
   beforeEach(() => {
     vi.spyOn(apiService, 'getPlanSummary').mockResolvedValue(makePlanSummary());
     vi.spyOn(apiService, 'getInvites').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getLocations').mockResolvedValue([site('LOC-1', 'Downtown')]);
   });
 
   /** The form that creates an account with a password, apart from the invitation form above it. */
   const createForm = () => within(screen.getByRole('heading', { name: 'Create a staff account' }).closest('form') as HTMLElement);
 
-  const account = (id: string, active = true, role: StaffAccount['role'] = 'staff'): StaffAccount => ({ id, email: `${id}@x.co`, role, studioId: 's', active, createdAt: 'c' });
+  const account = (id: string, active = true, role: StaffAccount['role'] = 'staff', locationIds: string[] | null = null): StaffAccount => ({ id, email: `${id}@x.co`, role, studioId: 's', active, createdAt: 'c', locationIds });
 
   it('lists accounts and goes back to the directory', async () => {
     const onBack = vi.fn();
@@ -311,5 +316,81 @@ describe('TeamAccessPanel', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Staff account not found');
     await userEvent.click(screen.getByRole('button', { name: 'Enable' }));
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Staff account could not be updated.'));
+  });
+
+  it('asks for no locations while the studio has one, or when they cannot be loaded', async () => {
+    vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([account('u1')]);
+    vi.spyOn(apiService, 'getLocations').mockRejectedValueOnce(new Error('offline'));
+    const first = render(<TeamAccessPanel onBack={vi.fn()} />);
+    await screen.findByText('u1@x.co');
+    expect(screen.queryByText('Locations')).not.toBeInTheDocument();
+    first.unmount();
+    render(<TeamAccessPanel onBack={vi.fn()} />);
+    await screen.findByText('u1@x.co');
+    expect(screen.queryByText('Works at')).not.toBeInTheDocument();
+  });
+
+  describe('at a studio with several locations', () => {
+    beforeEach(() => {
+      vi.spyOn(apiService, 'getLocations').mockResolvedValue([site('LOC-1', 'Downtown'), site('LOC-2', 'Uptown')]);
+    });
+
+    it('creates an account for chosen locations, and needs at least one', async () => {
+      vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([]);
+      const create = vi.spyOn(apiService, 'createStaffAccount').mockResolvedValue(account('new'));
+      render(<TeamAccessPanel onBack={vi.fn()} />);
+      await screen.findByText('No staff accounts have been created.');
+      const form = createForm();
+      await waitFor(() => expect(form.getByText('Works at')).toBeInTheDocument());
+      await userEvent.type(form.getByLabelText('Email'), 'new@x.co');
+      await userEvent.type(form.getByLabelText(/initial password/i), 'long-enough-password');
+      expect(form.getByLabelText('Uptown')).toBeDisabled();
+      await userEvent.click(form.getByLabelText('All locations'));
+      expect(screen.getByRole('button', { name: /create account/i })).toBeDisabled();
+      await userEvent.click(form.getByLabelText('Uptown'));
+      await userEvent.click(form.getByLabelText('Downtown'));
+      await userEvent.click(form.getByLabelText('Downtown'));
+      await userEvent.click(screen.getByRole('button', { name: /create account/i }));
+      expect(create).toHaveBeenCalledWith({ email: 'new@x.co', password: 'long-enough-password', role: 'staff', locationIds: ['LOC-2'] });
+      await waitFor(() => expect(form.getByLabelText('All locations')).toBeChecked());
+
+      await userEvent.type(form.getByLabelText('Email'), 'all@x.co');
+      await userEvent.type(form.getByLabelText(/initial password/i), 'long-enough-password');
+      await userEvent.click(screen.getByRole('button', { name: /create account/i }));
+      expect(create).toHaveBeenLastCalledWith({ email: 'all@x.co', password: 'long-enough-password', role: 'staff' });
+    });
+
+    it('changes an account\'s locations with its own save button', async () => {
+      vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([account('u1'), account('u2', true, 'staff', ['LOC-2'])]);
+      const update = vi.spyOn(apiService, 'updateStaffAccount')
+        .mockResolvedValueOnce(account('u1', true, 'staff', ['LOC-1']))
+        .mockResolvedValueOnce(account('u2'));
+      render(<TeamAccessPanel onBack={vi.fn()} />);
+      await screen.findByText('Locations');
+      const row = (email: string) => within(screen.getByText(email).closest('tr') as HTMLElement);
+      expect(row('u2@x.co').getByLabelText('Uptown')).toBeChecked();
+      expect(row('u1@x.co').queryByRole('button', { name: /save locations/i })).not.toBeInTheDocument();
+
+      await userEvent.click(row('u1@x.co').getByLabelText('All locations'));
+      const save = row('u1@x.co').getByRole('button', { name: /save locations/i });
+      expect(save).toBeDisabled();
+      expect(save).toHaveAttribute('title', 'Choose at least one location, or all of them');
+      await userEvent.click(row('u1@x.co').getByLabelText('Downtown'));
+      expect(save).toBeEnabled();
+      expect(save).not.toHaveAttribute('title');
+      await userEvent.click(save);
+      expect(update).toHaveBeenNthCalledWith(1, 'u1', { locationIds: ['LOC-1'] });
+      await waitFor(() => expect(row('u1@x.co').queryByRole('button', { name: /save locations/i })).not.toBeInTheDocument());
+      expect(row('u1@x.co').getByLabelText('Downtown')).toBeChecked();
+
+      // Going back to the stored choice hides the button; all locations again needs saving.
+      await userEvent.click(row('u2@x.co').getByLabelText('Downtown'));
+      await userEvent.click(row('u2@x.co').getByLabelText('Downtown'));
+      expect(row('u2@x.co').queryByRole('button', { name: /save locations/i })).not.toBeInTheDocument();
+      await userEvent.click(row('u2@x.co').getByLabelText('All locations'));
+      await userEvent.click(row('u2@x.co').getByRole('button', { name: /save locations/i }));
+      expect(update).toHaveBeenNthCalledWith(2, 'u2', { locationIds: null });
+      await waitFor(() => expect(row('u2@x.co').getByLabelText('Uptown')).toBeDisabled());
+    });
   });
 });

@@ -821,6 +821,20 @@ button, input, select, textarea {
   user-select: none;
 }
 
+/* The locations a staff account works at (#76) */
+.location-choice {
+  border: none;
+  padding: 0;
+  margin: 0 0 1rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+}
+
+.location-choice legend {
+  margin-bottom: 0.4rem;
+}
+
 /* Enrollment */
 .enrollment-shell {
   max-width: 980px;

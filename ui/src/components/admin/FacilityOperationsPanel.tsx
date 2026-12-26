@@ -1,11 +1,12 @@
 import React, { useMemo } from 'react';
 import { Activity, AlertTriangle, Gauge, Wrench } from 'lucide-react';
-import type { FacilityAsset, MaintenanceTicket } from '../../types';
+import type { FacilityAsset, MaintenanceTicket, MaintenanceTicketView } from '../../types';
 
 interface FacilityOperationsPanelProps {
   /** Undefined until loaded. */
   assets?: FacilityAsset[];
-  tickets?: MaintenanceTicket[];
+  /** The most urgent first. A ticket without `escalated` came from an older API. */
+  tickets?: Array<MaintenanceTicket & Partial<Pick<MaintenanceTicketView, 'escalated'>>>;
   /** Why the data could not be loaded, or empty. */
   loadError?: string;
   onRetry?: () => void;
@@ -53,7 +54,7 @@ export const FacilityOperationsPanel: React.FC<FacilityOperationsPanelProps> = (
   );
 };
 
-const FacilityOverview: React.FC<{ assets: FacilityAsset[]; tickets: MaintenanceTicket[] }> = ({ assets, tickets }) => {
+const FacilityOverview: React.FC<{ assets: FacilityAsset[]; tickets: NonNullable<FacilityOperationsPanelProps['tickets']> }> = ({ assets, tickets }) => {
   const openTickets = useMemo(() => tickets.filter((ticket) => !['Resolved', 'Closed'].includes(ticket.status)), [tickets]);
   const assetStatusCounts = useMemo(() => {
     const counts: Record<string, number> = {
@@ -156,7 +157,10 @@ const FacilityOverview: React.FC<{ assets: FacilityAsset[]; tickets: Maintenance
                       {ticket.severity}
                     </span>
                   </div>
-                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '0.3rem' }}>{ticket.issueType}</div>
+                  <div style={{ color: 'var(--text-secondary)', fontSize: '0.8rem', marginTop: '0.3rem' }}>
+                    {ticket.issueType}
+                    {ticket.escalated && <span className="badge badge-warning" style={{ marginLeft: '0.5rem' }}>Past its response time</span>}
+                  </div>
                   <div style={{ color: 'var(--text-secondary)', fontSize: '0.75rem', marginTop: '0.2rem' }}>{ticket.description}</div>
                 </div>
               ))

@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { ArrowLeft, KeyRound, UserPlus, Users } from 'lucide-react';
 import { apiService } from '../../services/apiService';
-import type { StaffAccount } from '../../types';
+import type { StaffAccount, StaffAccountUpdate, StudioLocation } from '../../types';
 import { SeatUsage } from './SeatUsage';
+import { LocationChoice, StaffLocations } from './StaffLocations';
 import { StaffInvites } from './StaffInvites';
 
 interface TeamAccessPanelProps {
@@ -20,6 +21,10 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
   const [loadFailed, setLoadFailed] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [openInvites, setOpenInvites] = useState(0);
+  const [locations, setLocations] = useState<StudioLocation[]>([]);
+  const [newLocations, setNewLocations] = useState<string[] | null>(null);
+  // Choosing locations (#76) only means something once the studio has more than one.
+  const multiSite = locations.length > 1;
 
   const loadAccounts = useCallback(async () => {
     setIsLoading(true);
@@ -45,6 +50,10 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
         setError(loadError instanceof Error ? loadError.message : 'Staff accounts could not be loaded.');
       })
       .finally(() => { if (!cancelled) setIsLoading(false); });
+    // Without the locations the accounts are still listed; they just cannot be assigned any.
+    apiService.getLocations()
+      .then((found) => { if (!cancelled) setLocations(found); })
+      .catch(() => undefined);
     return () => { cancelled = true; };
   }, []);
 
@@ -52,9 +61,10 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
     event.preventDefault();
     setIsSaving(true);
     try {
-      await apiService.createStaffAccount({ email, password, role });
+      await apiService.createStaffAccount({ email, password, role, ...(multiSite && newLocations !== null && { locationIds: newLocations }) });
       setEmail('');
       setPassword('');
+      setNewLocations(null);
       await loadAccounts();
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : 'Staff account could not be created.');
@@ -63,7 +73,7 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
     }
   };
 
-  const updateAccount = async (id: string, updates: { active?: boolean; password?: string }) => {
+  const updateAccount = async (id: string, updates: StaffAccountUpdate) => {
     setIsSaving(true);
     try {
       const updated = await apiService.updateStaffAccount(id, updates);
@@ -105,7 +115,8 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
             <option value="franchise-owner">Franchise owner (read-only directory)</option>
           </select>
         </label>
-        <button className="btn-primary" type="submit" disabled={isSaving}>
+        {multiSite && <LocationChoice label="Works at" locations={locations} value={newLocations} onChange={setNewLocations} />}
+        <button className="btn-primary" type="submit" disabled={isSaving || newLocations?.length === 0}>
           <UserPlus size={16} /><span>Create account</span>
         </button>
       </form>
@@ -118,13 +129,24 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
       ) : (
         <div className="table-container">
           <table className="members-table">
-            <thead><tr><th>Email</th><th>Role</th><th>Status</th><th>Reset password</th><th>Actions</th></tr></thead>
+            <thead><tr><th>Email</th><th>Role</th><th>Status</th>{multiSite && <th>Locations</th>}<th>Reset password</th><th>Actions</th></tr></thead>
             <tbody>
               {accounts.map((account) => (
                 <tr key={account.id}>
                   <td>{account.email}</td>
                   <td>{account.role}</td>
                   <td>{account.active ? 'Active' : 'Disabled'}</td>
+                  {multiSite && (
+                    <td>
+                      <StaffLocations
+                        key={JSON.stringify(account.locationIds)}
+                        account={account}
+                        locations={locations}
+                        disabled={isSaving}
+                        onSave={(locationIds) => { void updateAccount(account.id, { locationIds }); }}
+                      />
+                    </td>
+                  )}
                   <td>
                     <input
                       className="form-input"
