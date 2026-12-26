@@ -19,15 +19,15 @@ import supportRouter from './routes/support.js';
 import orientationsRouter from './routes/orientations.js';
 import publicRouter from './routes/public.js';
 import { errorHandler } from './routes/errors.js';
+import { assertValidConfiguration } from './config.js';
+import { requireObjectBody, requireSingleQueryValues } from './routes/validation.js';
 import { processMembershipLifecycle } from './membershipLifecycle.js';
 
 // Composition root: this module chooses the persistence adapter and registers it before startup.
 // Routes, services, and jobs reach storage only through the ports in application/persistence.ts.
+/** Runs after assertValidConfiguration, so DATABASE_URL is set and valid. */
 function createPersistence(): Persistence {
-  const connectionString = process.env.DATABASE_URL?.trim();
-  if (!connectionString) {
-    throw new Error('Set DATABASE_URL to the PostgreSQL database the API uses (see api/.env.example)');
-  }
+  const connectionString = process.env.DATABASE_URL!.trim();
   // `public` is the deployment default. Tests always set DATABASE_SCHEMA to a throwaway schema
   // (test/helpers/), so they never share or touch a real one.
   /* c8 ignore next */
@@ -42,11 +42,8 @@ function createPersistence(): Persistence {
  * directly could write any address into it.
  */
 function trustedProxyHops(): number {
-  const hops = process.env.TRUST_PROXY_HOPS?.trim() || '0';
-  if (!/^\d$/.test(hops)) {
-    throw new Error('Set TRUST_PROXY_HOPS to the number of reverse proxies in front of the API (0 to 9)');
-  }
-  return Number(hops);
+  // assertValidConfiguration has checked it: a single digit, or unset.
+  return Number(process.env.TRUST_PROXY_HOPS?.trim() || '0');
 }
 
 const app = express();
@@ -76,6 +73,7 @@ app.use(cors({
   credentials: true
 }));
 app.use(express.json({ limit: '256kb' }));
+app.use(requireObjectBody, requireSingleQueryValues);
 
 // Health Check Endpoint
 app.get('/api/health', (_req, res) => {
@@ -111,6 +109,7 @@ app.use(errorHandler);
 // Initialize Database & Start Server
 async function startServer() {
   try {
+    assertValidConfiguration(process.env);
     app.set('trust proxy', trustedProxyHops());
     console.log('🚀 Connecting to PostgreSQL...');
     setPersistence(createPersistence());

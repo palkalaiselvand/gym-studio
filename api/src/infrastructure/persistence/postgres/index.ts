@@ -495,7 +495,7 @@ async function migrate(pool: pg.Pool, schema: string): Promise<void> {
   });
 }
 
-const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
+export const SCHEMA_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 
 export function createPostgresPersistence({ connectionString, schema, maxConnections = 10 }: PostgresOptions): Persistence {
   // The schema goes into SQL and the connection options, so only plain lower-case names are accepted.

@@ -4,8 +4,10 @@ import { repositories, unitOfWork } from '../application/persistence.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import type { OrientationRequest } from '../types.js';
 import { serverError } from './errors.js';
+import { checkIdParam } from './validation.js';
 
 const router = Router();
+router.param('id', checkIdParam);
 
 function isCalendarDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

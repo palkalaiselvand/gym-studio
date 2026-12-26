@@ -121,4 +121,9 @@ describe('startup', () => {
   it('refuses to start without a database', async () => {
     await expect(startServer({ DATABASE_URL: ' ' })).rejects.toThrow(/API exited during startup[\s\S]*Set DATABASE_URL to the PostgreSQL database/);
   });
+
+  it('refuses to start with several problems, and names each one', async () => {
+    await expect(startServer({ UI_ORIGINS: 'https://app.suite.test/path', NODE_ENV: 'staging' }))
+      .rejects.toThrow(/API exited during startup[\s\S]*2 problems[\s\S]*UI_ORIGINS must list origins[\s\S]*NODE_ENV must be one of/);
+  });
 });

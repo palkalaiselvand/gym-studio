@@ -4,8 +4,10 @@ import { repositories } from '../application/persistence.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import type { FacilityAssetStatus, MaintenanceTicket } from '../types.js';
 import { serverError } from './errors.js';
+import { checkIdParam } from './validation.js';
 
 const router = Router();
+router.param('id', checkIdParam);
 
 const severityRank: Record<string, number> = { P1: 0, P2: 1, P3: 2 };
 
