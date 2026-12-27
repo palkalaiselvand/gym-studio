@@ -118,6 +118,13 @@ const ROUTES: Record<string, string> = {
   'DELETE /api/orientations/:id': '404 for A\'s request',
   'GET /api/orientations': 'list holds none of A\'s requests',
   'PATCH /api/orientations/:id/status': '404 for A\'s request',
+  'GET /api/orientations/slots': 'B\'s own times only',
+  'POST /api/orientations/slots': 'offers the time in B only; refuses A\'s location',
+  'DELETE /api/orientations/slots/:id': '404 for A\'s time, which stays',
+  'GET /api/orientations/slots/open': 'B\'s own free times only',
+  'POST /api/orientations/slots/:id/book': '404 for A\'s time',
+  'GET /api/network/partners/:id/waiver': '404 for an agreement that is not the member\'s studio\'s (network.test.ts)',
+  'POST /api/network/partners/:id/waiver': 'stored at the partner the member\'s own agreement names only (network.test.ts)',
   'GET /api/access/pass': 'issues for the member\'s own tenant',
   'POST /api/access/verify': 'refuses A\'s pass: it is signed with A\'s key (403, as for any invalid pass)',
   'PUT /api/branding': 'changes B\'s branding only',
@@ -725,6 +732,26 @@ function isolationCases(): void {
     });
     expect((await aAdmin.get('/api/notifications')).body.data.messages.map(({ id }: { id: string }) => id)).toContain(id);
     expect((await bAdmin.get('/api/notifications')).body.data.messages.map(({ id }: { id: string }) => id)).not.toContain(id);
+  });
+
+  it('keeps each studio\'s orientation times to itself', async () => {
+    const id = `ORS-ISOLATION-${randomBytes(4).toString('hex')}`;
+    const main = (await repos.locations.list(server.ctx))[0];
+    await repos.orientationSlots.insert(server.ctx, {
+      id, date: '2099-01-01', time: '09:00', durationMinutes: 30, trainerName: 'A only', locationId: main.id, notes: '', createdAt: new Date().toISOString(), createdBy: 'USR-A'
+    });
+    try {
+      expect((await aStaff.client.get('/api/orientations/slots')).body.data.map((slot: { id: string }) => slot.id)).toContain(id);
+      expect((await bStaff.get('/api/orientations/slots')).body.data.map((slot: { id: string }) => slot.id)).not.toContain(id);
+      expect((await bMember.get('/api/orientations/slots/open')).body.data.map((slot: { id: string }) => slot.id)).not.toContain(id);
+      expect((await bMember.post(`/api/orientations/slots/${id}/book`, {})).status).toBe(404);
+      expect((await bStaff.delete(`/api/orientations/slots/${id}`)).status).toBe(404);
+      const offered = await bStaff.post('/api/orientations/slots', { date: '2099-01-02', time: '09:00', durationMinutes: 30, trainerName: 'B', locationId: main.id });
+      expect(offered.status).toBe(400);
+      expect(await repos.orientationSlots.findById(server.ctx, id)).not.toBeNull();
+    } finally {
+      await repos.orientationSlots.delete(server.ctx, id);
+    }
   });
 
   it('keeps each studio\'s domains to itself', async () => {

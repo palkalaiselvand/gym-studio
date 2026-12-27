@@ -135,7 +135,7 @@ function tenantRepository(db: Queryable): TenantRepository {
 
 /** Every tenant-owned table, each before the tables it references, so deleting in this order never breaks a reference. */
 export const TENANT_TABLES_IN_DELETE_ORDER = [
-  'tenant_sessions', 'tenant_invites', 'access_passes', 'member_payments', 'notifications', 'roaming_rules', 'network_visits', 'network_agreements', 'recovery_bookings', 'recovery_services', 'pt_credit_entries', 'pt_sessions', 'loyalty_entries', 'perk_coupons', 'perks', 'referral_codes', 'referrals', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
+  'tenant_sessions', 'tenant_invites', 'access_passes', 'member_payments', 'notifications', 'partner_waivers', 'orientation_slots', 'roaming_rules', 'network_visits', 'network_agreements', 'recovery_bookings', 'recovery_services', 'pt_credit_entries', 'pt_sessions', 'loyalty_entries', 'perk_coupons', 'perks', 'referral_codes', 'referrals', 'class_bookings', 'class_waitlist', 'class_substitutions', 'enrollments',
   'orientation_requests', 'maintenance_tickets', 'maintenance_schedules', 'facility_assets', 'hygiene_logs', 'hygiene_areas', 'classes', 'rooms', 'instructors', 'tenant_users', 'members',
   'locations', 'tenant_settings'
 ];
@@ -150,7 +150,7 @@ export const COLLECTION_TABLES: Record<TenantCollection, string> = {
   loyaltyEntries: 'loyalty_entries', perkCoupons: 'perk_coupons', referralCodes: 'referral_codes', referrals: 'referrals',
   recoveryServices: 'recovery_services', recoveryBookings: 'recovery_bookings', ptCreditEntries: 'pt_credit_entries', ptSessions: 'pt_sessions',
   roamingRules: 'roaming_rules', networkVisits: 'network_visits', networkAgreements: 'network_agreements', memberPayments: 'member_payments',
-  notifications: 'notifications'
+  notifications: 'notifications', orientationSlots: 'orientation_slots', partnerWaivers: 'partner_waivers'
 };
 
 function tenantDataRepository(on: TenantScope): TenantDataRepository {
@@ -666,7 +666,9 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     networkVisits: recordRepository(on, 'network_visits'),
     networkAgreements: recordRepository(on, 'network_agreements'),
     memberPayments: recordRepository(on, 'member_payments'),
-    notifications: recordRepository(on, 'notifications')
+    notifications: recordRepository(on, 'notifications'),
+    orientationSlots: recordRepository(on, 'orientation_slots'),
+    partnerWaivers: recordRepository(on, 'partner_waivers')
   };
 }
 

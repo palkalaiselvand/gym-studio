@@ -3,7 +3,7 @@ import { Router, type Request, type Response } from 'express';
 import { recordCheckIn } from '../attendance.js';
 import { chosenLocation, locationView } from '../application/location-scope.js';
 import { awardCheckIn } from '../application/loyalty.js';
-import { decide, homeOf, memberRefFor, monthAt, partnerCopy, refusal } from '../application/network.js';
+import { acceptedWaiver, decide, homeOf, memberRefFor, monthAt, partnerCopy, refusal } from '../application/network.js';
 import { hasStudioAccess } from '../membership.js';
 import { repositories } from '../application/persistence.js';
 import { systemContext, type TenantContext } from '../application/tenancy.js';
@@ -158,6 +158,11 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
       const terms = partnerAgreement.ourTerms!;
       const decision = decide(terms, tier, used);
       if (!decision.allowed) throw refusal(decision, terms, visited.name);
+      // Before a first visit the member accepts this studio's waiver in their own app (Epic 5.2 item 1).
+      if (!await acceptedWaiver(ctx, repos, partnerAgreement.id, memberRef)) {
+        const studio = (await repos.tenants.findById(ctx.tenantId))!.name;
+        throw new HttpError(403, `First visit: ask them to accept ${studio}'s waiver under Network in their app, then show a new pass`);
+      }
       const homeLocation = homeOf(member, await repos.locations.list(homeCtx));
       const shared = { memberRef, agreementId: null, feeCents: decision.feeCents, month, at: now.toISOString() };
       visit = {
@@ -198,6 +203,8 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
     }
     const roaming = visit && { from: visit.from, feeCents: visit.record.feeCents, freeVisitsLeft: visit.freeVisitsLeft };
     if (partnerAgreement) {
+      // The visit earns the member their own studio's check-in points, as a visit at home would.
+      await awardCheckIn(homeCtx, repos, member.id, now.toISOString(), `Visit to ${visit!.homeRecord!.partnerName}`);
       const data: AccessVerification = {
         accessGranted: true, memberId: visit!.record.memberRef!, memberName: `Member of ${partnerAgreement.partnerName}`, locationId: visited.id, roaming: roaming!
       };

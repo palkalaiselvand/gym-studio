@@ -68,6 +68,10 @@ import type {
   MembershipCancellationReason,
   MembershipFreezeReason,
   OrientationRequest,
+  OrientationSlot,
+  OrientationSlotRequest,
+  PartnerWaiver,
+  PartnerWaiverAcceptance,
   Room,
   ScheduledClass,
   StaffAccount,
@@ -609,6 +613,10 @@ export const apiService = {
 
   // Network: roaming rules, the usage ledger, and agreements with other studios (#75).
   getMyNetwork: (): Promise<MemberNetwork> => getJson('/network/me'),
+  /** A partner studio's waiver, accepted before a first visit there (member). */
+  getPartnerWaiver: (agreementId: string): Promise<PartnerWaiver> => getJson(`/network/partners/${encodeURIComponent(agreementId)}/waiver`),
+  acceptPartnerWaiver: (agreementId: string, acceptance: PartnerWaiverAcceptance): Promise<PartnerWaiver> =>
+    sendJson('POST', `/network/partners/${encodeURIComponent(agreementId)}/waiver`, acceptance),
   getRoamingRules: (): Promise<RoamingRule[]> => getJson('/network/rules'),
   createRoamingRule: (details: RoamingRuleDetails): Promise<RoamingRule> => sendJson('POST', '/network/rules', details),
   updateRoamingRule: (id: string, details: RoamingRuleDetails): Promise<RoamingRule> => sendJson('PUT', `/network/rules/${encodeURIComponent(id)}`, details),
@@ -769,6 +777,16 @@ export const apiService = {
     const response = await apiFetch('/classes/waitlist/me', { signal: AbortSignal.timeout(3000) });
     return readResponse<string[]>(response);
   },
+
+  /** The orientation times on offer from today on, with their bookings (staff). */
+  getOrientationSlots: (): Promise<OrientationSlot[]> => getJson('/orientations/slots'),
+  addOrientationSlot: (slot: OrientationSlotRequest): Promise<OrientationSlot> => sendJson('POST', '/orientations/slots', slot),
+  async withdrawOrientationSlot(id: string): Promise<void> {
+    await readResponse<null>(await apiFetch(`/orientations/slots/${encodeURIComponent(id)}`, { method: 'DELETE', signal: AbortSignal.timeout(4000) }));
+  },
+  /** The orientation times still free (members). */
+  getOpenOrientationSlots: (): Promise<OrientationSlot[]> => getJson('/orientations/slots/open'),
+  bookOrientationSlot: (id: string, notes: string): Promise<OrientationRequest> => sendJson('POST', `/orientations/slots/${encodeURIComponent(id)}/book`, { notes }),
 
   async getMyOrientationRequests(): Promise<OrientationRequest[]> {
     const response = await apiFetch('/orientations/me', { signal: AbortSignal.timeout(3000) });

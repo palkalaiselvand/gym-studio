@@ -143,6 +143,7 @@ describe('member logins without a usable membership', () => {
     expect((await client.get('/api/orientations/me')).status).toBe(403);
     expect((await client.post('/api/orientations', { preferredDate: '2099-01-01', preferredTime: '10:00' })).status).toBe(403);
     expect((await client.delete('/api/orientations/x')).status).toBe(403);
+    expect((await client.post('/api/orientations/slots/x/book', {})).status).toBe(403);
   });
 
   it('answers 404 for an orientation request when the member profile is gone', async () => {

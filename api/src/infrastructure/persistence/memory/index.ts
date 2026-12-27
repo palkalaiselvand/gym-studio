@@ -13,6 +13,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Branding } from '../../../branding.js';
 import type {
+  OrientationSlotRecord,
+  PartnerWaiverRecord,
   TenantDomainRecord,
   TenantDomainRepository,
   AccessPassRecord,
@@ -268,7 +270,10 @@ function tenantTables(refusal?: string) {
     accessPasses: new Table<AccessPassRecord>('access pass', 'memberId', [], refusal),
     facilityAssets: new Table<FacilityAsset>('facility asset', 'id', [['tagCode', (row) => row.tagCode]], refusal),
     maintenanceTickets: new Table<MaintenanceTicket>('maintenance ticket', 'id', [], refusal),
-    orientationRequests: new Table<OrientationRequest>('orientation request', 'id', [], refusal),
+    // A slot has at most one confirmed booking.
+    orientationRequests: new Table<OrientationRequest>('orientation request', 'id', [
+      ['slot', (row) => (row.slotId !== undefined && row.status === 'confirmed' ? row.slotId : undefined)]
+    ], refusal),
     maintenanceSchedules: new Table<MaintenanceSchedule>('maintenance schedule', 'id', [], refusal),
     hygieneAreas: new Table<HygieneArea>('hygiene area', 'id', [['name', (row) => `${row.locationId}:${row.name.toLowerCase()}`]], refusal),
     hygieneLogs: new Table<HygieneLog>('hygiene log', 'id', [], refusal),
@@ -289,7 +294,9 @@ function tenantTables(refusal?: string) {
       ['partner', (row) => (row.status === 'ended' ? undefined : row.partnerTenantId)]
     ], refusal),
     memberPayments: new Table<MemberPayment>('member payment', 'id', [['order', (row) => row.providerOrderId]], refusal),
-    notifications: new Table<NotificationRecord>('notification', 'id', [['dedupe', (row) => row.dedupeKey]], refusal)
+    notifications: new Table<NotificationRecord>('notification', 'id', [['dedupe', (row) => row.dedupeKey]], refusal),
+    orientationSlots: new Table<OrientationSlotRecord>('orientation slot', 'id', [], refusal),
+    partnerWaivers: new Table<PartnerWaiverRecord>('partner waiver', 'id', [['visitor', (row) => `${row.agreementId}:${row.memberRef}`]], refusal)
   };
 }
 
@@ -1038,7 +1045,9 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     networkVisits: recordRepository(tables, journal, (all) => all.networkVisits, unchecked),
     networkAgreements: recordRepository(tables, journal, (all) => all.networkAgreements, unchecked),
     memberPayments: recordRepository(tables, journal, (all) => all.memberPayments, unchecked),
-    notifications: recordRepository(tables, journal, (all) => all.notifications, unchecked)
+    notifications: recordRepository(tables, journal, (all) => all.notifications, unchecked),
+    orientationSlots: recordRepository(tables, journal, (all) => all.orientationSlots, unchecked),
+    partnerWaivers: recordRepository(tables, journal, (all) => all.partnerWaivers, unchecked)
   };
 }
 

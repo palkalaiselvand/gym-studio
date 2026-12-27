@@ -3,6 +3,7 @@ import { Check, Clock, X } from 'lucide-react';
 import type { OrientationRequest } from '../../types';
 import { apiService } from '../../services/apiService';
 import { LOCALE } from '../../utils/dates';
+import { OrientationSlotsPanel } from './OrientationSlotsPanel';
 
 interface OrientationRequestsPanelProps {
   onToast: (title: string, message: string, type: 'success' | 'error') => void;
@@ -70,7 +71,7 @@ export const OrientationRequestsPanel: React.FC<OrientationRequestsPanelProps> =
         New-member orientation requests
       </h2>
       <p style={{ color: 'var(--text-secondary)', marginBottom: '1rem' }}>
-        Review member-submitted preferred times. Confirming means staff has manually accepted that requested time; no calendar or notification integration is connected.
+        Review the times members asked for, and the trainer times they booked. Confirming a request means staff accept that time.
       </p>
       {loading ? (
         <p role="status" style={{ color: 'var(--text-muted)' }}>Loading requests...</p>
@@ -89,6 +90,7 @@ export const OrientationRequestsPanel: React.FC<OrientationRequestsPanelProps> =
                   <div style={{ marginTop: '0.5rem', fontWeight: 600 }}>
                     {formatPreferredDate(request.preferredDate)} at {request.preferredTime} (studio local time)
                   </div>
+                  {request.trainerName && <div style={{ color: 'var(--text-secondary)' }}>Booked time with {request.trainerName}</div>}
                   {request.notes && <p style={{ marginTop: '0.35rem', color: 'var(--text-secondary)' }}>{request.notes}</p>}
                   <div style={{ marginTop: '0.4rem', fontSize: '0.8rem', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
                     Status: {request.status}
@@ -119,6 +121,7 @@ export const OrientationRequestsPanel: React.FC<OrientationRequestsPanelProps> =
           ))}
         </div>
       )}
+      <OrientationSlotsPanel onToast={onToast} />
     </section>
   );
 };

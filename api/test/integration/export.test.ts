@@ -52,6 +52,8 @@ describe('admin data export', () => {
       'networkVisits',
       'notifications',
       'orientationRequests',
+      'orientationSlots',
+      'partnerWaivers',
       'perkCoupons',
       'perks',
       'ptCreditEntries',

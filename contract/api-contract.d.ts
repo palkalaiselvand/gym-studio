@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.8';
+export type ApiContractVersion = '3.9';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -304,6 +304,40 @@ export interface OrientationRequest {
   updatedAt: string;
   confirmedAt?: string;
   confirmedBy?: string;
+  /** Set when the member booked one of the studio's orientation times; such a booking is confirmed at once. */
+  slotId?: string;
+  trainerName?: string;
+}
+
+/** An orientation time a trainer offers (staff publish them; a member books one). */
+export interface OrientationSlot {
+  id: string;
+  /** The day and time at the slot's location, YYYY-MM-DD and HH:mm. */
+  date: string;
+  time: string;
+  durationMinutes: number;
+  trainerName: string;
+  locationId: string;
+  locationName: string;
+  notes: string;
+  /** Staff only: who booked it, or null while it is open. */
+  booking?: { requestId: string; memberId: string; memberName: string } | null;
+}
+
+/** POST /api/orientations/slots (staff) */
+export interface OrientationSlotRequest {
+  date: string;
+  time: string;
+  durationMinutes: number;
+  trainerName: string;
+  /** Defaults to the main location. */
+  locationId?: string;
+  notes?: string;
+}
+
+/** POST /api/orientations/slots/:id/book (member) */
+export interface OrientationSlotBooking {
+  notes?: string;
 }
 
 export interface Branding {
@@ -1319,6 +1353,24 @@ export interface MemberNetworkPlace {
   freeVisitsLeft: number | null;
   /** The fee for a visit past the free ones; null for none past them. */
   overQuotaFeeCents: number | null;
+  /** Partner studios only: whether the member has accepted the partner's waiver, needed before a first visit. */
+  waiverAccepted?: boolean;
+}
+
+/** GET /api/network/partners/:id/waiver (member): the partner studio's waiver, accepted once before a first visit. */
+export interface PartnerWaiver {
+  partnerName: string;
+  version: string;
+  text: string;
+  acceptedAt: string | null;
+}
+
+/** POST /api/network/partners/:id/waiver (member) */
+export interface PartnerWaiverAcceptance {
+  /** The member's full name as typed, which must match their membership. */
+  signerName: string;
+  /** The version they read; a waiver changed since must be read again. */
+  version: string;
 }
 
 export interface MemberNetwork {

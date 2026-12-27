@@ -215,7 +215,7 @@ export const TENANT_COLLECTIONS = [
   'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests',
   'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'perks', 'loyaltyEntries', 'perkCoupons', 'referralCodes', 'referrals',
   'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions', 'roamingRules', 'networkVisits', 'networkAgreements', 'memberPayments',
-  'notifications'
+  'notifications', 'orientationSlots', 'partnerWaivers'
 ] as const;
 export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
 
@@ -657,6 +657,35 @@ export interface Repositories extends PlatformRepositories {
   memberPayments: RecordRepository<MemberPayment>;
   /** The studio's outgoing messages (#77); the dedupe key is unique, so a message is never queued twice. */
   notifications: RecordRepository<NotificationRecord>;
+  /** Orientation times trainers offer. A slot is booked by the one confirmed request that names it. */
+  orientationSlots: RecordRepository<OrientationSlotRecord>;
+  /**
+   * Partner studios' members who accepted this studio's waiver before a first visit (#75), one per agreement and
+   * member reference. They name the visitor only by that reference and the name they signed with.
+   */
+  partnerWaivers: RecordRepository<PartnerWaiverRecord>;
+}
+
+export interface OrientationSlotRecord {
+  id: string;
+  date: string;
+  time: string;
+  durationMinutes: number;
+  trainerName: string;
+  locationId: string;
+  notes: string;
+  createdAt: string;
+  createdBy: string;
+}
+
+export interface PartnerWaiverRecord {
+  id: string;
+  /** This studio's copy of the agreement. */
+  agreementId: string;
+  memberRef: string;
+  signerName: string;
+  waiverVersion: string;
+  signedAt: string;
 }
 
 /** An outgoing message as stored: what the list shows, plus its text and the key that keeps it from going twice. */

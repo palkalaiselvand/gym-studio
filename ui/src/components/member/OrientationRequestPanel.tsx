@@ -3,6 +3,7 @@ import { CalendarClock, Clock, X } from 'lucide-react';
 import type { OrientationRequest } from '../../types';
 import { apiService } from '../../services/apiService';
 import { LOCALE } from '../../utils/dates';
+import { OrientationTimes } from './OrientationTimes';
 
 interface OrientationRequestPanelProps {
   memberId: string;
@@ -57,6 +58,9 @@ export const OrientationRequestPanel: React.FC<OrientationRequestPanelProps> = (
   }, [memberId]);
 
   const pendingRequest = requests.find((request) => request.status === 'pending');
+  // A booked trainer time from today on; one that has started can no longer be cancelled (the API decides).
+  const booking = requests.find((request) => request.status === 'confirmed' && request.slotId !== undefined && request.preferredDate >= todayAsLocalDate());
+  const earlier = requests.filter((request) => request.status !== 'pending' && request !== booking);
 
   const submitRequest = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -80,7 +84,7 @@ export const OrientationRequestPanel: React.FC<OrientationRequestPanelProps> = (
     try {
       const updated = await apiService.cancelOrientationRequest(request.id);
       setRequests((current) => current.map((item) => item.id === updated.id ? updated : item));
-      onToast('Request cancelled', 'You can submit another preferred time whenever you are ready.', 'info');
+      onToast(request.slotId ? 'Booking cancelled' : 'Request cancelled', 'You can choose another time whenever you are ready.', 'info');
     } catch (error) {
       onToast('Request could not be cancelled', error instanceof Error ? error.message : 'Please try again.', 'error');
     } finally {
@@ -95,7 +99,7 @@ export const OrientationRequestPanel: React.FC<OrientationRequestPanelProps> = (
         New-member orientation
       </h2>
       <p style={{ color: 'var(--text-secondary)', marginBottom: '1.25rem' }}>
-        Request a preferred time to meet the studio team and get familiar with the facility. This is a request, not a confirmed booking; staff will follow up here with a decision. Times are interpreted in the studio&apos;s local time.
+        Book one of the times a trainer offers, or ask for a time that suits you and staff will confirm or decline it here. Times are the studio&apos;s local time.
       </p>
 
       {loading ? (
@@ -104,7 +108,18 @@ export const OrientationRequestPanel: React.FC<OrientationRequestPanelProps> = (
         <p role="alert" style={{ color: 'var(--text-secondary)' }}>Your requests could not be loaded. Refresh the page to try again.</p>
       ) : (
         <>
-          {pendingRequest ? (
+          {booking ? (
+            <div className="enrollment-notice" role="status" style={{ marginBottom: '1.25rem' }}>
+              <CalendarClock size={18} />
+              <div style={{ flex: 1 }}>
+                <strong>Your orientation is booked</strong>
+                <div>{formatPreferredDate(booking.preferredDate)} at {booking.preferredTime} with {booking.trainerName}</div>
+              </div>
+              <button type="button" className="btn-secondary-sm" disabled={updatingId === booking.id} onClick={() => void cancelRequest(booking)}>
+                <X size={14} /> Cancel booking
+              </button>
+            </div>
+          ) : pendingRequest ? (
             <div className="enrollment-notice" role="status" style={{ marginBottom: '1.25rem' }}>
               <Clock size={18} />
               <div style={{ flex: 1 }}>
@@ -122,6 +137,8 @@ export const OrientationRequestPanel: React.FC<OrientationRequestPanelProps> = (
               </button>
             </div>
           ) : (
+            <>
+            <OrientationTimes onToast={onToast} onBooked={(request) => setRequests((current) => [request, ...current])} />
             <form onSubmit={(event) => void submitRequest(event)} style={{ display: 'grid', gap: '1rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
                 <label>
@@ -163,16 +180,17 @@ export const OrientationRequestPanel: React.FC<OrientationRequestPanelProps> = (
                 </button>
               </div>
             </form>
+            </>
           )}
 
-          {requests.some((request) => request.status !== 'pending') && (
+          {earlier.length > 0 && (
             <div style={{ marginTop: '1.5rem' }}>
               <h3 style={{ marginBottom: '0.75rem' }}>Previous requests</h3>
               <div style={{ display: 'grid', gap: '0.5rem' }}>
-                {requests.filter((request) => request.status !== 'pending').map((request) => (
+                {earlier.map((request) => (
                   <div key={request.id} style={{ padding: '0.75rem', border: '1px solid var(--border-subtle)', borderRadius: '0.6rem' }}>
                     <strong style={{ textTransform: 'capitalize' }}>{request.status}</strong>
-                    <span style={{ color: 'var(--text-secondary)' }}> · {formatPreferredDate(request.preferredDate)} at {request.preferredTime}</span>
+                    <span style={{ color: 'var(--text-secondary)' }}> · {formatPreferredDate(request.preferredDate)} at {request.preferredTime}{request.trainerName && ` with ${request.trainerName}`}</span>
                   </div>
                 ))}
               </div>

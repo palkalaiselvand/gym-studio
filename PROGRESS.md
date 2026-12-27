@@ -121,6 +121,21 @@ The user asked for every pending item except payments and sign-in. One pull requ
 - `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API at 04:39 UTC.
 - Not run here: the Docker images, and the screens in a real browser.
 
+## Scope note (2026-12-27: orientation times, partner waivers and partner-visit points)
+
+The fifth pull request of the 2026-12-27 set (every pending item except payment integration and sign-in). Migration 25 adds `orientation_slots`, `partner_waivers`, and a unique index of booked slots on `orientation_requests`. `ApiContractVersion` is now `3.9` (additions only: `OrientationSlot`, `OrientationSlotRequest`, `OrientationSlotBooking`, `OrientationRequest.slotId` and `trainerName`, `PartnerWaiver`, `PartnerWaiverAcceptance`, `MemberNetworkPlace.waiverAccepted`).
+
+- **Orientation times:** staff offer times with a trainer (day, time, 15 to 180 minutes, location, note) under the orientation requests, see who booked each, and withdraw a time (its booking is declined). Members see the free times on their orientation page and book one; the booking is confirmed at once and can be cancelled until it starts. One booking per time, also when two members book at once. A member with a pending request, or a booked time, cannot book another. Free requests stay as before.
+- **Studio time:** orientation times, free requests included, are now compared with the studio's local clock instead of the server's.
+- **A partner's waiver on a first visit (Epic 5.2 item 1):** a partner studio's member reads the visited studio's waiver under "Where your pass works" in their app and signs it with their name before a first visit. The desk refuses the first visit until then, before the pass is used. The visited studio keeps the name they signed with, the waiver version, and when, under the member's network reference.
+- **Points for partner visits:** a partner visit earns the member's own studio's check-in points (once a day, as at home), noted as "Visit to" the partner.
+- **Not covered:** trainer calendars or availability rules (each time is entered by hand), reminders before a booked orientation (the messages job could add one), signing again when a partner changes its waiver, and the cached entitlement fallback. Not run in a real browser.
+
+### Verification (2026-12-27, orientation times and partner waivers)
+- API: 54 files, 1,328 passed, 100% on all four metrics (PostgreSQL 16). UI: 33 files, 466 passed, 100%. `npm run build`, UI lint (no new warnings), and both test type-checks pass.
+- `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API (dev seed, `--api-only`, migration 25 applied at start) at 06:07 UTC.
+- Not run here: the Docker images and the screens in a real browser.
+
 ## Scope note (2026-12-27: studio subdomains and domains, #78)
 
 The fourth pull request of the 2026-12-27 set (every pending item except payment integration and sign-in). Migration 24 adds `tenant_domains`, a platform table. `ApiContractVersion` is now `3.8` (additions only: `StudioDomain`, `StudioAddress`, `StudioDomainRequest`, `HostStudio`).

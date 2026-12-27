@@ -16,6 +16,12 @@ export const termsSchema = z.object({
     .transform((tiers) => TIERS.filter((tier) => tiers.includes(tier)))
 }, 'Send the terms as an object');
 
+/** POST /api/network/partners/:id/waiver: the member signs with their own name, for the version they read. */
+export const partnerWaiverSchema = object({
+  signerName: z.string('Type your full name to accept the waiver').trim().min(1, 'Type your full name to accept the waiver').max(100, 'Type your full name to accept the waiver'),
+  version: text(1, 100, 'Read the waiver, then accept it')
+});
+
 export const ruleSchema = object({
   ...termsSchema.shape,
   fromLocationId: recordId('Choose the members\' home location').optional(),
