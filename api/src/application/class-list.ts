@@ -2,6 +2,7 @@
 import type { ScheduledClass } from '../types.js';
 import type { Repositories } from './persistence.js';
 import { isActive, upcoming } from './schedule.js';
+import { studioToday } from './clock.js';
 import type { TenantContext } from './tenancy.js';
 
 /** The tenant's active classes, or those of one category. */
@@ -10,7 +11,7 @@ export async function listActiveClasses(ctx: TenantContext, repos: Repositories,
     repos.classes.list(ctx, filter), repos.instructors.list(ctx), repos.classSubstitutions.list(ctx)
   ]);
   const roster = new Map(instructors.map((instructor) => [instructor.id, instructor]));
-  const assigned = upcoming(substitutions, new Date().toISOString().slice(0, 10))
+  const assigned = upcoming(substitutions, await studioToday(ctx, repos))
     .flatMap(({ classId, date, substituteId }) => (substituteId ? [{ classId, date, trainer: roster.get(substituteId)!.name }] : []))
     .sort((left, right) => left.date.localeCompare(right.date));
   return classes.filter(isActive).map((cls) => {

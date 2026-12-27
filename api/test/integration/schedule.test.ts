@@ -1,12 +1,12 @@
 // Class management over HTTP (/api/schedule): classes, rooms, instructors, and substitutes, and what members see of them.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, addDays, createStaff, signInAdmin, todayUtc } from '../helpers/fixtures.js';
+import { activeMember, addDays, createStaff, signInAdmin, studioDate } from '../helpers/fixtures.js';
 import { startServer, type TestServer } from '../helpers/server.js';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 /** The first date after `after` that falls on the weekday. */
-function next(day: string, after = todayUtc()): string {
+function next(day: string, after = studioDate()): string {
   let date = addDays(after, 1);
   while (DAYS[new Date(`${date}T00:00:00Z`).getUTCDay()] !== day) date = addDays(date, 1);
   return date;
@@ -326,7 +326,7 @@ describe('substitutes', () => {
     const post = (body: object) => staff.post('/api/schedule/substitutions', body);
     await refused(post({ classId: 'CLS-NONE', date: next('Mon') }), 404, 'Class CLS-NONE not found');
     await refused(post({ classId: cls.id, date: next('Tue') }), 400, `does not meet on ${next('Tue')}. It meets on Mon, Wed`);
-    await refused(post({ classId: cls.id, date: addDays(todayUtc(), -7) }), 400, 'has not passed');
+    await refused(post({ classId: cls.id, date: addDays(studioDate(), -7) }), 400, 'has not passed');
     await refused(post({ classId: cls.id, date: '2099-02-30' }), 400, 'Choose a date');
     await refused(post({ classId: (await newClass()).id, date: next('Mon') }), 409, 'has no instructor');
     await ok(post({ classId: cls.id, date: next('Mon') }), 201);

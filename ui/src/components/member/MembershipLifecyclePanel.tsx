@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { useBranding } from '../../branding/branding';
 import type { Member, MembershipCancellationReason, MembershipFreezeReason, MembershipPlan, MembershipTier } from '../../types';
 import { apiService } from '../../services/apiService';
-import { localToday } from '../../utils/dates';
+import { localToday, LOCALE } from '../../utils/dates';
 
 const TIERS: MembershipTier[] = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'];
 const CANCELLATION_REASONS: { value: MembershipCancellationReason; label: string }[] = [
@@ -35,7 +35,7 @@ function addDays(dateText: string, days: number): string {
 }
 
 function displayDate(dateText: string): string {
-  return new Date(`${dateText}T00:00:00.000Z`).toLocaleDateString(undefined, { timeZone: 'UTC' });
+  return new Date(`${dateText}T00:00:00.000Z`).toLocaleDateString(LOCALE, { timeZone: 'UTC' });
 }
 
 function daysUntil(dateText: string): number {

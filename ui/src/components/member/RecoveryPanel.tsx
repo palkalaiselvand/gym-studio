@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarCheck, Dumbbell, RefreshCw, Snowflake, X } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import type { MemberOfferings, RecoveryService, RecoverySlot } from '../../types';
+import { LOCALE } from '../../utils/dates';
 
 interface RecoveryPanelProps {
   onToast: (title: string, message: string, type: 'success' | 'error') => void;
@@ -13,7 +14,7 @@ const today = (): string => {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 };
-const dayText = (date: string): string => new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+const dayText = (date: string): string => new Date(`${date}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'short', month: 'short', day: 'numeric' });
 
 /** Recovery slots to book, the member's bookings, and their personal-training credits and sessions (#72). */
 export const RecoveryPanel: React.FC<RecoveryPanelProps> = ({ onToast }) => {

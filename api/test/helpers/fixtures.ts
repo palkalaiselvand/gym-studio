@@ -12,12 +12,12 @@ export interface ApiServer {
 export const MEMBER_PASSWORD = 'suite-member-password-1';
 export const STAFF_PASSWORD = 'suite-staff-password-1';
 
-/** Class schedules and offerings compute "today" in UTC. */
+/** Orientation times are checked against the server's UTC clock. */
 export function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/** Memberships use the studio's own date; test studios keep the default Asia/Kolkata time zone. */
+/** Memberships, schedules, offerings, and facilities use the studio's own date; test studios keep the default Asia/Kolkata time zone. */
 export function studioDate(): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }

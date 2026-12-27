@@ -2,12 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Award, Copy, Gift, RefreshCw, Ticket } from 'lucide-react';
 import { apiService } from '../../services/apiService';
 import type { MemberLoyalty, Perk } from '../../types';
+import { LOCALE } from '../../utils/dates';
 
 interface LoyaltyPanelProps {
   onToast: (title: string, message: string, type: 'success' | 'error') => void;
 }
 
-const day = (at: string): string => new Date(at).toLocaleDateString([], { dateStyle: 'medium' });
+const day = (at: string): string => new Date(at).toLocaleDateString(LOCALE, { dateStyle: 'medium' });
 
 /** A member's points, streak, referral code, and perks to buy with points (#74). */
 export const LoyaltyPanel: React.FC<LoyaltyPanelProps> = ({ onToast }) => {

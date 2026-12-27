@@ -3,12 +3,13 @@ import { RefreshCw } from 'lucide-react';
 import { apiService } from '../../../services/apiService';
 import type { NetworkLedger } from '../../../types';
 import { feeText } from './shared';
+import { LOCALE } from '../../../utils/dates';
 
 const thisMonth = (): string => {
   const now = new Date();
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 7);
 };
-const when = (at: string): string => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+const when = (at: string): string => new Date(at).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
 
 /** A month's visits between locations and partner studios, and what they add up to (#75). */
 export const LedgerSection: React.FC<{ refreshed: number }> = ({ refreshed }) => {

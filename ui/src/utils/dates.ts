@@ -21,7 +21,15 @@ export function localToday(now = new Date()): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
-/** A moment as the browser's clock shows it, such as "Dec 29, 2026, 4:05 PM". */
+/** Gym Studio is sold in India: dates and times read the Indian way, such as "29 Dec 2026, 4:05 pm". */
+export const LOCALE = 'en-IN';
+
+/** A moment on the browser's clock, written the Indian way, such as "29 Dec 2026, 4:05 pm". */
 export function formatDateTime(iso: string): string {
-  return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+  return new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+}
+
+/** A yyyy-mm-dd calendar date written the Indian way, such as "29 Dec 2026", whatever the browser's time zone. */
+export function formatDay(dateText: string): string {
+  return new Intl.DateTimeFormat(LOCALE, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(`${dateText}T00:00:00.000Z`));
 }

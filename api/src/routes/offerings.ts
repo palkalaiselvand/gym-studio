@@ -60,15 +60,14 @@ async function memberFor(ctx: TenantContext, repos: Repositories, id: string) {
   return member;
 }
 
-const utcToday = (): string => new Date().toISOString().slice(0, 10);
 
-router.get('/me', requireAuth, requireRoles('member'), handle('Your bookings could not be loaded', (ctx, repos, _view, req) =>
-  memberOfferings(ctx, repos, ownMemberId(req), utcToday())));
+router.get('/me', requireAuth, requireRoles('member'), handle('Your bookings could not be loaded', async (ctx, repos, _view, req) =>
+  memberOfferings(ctx, repos, ownMemberId(req), await studioToday(ctx, repos))));
 
 router.get('/members/:id', requireAuth, isStaff, handle('The member\'s bookings could not be loaded', async (ctx, repos, _view, req) => {
   const id = pathId(req);
   await memberFor(ctx, repos, id);
-  return memberOfferings(ctx, repos, id, utcToday());
+  return memberOfferings(ctx, repos, id, await studioToday(ctx, repos));
 }));
 
 // ---------------------------------------------------------------------------------------------------
@@ -175,7 +174,7 @@ router.post('/recovery/:id/book', requireAuth, requireRoles('member'), handle('T
 
 /** Staff see a day's bookings at their locations, today's by default. */
 router.get('/recovery/bookings', requireAuth, isStaff, handle('The bookings could not be loaded', async (ctx, repos, view, req) => {
-  const date = readQuery(req, listQuery).date ?? utcToday();
+  const date = readQuery(req, listQuery).date ?? await studioToday(ctx, repos);
   const bookings = view.visible(await repos.recoveryBookings.list(ctx)).filter((booking) => booking.date === date);
   return (await bookingViews(ctx, repos, bookings)).sort((left, right) => left.startTime.localeCompare(right.startTime) || left.unit - right.unit);
 }));
@@ -264,7 +263,8 @@ router.post('/pt/sessions', requireAuth, canManage, handle('The session could no
 /** Staff see the sessions at their locations: one day's, or from today on. */
 router.get('/pt/sessions', requireAuth, isStaff, handle('The sessions could not be loaded', async (ctx, repos, view, req) => {
   const { date } = readQuery(req, listQuery);
-  const sessions = view.visible(await repos.ptSessions.list(ctx)).filter((session) => (date ? session.date === date : session.date >= utcToday()));
+  const today = await studioToday(ctx, repos);
+  const sessions = view.visible(await repos.ptSessions.list(ctx)).filter((session) => (date ? session.date === date : session.date >= today));
   return (await sessionViews(ctx, repos, sessions)).sort((left, right) => left.date.localeCompare(right.date) || left.startTime.localeCompare(right.startTime));
 }));
 

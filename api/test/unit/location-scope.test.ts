@@ -5,7 +5,7 @@ import { checkedAssignment, inScope, scopeOf, withinScope } from '../../src/appl
 import type { Repositories } from '../../src/application/persistence.js';
 import type { FacilityAsset } from '../../src/types.js';
 import { signIn, type ApiClient } from '../helpers/client.js';
-import { addDays, setPlan, signInAdmin, STAFF_PASSWORD, todayUtc, uniqueEmail } from '../helpers/fixtures.js';
+import { addDays, setPlan, signInAdmin, STAFF_PASSWORD, studioDate, uniqueEmail } from '../helpers/fixtures.js';
 import { startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 
 let server: InProcessServer;
@@ -27,7 +27,7 @@ const classBody = (locationId?: string) => ({
 
 /** A next date that falls on a Monday. */
 function nextMonday(): string {
-  let date = addDays(todayUtc(), 1);
+  let date = addDays(studioDate(), 1);
   while (new Date(`${date}T00:00:00Z`).getUTCDay() !== 1) date = addDays(date, 1);
   return date;
 }
