@@ -215,7 +215,7 @@ export const TENANT_COLLECTIONS = [
   'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests',
   'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'perks', 'loyaltyEntries', 'perkCoupons', 'referralCodes', 'referrals',
   'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions', 'roamingRules', 'networkVisits', 'networkAgreements', 'memberPayments',
-  'notifications', 'orientationSlots', 'partnerWaivers'
+  'notifications', 'orientationSlots', 'partnerWaivers', 'walletPasses'
 ] as const;
 export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
 
@@ -664,6 +664,21 @@ export interface Repositories extends PlatformRepositories {
    * member reference. They name the visitor only by that reference and the name they signed with.
    */
   partnerWaivers: RecordRepository<PartnerWaiverRecord>;
+  /** Members' Apple and Google Wallet passes (#84). Only a hash of each pass's code is kept. */
+  walletPasses: MemberRecordRepository<WalletPassRecord>;
+}
+
+export interface WalletPassRecord {
+  /** The pass's serial number, also the first part of its code. */
+  id: string;
+  memberId: string;
+  platform: 'apple' | 'google';
+  /** SHA-256 of the code on the pass. */
+  tokenHash: string;
+  issuedAt: string;
+  /** Set when a newer pass replaced it or staff withdrew it; the desk refuses it from then on. */
+  revokedAt: string | null;
+  lastUsedAt: string | null;
 }
 
 export interface OrientationSlotRecord {

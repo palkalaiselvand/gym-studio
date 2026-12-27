@@ -5,13 +5,14 @@ import { chosenLocation, locationView } from '../application/location-scope.js';
 import { awardCheckIn } from '../application/loyalty.js';
 import { acceptedWaiver, decide, homeOf, memberRefFor, monthAt, partnerCopy, refusal } from '../application/network.js';
 import { hasStudioAccess } from '../membership.js';
-import { repositories } from '../application/persistence.js';
+import { repositories, type Repositories } from '../application/persistence.js';
+import { findWalletPass, REUSE_SECONDS, WALLET_PREFIX } from '../application/wallet/passes.js';
 import { systemContext, type TenantContext } from '../application/tenancy.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import { HttpError, respondToError } from '../http/errors.js';
 import { readBody } from '../http/request.js';
 import { verifyPassSchema } from '../http/schemas.js';
-import type { AccessVerification, NetworkVisit } from '../types.js';
+import type { AccessVerification, NetworkAgreement, NetworkVisit } from '../types.js';
 import { studioToday } from '../application/clock.js';
 
 const router = Router();
@@ -100,6 +101,71 @@ function readPass(token: string): { payloadPart: string; signaturePart: string; 
 
 const INVALID = 'Access pass is invalid';
 
+/** Who a pass lets in, the agreement a partner studio's member comes under, and how the pass is used up. */
+interface CheckedPass {
+  memberId: string;
+  homeCtx: TenantContext;
+  partnerAgreement: NetworkAgreement | null;
+  use: () => Promise<void>;
+}
+
+/** The app's 30-second pass: signed by the member's studio, partner studios included, and used once. */
+async function checkAppPass(req: Request, ctx: TenantContext, repos: Repositories, token: string): Promise<CheckedPass> {
+  const pass = readPass(token);
+  if (!pass) throw new HttpError(403, INVALID);
+  const { payloadPart, signaturePart, payload } = pass;
+
+  // A partner studio's member: only with an agreement both studios still hold.
+  const homeTenantId = payload.tenantId === undefined ? ctx.tenantId : payload.tenantId;
+  const partnerAgreement = homeTenantId === ctx.tenantId || typeof homeTenantId !== 'string'
+    ? null
+    : (await repos.networkAgreements.list(ctx)).find((one) => one.partnerTenantId === homeTenantId && one.status === 'active') ?? null;
+  if (homeTenantId !== ctx.tenantId && !partnerAgreement) throw new HttpError(403, INVALID);
+  const homeCtx = partnerAgreement ? systemContext('network-visit', partnerAgreement.partnerTenantId) : ctx;
+
+  const secret = partnerAgreement ? await repos.settings.getAccessPassKey(homeCtx) : (await signingSecret(ctx)).toString('hex');
+  const suppliedSignature = Buffer.from(signaturePart, 'base64url');
+  const expectedSignature = secret === null ? Buffer.alloc(0) : signature(payloadPart, Buffer.from(secret, 'hex'));
+  if (secret === null || suppliedSignature.length !== expectedSignature.length || !timingSafeEqual(suppliedSignature, expectedSignature)) {
+    throw new HttpError(403, INVALID);
+  }
+  if (
+    typeof payload.memberId !== 'string' ||
+    typeof payload.studioId !== 'string' ||
+    typeof payload.nonce !== 'string' ||
+    typeof payload.expiresAt !== 'number' ||
+    payload.studioId !== req.authUser!.studioId ||
+    payload.expiresAt <= Date.now() ||
+    payload.expiresAt > Date.now() + PASS_LIFETIME_MS + 5_000
+  ) {
+    throw new HttpError(403, 'Access pass is expired or belongs to another studio');
+  }
+  return {
+    memberId: payload.memberId, homeCtx, partnerAgreement,
+    use: async () => {
+      const tokenHash = createHash('sha256').update(token).digest('hex');
+      const passRecord = await repos.accessPasses.findUnconsumed(homeCtx, payload.memberId, tokenHash);
+      if (!passRecord || Date.parse(passRecord.expiresAt) <= Date.now() || !await repos.accessPasses.consume(homeCtx, payload.memberId, tokenHash)) {
+        throw new HttpError(409, 'This access pass has already been used');
+      }
+    }
+  };
+}
+
+/** A wallet pass (#84): this studio's own members only, checked live, and refused when shown again within a minute. */
+async function checkWalletPass(ctx: TenantContext, repos: Repositories, token: string): Promise<CheckedPass> {
+  const record = await findWalletPass(ctx, repos, token);
+  if (!record) throw new HttpError(403, 'This wallet pass is not valid here. Ask them to add it to their wallet again.');
+  const now = Date.now();
+  if (record.lastUsedAt !== null && now - Date.parse(record.lastUsedAt) < REUSE_SECONDS * 1000) {
+    throw new HttpError(409, 'This wallet pass was used a moment ago');
+  }
+  return {
+    memberId: record.memberId, homeCtx: ctx, partnerAgreement: null,
+    use: () => repos.walletPasses.save(ctx, { ...record, lastUsedAt: new Date(now).toISOString() })
+  };
+}
+
 /**
  * Checks a pass at the desk, and records the visit (#75): a member visiting another of the studio's locations is
  * checked against the studio's roaming rules, and a partner studio's member against the agreement with that studio.
@@ -108,41 +174,13 @@ const INVALID = 'Access pass is invalid';
 router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: Request, res: Response) => {
   try {
     const { token, locationId } = readBody(req, verifyPassSchema);
-    const pass = readPass(token);
-    if (!pass) throw new HttpError(403, INVALID);
-    const { payloadPart, signaturePart, payload } = pass;
     const ctx = tenantContext(req);
     const repos = repositories();
+    const checked = token.startsWith(WALLET_PREFIX) ? await checkWalletPass(ctx, repos, token) : await checkAppPass(req, ctx, repos, token);
     const visitedId = await chosenLocation(ctx, repos, await locationView(ctx, repos, req.authUser!), locationId);
     const visited = (await repos.locations.list(ctx)).find((location) => location.id === visitedId)!;
-
-    // A partner studio's member: only with an agreement both studios still hold.
-    const homeTenantId = payload.tenantId === undefined ? ctx.tenantId : payload.tenantId;
-    const partnerAgreement = homeTenantId === ctx.tenantId || typeof homeTenantId !== 'string'
-      ? null
-      : (await repos.networkAgreements.list(ctx)).find((one) => one.partnerTenantId === homeTenantId && one.status === 'active') ?? null;
-    if (homeTenantId !== ctx.tenantId && !partnerAgreement) throw new HttpError(403, INVALID);
-    const homeCtx = partnerAgreement ? systemContext('network-visit', partnerAgreement.partnerTenantId) : ctx;
-
-    const secret = partnerAgreement ? await repos.settings.getAccessPassKey(homeCtx) : (await signingSecret(ctx)).toString('hex');
-    const suppliedSignature = Buffer.from(signaturePart, 'base64url');
-    const expectedSignature = secret === null ? Buffer.alloc(0) : signature(payloadPart, Buffer.from(secret, 'hex'));
-    if (secret === null || suppliedSignature.length !== expectedSignature.length || !timingSafeEqual(suppliedSignature, expectedSignature)) {
-      throw new HttpError(403, INVALID);
-    }
-    if (
-      typeof payload.memberId !== 'string' ||
-      typeof payload.studioId !== 'string' ||
-      typeof payload.nonce !== 'string' ||
-      typeof payload.expiresAt !== 'number' ||
-      payload.studioId !== req.authUser!.studioId ||
-      payload.expiresAt <= Date.now() ||
-      payload.expiresAt > Date.now() + PASS_LIFETIME_MS + 5_000
-    ) {
-      throw new HttpError(403, 'Access pass is expired or belongs to another studio');
-    }
-
-    const member = await repos.members.findById(homeCtx, payload.memberId);
+    const { partnerAgreement, homeCtx } = checked;
+    const member = await repos.members.findById(homeCtx, checked.memberId);
     if (!member || !hasStudioAccess(member, await studioToday(homeCtx, repos))) throw new HttpError(403, 'Membership is inactive or unpaid');
 
     const now = new Date();
@@ -191,11 +229,7 @@ router.post('/verify', requireAuth, requireRoles('admin', 'staff'), async (req: 
       }
     }
 
-    const tokenHash = createHash('sha256').update(token).digest('hex');
-    const passRecord = await repos.accessPasses.findUnconsumed(homeCtx, payload.memberId, tokenHash);
-    if (!passRecord || Date.parse(passRecord.expiresAt) <= Date.now() || !await repos.accessPasses.consume(homeCtx, payload.memberId, tokenHash)) {
-      throw new HttpError(409, 'This access pass has already been used');
-    }
+    await checked.use();
 
     if (visit) {
       await repos.networkVisits.insert(ctx, visit.record);

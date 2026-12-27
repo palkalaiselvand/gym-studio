@@ -12,7 +12,7 @@ Milestone 6.6 (#39). One JSON document with all of one studio's data. A studio a
   "applicationVersion": "1.0.0",
   "tenant": { "id": "…", "slug": "iron-works", "name": "Iron Works", "status": "active", "planCode": "GROWTH", "isDemo": false, "createdAt": "…" },
   "data": { "members": [], "locations": [], "…": [] },
-  "excluded": ["password hashes", "the access-pass signing key", "the payment account keys", "sessions", "open invitations and their links", "access-pass tokens"]
+  "excluded": ["password hashes", "the access-pass signing key", "the payment account keys", "sessions", "open invitations and their links", "access-pass tokens", "wallet pass codes"]
 }
 ```
 
@@ -47,7 +47,7 @@ Each list holds the records as the API returns them elsewhere (`contract/api-con
 
 ## Left out
 
-Listed in `excluded`: password hashes, sessions, open invitations and their links, access-pass tokens, the
+Listed in `excluded`: password hashes, sessions, open invitations and their links, access-pass tokens, wallet pass codes (`walletPasses`), the
 access-pass signing key, and the payment account keys (the studio's Razorpay key id and its sealed secrets). They let
 someone in, and are worth nothing outside this deployment; the studio has its Razorpay keys in its own dashboard.
 

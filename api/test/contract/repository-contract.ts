@@ -1705,6 +1705,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.notifications.insert(tenant, notification('MSG-1'));
       await repos.orientationSlots.insert(tenant, orientationSlot('ORS-1'));
       await repos.partnerWaivers.insert(tenant, partnerWaiver('PWV-1'));
+      await repos.walletPasses.insert(tenant, { id: 'WLT-1', memberId: 'MEM-1', platform: 'apple', tokenHash: 'hash', issuedAt: '2026-12-27T00:00:00.000Z', revokedAt: null, lastUsedAt: null });
       await repos.settings.savePaymentGateway(tenant, {
         provider: 'razorpay', keyId: 'rzp_test_abc123', keySecret: SEALED, webhookSecret: SEALED, connectedAt: '2026-12-26T00:00:00.000Z'
       });
@@ -1753,6 +1754,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.notifications.list(tenant)).toEqual([]);
       expect(await repos.orientationSlots.list(tenant)).toEqual([]);
       expect(await repos.partnerWaivers.list(tenant)).toEqual([]);
+      expect(await repos.walletPasses.listForMember(tenant, 'MEM-1')).toEqual([]);
       expect(await repos.settings.getPaymentGateway(tenant)).toBeNull();
     }
 
@@ -1846,6 +1848,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.roamingRules.deleteAll(tenantB);
       await repos.networkVisits.deleteAll(tenantB);
       await repos.networkAgreements.deleteAll(tenantB);
+      await repos.walletPasses.deleteForMember(tenantB, 'MEM-1');
       await repos.members.deleteAll(tenantB);
       await repos.classes.save(tenantB, { ...seedClasses[0], name: 'Tenant B' });
       await repos.classSubstitutions.deleteAll(tenantB);

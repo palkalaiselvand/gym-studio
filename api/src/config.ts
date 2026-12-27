@@ -129,6 +129,42 @@ export function readDomains(env: Environment): DomainsConfig {
   return { platformDomain: platformDomain || null, customDomainTarget: target || null };
 }
 
+/** Apple Wallet and Google Wallet passes (#84). Each is off until all of its credentials are set. */
+export interface WalletConfig {
+  apple: { passTypeId: string; teamId: string; certificate: string; privateKey: string; keyPassword: string | null; wwdrCertificate: string } | null;
+  google: { issuerId: string; serviceAccountEmail: string; privateKey: string } | null;
+}
+
+/** PEM text from an environment variable, which may write its line breaks as \n. */
+const pem = (value: string | undefined): string => (value ?? '').replace(/\\n/g, '\n').trim();
+const isPem = (text: string, label: string): boolean => text.includes(`-----BEGIN ${label}`) && text.includes(`-----END ${label}`);
+
+/** The wallet settings; throws on the first that is missing or not valid while others of its wallet are set. */
+export function readWallet(env: Environment): WalletConfig {
+  const apple = {
+    passTypeId: env.APPLE_PASS_TYPE_ID?.trim() ?? '', teamId: env.APPLE_TEAM_ID?.trim() ?? '', certificate: pem(env.APPLE_PASS_CERTIFICATE),
+    privateKey: pem(env.APPLE_PASS_PRIVATE_KEY), keyPassword: env.APPLE_PASS_KEY_PASSWORD || null, wwdrCertificate: pem(env.APPLE_WWDR_CERTIFICATE)
+  };
+  const google = { issuerId: env.GOOGLE_WALLET_ISSUER_ID?.trim() ?? '', serviceAccountEmail: env.GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL?.trim() ?? '', privateKey: pem(env.GOOGLE_WALLET_PRIVATE_KEY) };
+  const appleSet = [apple.passTypeId, apple.teamId, apple.certificate, apple.privateKey, apple.wwdrCertificate].some(Boolean);
+  if (appleSet) {
+    if (!/^pass\.[A-Za-z0-9.-]+$/.test(apple.passTypeId)) throw new Error('APPLE_PASS_TYPE_ID must be your pass type identifier, such as pass.com.example.gym');
+    if (!/^[A-Z0-9]{10}$/.test(apple.teamId)) throw new Error('APPLE_TEAM_ID must be your 10-character Apple team ID');
+    if (!isPem(apple.certificate, 'CERTIFICATE')) throw new Error('APPLE_PASS_CERTIFICATE must be the pass certificate in PEM form');
+    if (!isPem(apple.privateKey, '')) throw new Error('APPLE_PASS_PRIVATE_KEY must be the pass certificate\'s private key in PEM form');
+    if (!isPem(apple.wwdrCertificate, 'CERTIFICATE')) throw new Error('APPLE_WWDR_CERTIFICATE must be Apple\'s WWDR certificate in PEM form');
+  }
+  const googleSet = [google.issuerId, google.serviceAccountEmail, google.privateKey].some(Boolean);
+  if (googleSet) {
+    if (!/^\d{6,25}$/.test(google.issuerId)) throw new Error('GOOGLE_WALLET_ISSUER_ID must be your Google Wallet issuer ID (digits)');
+    if (!/^[^\s@]+@[^\s@]+\.iam\.gserviceaccount\.com$/.test(google.serviceAccountEmail)) {
+      throw new Error('GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL must be a service account address ending in .iam.gserviceaccount.com');
+    }
+    if (!isPem(google.privateKey, 'PRIVATE KEY')) throw new Error('GOOGLE_WALLET_PRIVATE_KEY must be the service account\'s private key in PEM form');
+  }
+  return { apple: appleSet ? apple : null, google: googleSet ? google : null };
+}
+
 function hasProtocol(value: string, protocols: readonly string[]): boolean {
   return URL.canParse(value) && protocols.includes(new URL(value).protocol);
 }
@@ -180,7 +216,8 @@ export function loadConfig(env: Environment): Config {
     ...problem(() => readSeedProfile(env)),
     ...problem(() => readPaymentSecretsKey(env)),
     ...problem(() => readMessaging(env)),
-    ...problem(() => readDomains(env))
+    ...problem(() => readDomains(env)),
+    ...problem(() => readWallet(env))
   ];
   if (problems.length > 0) {
     throw new Error(`The configuration is not valid:\n${problems.map((line) => `  - ${line}`).join('\n')}`);

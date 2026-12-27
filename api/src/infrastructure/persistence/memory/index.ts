@@ -14,6 +14,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Branding } from '../../../branding.js';
 import type {
   OrientationSlotRecord,
+  WalletPassRecord,
   PartnerWaiverRecord,
   TenantDomainRecord,
   TenantDomainRepository,
@@ -296,7 +297,8 @@ function tenantTables(refusal?: string) {
     memberPayments: new Table<MemberPayment>('member payment', 'id', [['order', (row) => row.providerOrderId]], refusal),
     notifications: new Table<NotificationRecord>('notification', 'id', [['dedupe', (row) => row.dedupeKey]], refusal),
     orientationSlots: new Table<OrientationSlotRecord>('orientation slot', 'id', [], refusal),
-    partnerWaivers: new Table<PartnerWaiverRecord>('partner waiver', 'id', [['visitor', (row) => `${row.agreementId}:${row.memberRef}`]], refusal)
+    partnerWaivers: new Table<PartnerWaiverRecord>('partner waiver', 'id', [['visitor', (row) => `${row.agreementId}:${row.memberRef}`]], refusal),
+    walletPasses: new Table<WalletPassRecord>('wallet pass', 'id', [], refusal)
   };
 }
 
@@ -911,6 +913,7 @@ const REFERENCES = [
   ['maintenanceSchedules', 'assetId', 'facilityAssets'],
   ['hygieneLogs', 'areaId', 'hygieneAreas'],
   ['loyaltyEntries', 'memberId', 'members'],
+  ['walletPasses', 'memberId', 'members'],
   ['perkCoupons', 'memberId', 'members'],
   ['perkCoupons', 'perkId', 'perks'],
   ['referralCodes', 'memberId', 'members'],
@@ -1047,7 +1050,8 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     memberPayments: recordRepository(tables, journal, (all) => all.memberPayments, unchecked),
     notifications: recordRepository(tables, journal, (all) => all.notifications, unchecked),
     orientationSlots: recordRepository(tables, journal, (all) => all.orientationSlots, unchecked),
-    partnerWaivers: recordRepository(tables, journal, (all) => all.partnerWaivers, unchecked)
+    partnerWaivers: recordRepository(tables, journal, (all) => all.partnerWaivers, unchecked),
+    walletPasses: memberRecordRepository(tables, journal, (all) => all.walletPasses)
   };
 }
 

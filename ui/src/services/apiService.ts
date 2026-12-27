@@ -69,6 +69,8 @@ import type {
   MembershipFreezeReason,
   OrientationRequest,
   OrientationSlot,
+  WalletOptions,
+  GoogleWalletLink,
   OrientationSlotRequest,
   PartnerWaiver,
   PartnerWaiverAcceptance,
@@ -778,6 +780,15 @@ export const apiService = {
     return readResponse<string[]>(response);
   },
 
+  /** Which wallets this server can issue passes for (members). */
+  getWalletOptions: (): Promise<WalletOptions> => getJson('/wallet/options'),
+  /** The Apple Wallet pass's address; the browser downloads it with the member's session. */
+  appleWalletUrl: `${API_BASE_URL}/wallet/apple`,
+  getGoogleWalletLink: (): Promise<GoogleWalletLink> => sendJson('POST', '/wallet/google', {}),
+  /** Withdraws a member's wallet passes, as when a phone is lost (staff). */
+  async withdrawWalletPasses(memberId: string): Promise<{ withdrawn: number }> {
+    return readResponse<{ withdrawn: number }>(await apiFetch(`/wallet/members/${encodeURIComponent(memberId)}`, { method: 'DELETE', signal: AbortSignal.timeout(4000) }));
+  },
   /** The orientation times on offer from today on, with their bookings (staff). */
   getOrientationSlots: (): Promise<OrientationSlot[]> => getJson('/orientations/slots'),
   addOrientationSlot: (slot: OrientationSlotRequest): Promise<OrientationSlot> => sendJson('POST', '/orientations/slots', slot),
