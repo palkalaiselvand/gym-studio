@@ -420,7 +420,7 @@ describe('the Razorpay adapter', () => {
       .mockResolvedValueOnce(answer(500))
       .mockRejectedValueOnce(new TypeError('fetch failed'));
     await expect(razorpay.verifyKeys(keys)).rejects.toThrow(RazorpayAuthError);
-    await expect(razorpay.fetchPayment(keys, 'pay_1')).rejects.toThrow(new RazorpayUnavailableError('Razorpay answered 500 to GET /payments/pay_1'));
+    await expect(razorpay.fetchPayment(keys, 'pay_1')).rejects.toThrow(new RazorpayUnavailableError('Razorpay answered 500 to GET /payments/pay_1', 500));
     await expect(razorpay.verifyKeys(keys)).rejects.toThrow(new RazorpayUnavailableError('Razorpay could not be reached: TypeError'));
   });
 

@@ -255,6 +255,25 @@ describe('admin actions', () => {
     expect(await screen.findByText('Membership could not be activated.')).toBeInTheDocument();
   });
 
+  it('turns off a member\'s automatic renewal from the directory, and reports failures', async () => {
+    const renewing = { ...anna, membership: { ...anna.membership, autoRenew: true } };
+    vi.spyOn(apiService, 'getMembers').mockResolvedValue([renewing, ben]);
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const stop = vi.spyOn(apiService, 'stopAutopay').mockRejectedValueOnce(new Error('Razorpay could not be reached')).mockRejectedValueOnce('boom')
+      .mockResolvedValueOnce({ ...anna, membership: { ...anna.membership, autoRenew: false, endDate: '2099-01-01' } });
+    render(<App />);
+    await screen.findByText('Anna Admin-View');
+    const turnOff = () => userEvent.click(within(row('Anna Admin-View')).getByRole('button', { name: 'Turn off' }));
+    await turnOff();
+    expect(await screen.findByText('Razorpay could not be reached')).toBeInTheDocument();
+    await turnOff();
+    expect(await screen.findByText('Automatic renewal could not be turned off.')).toBeInTheDocument();
+    await turnOff();
+    expect(await screen.findByText('Razorpay will not charge Anna Admin-View again. The membership runs to 2099-01-01.')).toBeInTheDocument();
+    expect(stop).toHaveBeenLastCalledWith('M-ANNA');
+    expect(within(row('Anna Admin-View')).queryByRole('button', { name: 'Turn off' })).not.toBeInTheDocument();
+  });
+
   it('deletes members, naming them (or their ID) in the confirmation, and reports failures', async () => {
     const nameless = makeMember({ id: 'M-NONAME', name: '' });
     vi.spyOn(apiService, 'getMembers').mockResolvedValueOnce([anna, nameless]).mockResolvedValueOnce([nameless]).mockResolvedValueOnce([]);

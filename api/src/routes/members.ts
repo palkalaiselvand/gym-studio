@@ -16,6 +16,8 @@ import { renumberWaitlist } from '../application/waitlist.js';
 import { studioTimeZone, studioToday } from '../application/clock.js';
 import { activatedMembership, logged, recordEnrollmentPayment, renewedMembership } from '../application/membership-payment.js';
 import type { TenantContext } from '../application/tenancy.js';
+import { autopayOpen, autopayStopped, cancelAtRazorpay } from '../application/payments/autopay.js';
+import { gatewayKeys } from '../application/payments/service.js';
 import type {
   Member,
   MembershipTier
@@ -76,6 +78,20 @@ async function changeMember(
     if (updated !== found) await repos.members.save(ctx, updated);
     return updated;
   });
+}
+
+/**
+ * Turns off the member's automatic renewal at Razorpay before a change that ends the membership, when `applies` says
+ * the change will go ahead, so no charge follows it. The member record is updated by the change itself.
+ */
+async function endAutopayAtRazorpay(req: Request, id: string, applies: (member: Member, today: string) => boolean = () => true): Promise<void> {
+  const ctx = tenantContext(req);
+  const repos = repositories();
+  const found = await repos.members.findById(ctx, id);
+  const autopay = found?.membership.autopay;
+  if (!found || !autopay || !autopayOpen(autopay)) return;
+  const today = await studioToday(ctx, repos);
+  if (applies(reconcileMemberLifecycle(found, today), today)) await cancelAtRazorpay(await gatewayKeys(ctx, repos), autopay.subscriptionId);
 }
 
 function canChangeLifecycle(member: Member, today: string): boolean {
@@ -313,9 +329,12 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
     if (!canAccessMember(req, id)) {
       throw new HttpError(403, 'You are not authorized to manage this member');
     }
+    const cancellable = (member: Member, today: string): boolean => canChangeLifecycle(member, today) || member.membership.status === 'frozen';
+    // A plain cancellation stops any automatic renewal first; a request that fails below is refused as before.
+    if (cancelSchema.safeParse(req.body).data?.retentionOffer === 'declined') await endAutopayAtRazorpay(req, id, cancellable);
 
     const updated = await changeMember(req, id, async (current, { repos, today }) => {
-      if (!canChangeLifecycle(current, today) && current.membership.status !== 'frozen') {
+      if (!cancellable(current, today)) {
         throw new HttpError(409, 'Only a current membership can be cancelled');
       }
       const { reason, retentionOffer, offerTier } = readBody(req, cancelSchema);
@@ -401,7 +420,7 @@ router.post('/:id/cancel', requireAuth, async (req: Request, res: Response) => {
         }
       };
 
-      return changed;
+      return autopayStopped(changed, 'Automatic renewal was turned off with the cancellation.');
     });
     return res.json({ success: true, data: memberForViewer(req.authUser!.role, updated) });
   } catch (error) {
@@ -528,7 +547,7 @@ function staffEdit(req: Request, current: Member, today: string): Member {
     ...current,
     ...profile,
     emergencyContact: { ...current.emergencyContact, ...emergencyContact },
-    membership: membership ? { ...current.membership, ...membership, autoRenew: false } : current.membership
+    membership: membership ? { ...current.membership, ...membership, autoRenew: current.membership.autoRenew } : current.membership
   };
   if (!membership) return updated;
 
@@ -574,6 +593,7 @@ router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, r
   try {
     const id = pathId(req);
     const ctx = tenantContext(req);
+    await endAutopayAtRazorpay(req, id);
     const removed = await unitOfWork().run(ctx, async (repos) => {
       if (!await repos.members.delete(ctx, id)) return false;
       await repos.orientationRequests.deleteForMember(ctx, id);

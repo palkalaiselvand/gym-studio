@@ -28,3 +28,13 @@ export async function studioTimeZone(ctx: TenantContext, repos: Repositories): P
 export async function studioToday(ctx: TenantContext, repos: Repositories, now = clock.now()): Promise<string> {
   return localDay(now, await studioTimeZone(ctx, repos));
 }
+
+/** The moment a clock in `timeZone` shows `hour`:00 on `day` (YYYY-MM-DD). */
+export function zonedHour(day: string, hour: number, timeZone: string): Date {
+  const guess = new Date(`${day}T${String(hour).padStart(2, '0')}:00:00Z`);
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+  }).formatToParts(guess).map((part) => [part.type, part.value]));
+  const shown = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
+  return new Date(guess.getTime() - (shown - guess.getTime()));
+}

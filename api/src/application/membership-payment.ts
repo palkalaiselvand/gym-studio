@@ -53,7 +53,6 @@ export function activatedMembership(current: Member, today: string, at: string, 
       paymentStatus: 'paid',
       startDate,
       endDate,
-      autoRenew: false,
       ...paymentFields(proof, at, 1, false),
       activity: logged(current, `Activated ${paidHow(proof)}. The term runs ${startDate} to ${endDate}.`, at)
     }
@@ -63,7 +62,7 @@ export function activatedMembership(current: Member, today: string, at: string, 
 /**
  * The membership after paying for `months` more. Renewing takes the membership back from a cancellation, requested or
  * completed, which would otherwise end the renewed term at the old end date. Reconciling afterwards keeps a pause that
- * covers today.
+ * covers today. Automatic renewal, if it is on, stays on.
  */
 export function renewedMembership(current: Member, months: number, today: string, at: string, proof: PaymentProof): Member {
   const baseDate = current.membership.endDate > today ? current.membership.endDate : today;
@@ -76,7 +75,6 @@ export function renewedMembership(current: Member, months: number, today: string
       status: 'active',
       paymentStatus: 'paid',
       endDate,
-      autoRenew: false,
       cancellation: undefined,
       ...paymentFields(proof, at, months, true),
       activity: logged(current, `Renewed for ${months} month${months === 1 ? '' : 's'} ${paidHow(proof)}, to ${endDate}.${withdrawn}`, at)

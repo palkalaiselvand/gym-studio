@@ -298,7 +298,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Auto-Renewal:</span>
                   <span style={{ fontWeight: 600, color: member.membership.autoRenew ? '#34d399' : '#f59e0b' }}>
-                    {member.membership.autoRenew ? 'Enabled (payment is not processed in this app)' : 'Disabled (requires manual renewal)'}
+                    {member.membership.autoRenew ? 'On: Razorpay renews it each month' : 'Off: renew it yourself'}
                   </span>
                 </div>
 

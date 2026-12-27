@@ -25,6 +25,8 @@ import type {
   MembershipPricingUpdate,
   StudioWaiver,
   MemberPayment,
+  AutopayCheckout,
+  AutopayConfirmation,
   PaymentCheckout,
   PaymentCheckoutRequest,
   PaymentConfirmation,
@@ -541,6 +543,18 @@ export const apiService = {
     readResponse<{ payment: MemberPayment; member: Member }>(await apiFetch('/payments/confirm', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(confirmation), signal: AbortSignal.timeout(15_000)
     })),
+  /** Creates the Razorpay subscription, which can take a few seconds. */
+  startAutopay: async (): Promise<AutopayCheckout> => readResponse<AutopayCheckout>(await apiFetch('/payments/autopay', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(15_000)
+  })),
+  confirmAutopay: async (confirmation: AutopayConfirmation): Promise<Member> => readResponse<Member>(await apiFetch('/payments/autopay/confirm', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(confirmation), signal: AbortSignal.timeout(15_000)
+  })),
+  /** Members turn off their own; staff name the member. */
+  stopAutopay: async (memberId?: string): Promise<Member> => readResponse<Member>(await apiFetch(
+    memberId ? `/payments/autopay?memberId=${encodeURIComponent(memberId)}` : '/payments/autopay',
+    { method: 'DELETE', signal: AbortSignal.timeout(15_000) }
+  )),
   saveStudioWaiver: (text: string): Promise<StudioWaiver> => sendJson('PUT', '/waiver', { text }),
   getOfferingPolicy: (): Promise<OfferingPolicy> => getJson('/offerings/policy'),
   saveOfferingPolicy: (policy: OfferingPolicy): Promise<OfferingPolicy> => sendJson('PUT', '/offerings/policy', policy),

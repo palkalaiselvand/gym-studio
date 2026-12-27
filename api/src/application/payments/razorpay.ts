@@ -31,8 +31,27 @@ export interface RazorpayPayment {
 /** Razorpay refused the keys (401). */
 export class RazorpayAuthError extends Error {}
 
-/** Razorpay could not be reached, timed out, or answered with an error. The message is fit to log, not to show. */
-export class RazorpayUnavailableError extends Error {}
+/**
+ * Razorpay could not be reached, timed out, or answered with an error. The message is fit to log, not to show. `status`
+ * is Razorpay's HTTP status when it answered; 400 means it refused the request itself.
+ */
+export class RazorpayUnavailableError extends Error {
+  constructor(message: string, readonly status: number | null = null) {
+    super(message);
+  }
+}
+
+export interface RazorpayPlan {
+  id: string;
+}
+
+/** created, authenticated, active, pending, halted, cancelled, completed, or expired. */
+export interface RazorpaySubscription {
+  id: string;
+  plan_id: string;
+  status: string;
+  paid_count: number;
+}
 
 async function call<T>(keys: RazorpayKeys, method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
   let response: Response;
@@ -50,7 +69,9 @@ async function call<T>(keys: RazorpayKeys, method: 'GET' | 'POST', path: string,
     throw new RazorpayUnavailableError(`Razorpay could not be reached: ${(error as Error).name}`);
   }
   if (response.status === 401) throw new RazorpayAuthError('Razorpay refused the keys');
-  if (!response.ok) throw new RazorpayUnavailableError(`Razorpay answered ${response.status} to ${method} ${path.split('?')[0]}`);
+  if (!response.ok) {
+    throw new RazorpayUnavailableError(`Razorpay answered ${response.status} to ${method} ${path.split('?')[0]}`, response.status);
+  }
   return await response.json() as T;
 }
 
@@ -74,6 +95,39 @@ export const razorpay = {
 
   fetchPayment: (keys: RazorpayKeys, paymentId: string): Promise<RazorpayPayment> =>
     call<RazorpayPayment>(keys, 'GET', `/payments/${encodeURIComponent(paymentId)}`),
+
+  /** A monthly plan of `amount` paise, for one subscription. */
+  createPlan: (keys: RazorpayKeys, plan: { name: string; amount: number; notes: Record<string, string> }): Promise<RazorpayPlan> =>
+    call<RazorpayPlan>(keys, 'POST', '/plans', {
+      period: 'monthly', interval: 1, item: { name: plan.name, amount: plan.amount, currency: 'INR' }, notes: plan.notes
+    }),
+
+  /**
+   * A subscription to the plan. Razorpay sends the member the notices that RBI requires before each charge
+   * (customer_notify). With `startAt` (Unix seconds) the first charge waits until then; without it, Checkout takes it.
+   * `expireBy` is when an unfinished setup lapses.
+   */
+  createSubscription: (keys: RazorpayKeys, subscription: {
+    planId: string; totalCount: number; startAt: number | null; expireBy: number; notes: Record<string, string>
+  }): Promise<RazorpaySubscription> => call<RazorpaySubscription>(keys, 'POST', '/subscriptions', {
+    plan_id: subscription.planId,
+    total_count: subscription.totalCount,
+    customer_notify: true,
+    expire_by: subscription.expireBy,
+    notes: subscription.notes,
+    ...(subscription.startAt === null ? {} : { start_at: subscription.startAt })
+  }),
+
+  fetchSubscription: (keys: RazorpayKeys, subscriptionId: string): Promise<RazorpaySubscription> =>
+    call<RazorpaySubscription>(keys, 'GET', `/subscriptions/${encodeURIComponent(subscriptionId)}`),
+
+  /** Cancels at once: no charge after this. Razorpay answers 400 for one that has already ended. */
+  cancelSubscription: (keys: RazorpayKeys, subscriptionId: string): Promise<RazorpaySubscription> =>
+    call<RazorpaySubscription>(keys, 'POST', `/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, { cancel_at_cycle_end: false }),
+
+  /** Checkout's signature after a subscription's setup: HMAC-SHA256 of "payment_id|subscription_id" with the key secret. */
+  subscriptionSignatureValid: (keySecret: string, paymentId: string, subscriptionId: string, signature: string): boolean =>
+    sameHex(hmac(keySecret, `${paymentId}|${subscriptionId}`), signature),
 
   /** Checkout's signature: HMAC-SHA256 of "order_id|payment_id" with the key secret. */
   checkoutSignatureValid: (keySecret: string, orderId: string, paymentId: string, signature: string): boolean =>

@@ -47,7 +47,7 @@ describe('profile tab', () => {
     expect(screen.getByText('6 Days 🔥')).toBeInTheDocument();
     expect(screen.getByText('42')).toBeInTheDocument();
     expect(screen.getByText('Gold Plan')).toBeInTheDocument();
-    expect(screen.getByText(/Enabled \(payment is not processed/)).toBeInTheDocument();
+    expect(screen.getByText('On: Razorpay renews it each month')).toBeInTheDocument();
     expect(screen.getByText('Pat (Partner)')).toBeInTheDocument();
     // Staff's admin notes are not for the member.
     expect(screen.queryByText(/Late payer/)).not.toBeInTheDocument();
@@ -60,7 +60,7 @@ describe('profile tab', () => {
     expect(screen.getByText('None listed')).toBeInTheDocument();
     expect(screen.getByText('No phone provided')).toBeInTheDocument();
     expect(screen.getByText('No recent studio visits recorded yet.')).toBeInTheDocument();
-    expect(screen.getByText(/Disabled \(requires manual renewal\)/)).toBeInTheDocument();
+    expect(screen.getByText('Off: renew it yourself')).toBeInTheDocument();
     expect(screen.getByText('Included Benefits with Diamond:')).toBeInTheDocument();
   });
 
