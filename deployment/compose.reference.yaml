@@ -72,6 +72,14 @@ services:
       TENANT_RETENTION_DAYS: ${TENANT_RETENTION_DAYS:-30}
       # Encrypts each studio's Razorpay secrets; empty turns online payments off (docs/deployment.md).
       PAYMENT_SECRETS_KEY: ${PAYMENT_SECRETS_KEY:-}
+      # Email and text messages; empty turns each off (docs/deployment.md).
+      EMAIL_TRANSPORT: ${EMAIL_TRANSPORT:-}
+      EMAIL_FROM: ${EMAIL_FROM:-}
+      SMTP_URL: ${SMTP_URL:-}
+      SMS_TRANSPORT: ${SMS_TRANSPORT:-}
+      SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
+      SMS_WEBHOOK_TOKEN: ${SMS_WEBHOOK_TOKEN:-}
+      APP_URL: ${APP_URL:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

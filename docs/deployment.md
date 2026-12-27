@@ -38,6 +38,13 @@ The API, worker, and migration step read the same environment variables (`api/.e
 | `PUBLIC_REQUESTS_PER_MINUTE` | `300` | Public requests per visitor address per minute. |
 | `TRUST_PROXY_HOPS` | number of proxies in front of the API | Needed for correct visitor addresses (rate limits, sign-in throttling). |
 | `PAYMENT_SECRETS_KEY` | 32 random bytes in base64 (`openssl rand -base64 32`), or empty | Turns on online payments: it encrypts each studio's Razorpay secrets (AES-256-GCM). Store it apart from the database and its backups. Changing it makes every connected studio connect again. Empty: online payments are off. |
+| `EMAIL_TRANSPORT` | `smtp`, `log`, or empty | Turns on email to members and staff: invitations, first-month tips, and reminders before a pause or membership ends. `smtp` sends through `SMTP_URL`; `log` writes a line per message (address masked, no text) instead of sending, for trials. Empty: email is off. |
+| `EMAIL_FROM` | sender, such as `Lotus Yoga <no-reply@example.com>` | Needed with `smtp` or `log`. Use an address your mail provider lets you send from (SPF and DKIM set up). |
+| `SMTP_URL` | `smtps://user:password@smtp.example.com:465` | Needed with `smtp`. Any SMTP provider (Amazon SES, Zoho, SendGrid, Gmail for small studios). |
+| `SMS_TRANSPORT` | `webhook`, `log`, or empty | Turns on text messages for members who chose them. `webhook` posts `{"to", "text"}` as JSON to `SMS_WEBHOOK_URL`; `log` only writes a line. Empty: text messages are off. In India, a sender id and every message template must first be registered on DLT with your SMS provider. |
+| `SMS_WEBHOOK_URL` | `https://` address of your SMS gateway | Needed with `webhook`. A small adapter in front of the provider (MSG91, Twilio, Gupshup) usually maps `to` and `text` to its own API. |
+| `SMS_WEBHOOK_TOKEN` | secret, or empty | Sent as `Authorization: Bearer …` with each text message when set. |
+| `APP_URL` | `https://app.example.com` | The address of the app, used for links in messages (invitations). Default: the first `UI_ORIGINS` entry. |
 
 Each studio's Razorpay dashboard sends webhooks to `https://<API address>/api/public/t/{slug}/payments/razorpay/webhook`
 (the admin screen shows the exact address); the API must be reachable from the internet at that address. Select the

@@ -201,6 +201,7 @@ describe('TeamAccessPanel', () => {
     vi.spyOn(apiService, 'getPlanSummary').mockResolvedValue(makePlanSummary());
     vi.spyOn(apiService, 'getInvites').mockResolvedValue([]);
     vi.spyOn(apiService, 'getLocations').mockResolvedValue([site('LOC-1', 'Downtown')]);
+    vi.spyOn(apiService, 'getStudioMessages').mockResolvedValue({ email: false, sms: false, messages: [] });
   });
 
   /** The form that creates an account with a password, apart from the invitation form above it. */

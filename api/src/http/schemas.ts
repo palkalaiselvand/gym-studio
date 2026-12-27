@@ -95,7 +95,8 @@ export const enrollmentSchema = object({
   guardianName: text(0, 100, GUARDIAN_MESSAGE).default(''),
   guardianSignature: text(0, 100, GUARDIAN_MESSAGE).default(''),
   referralCode: text(0, 40, 'That referral code is not valid').default(''),
-  waiverVersion: text(1, 40, 'The waiver version is not valid').optional()
+  waiverVersion: text(1, 40, 'The waiver version is not valid').optional(),
+  contactPreferences: object({ tips: z.boolean('Tips must be true or false'), sms: z.boolean('Text messages must be true or false') }).optional()
 }).superRefine((enrollment, context) => {
   if (!sameName(enrollment.signerName, enrollment.name)) {
     context.addIssue({ code: 'custom', path: ['signerName'], message: SIGNER_MESSAGE });
@@ -153,9 +154,11 @@ export const memberEditSchema = object({
 });
 
 /** What members may change themselves. A phone that is not text keeps the stored one. */
+const choice = (name: string) => z.boolean(`${name} must be true or false`);
 export const selfServiceEditSchema = object({
   phone: z.preprocess((value) => typeof value === 'string' ? value : undefined, phone.optional()),
-  emergencyContact: emergencyContact.optional()
+  emergencyContact: emergencyContact.optional(),
+  contactPreferences: object({ reminders: choice('Reminders'), tips: choice('Tips'), sms: choice('Text messages') }).optional()
 });
 
 export const duplicateReviewSchema = object({

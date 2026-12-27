@@ -192,7 +192,8 @@ export async function enroll(req: Request, res: Response) {
       duplicateReview: {
         status: duplicateReviewRequired ? 'review_required' : 'unverified',
         candidateMemberIds: possibleDuplicates.map((candidate) => candidate.id)
-      }
+      },
+      contactPreferences: { reminders: true, tips: enrollment.contactPreferences?.tips ?? false, sms: enrollment.contactPreferences?.sms ?? false, updatedAt: signedAt }
     };
 
     // The account, member, and enrollment are written in one transaction: a failure stores none of them.

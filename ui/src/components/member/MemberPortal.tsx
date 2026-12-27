@@ -17,13 +17,14 @@ import {
   Mail,
   Snowflake
 } from 'lucide-react';
-import type { Member, StudioDetails } from '../../types';
+import type { Member, StudioDetails, ContactPreferences } from '../../types';
 import { DigitalPassCard } from './DigitalPassCard';
 import { StudioDetailsView } from './StudioDetailsView';
 import { LoyaltyPanel } from './LoyaltyPanel';
 import { RecoveryPanel } from './RecoveryPanel';
 import { NetworkCard } from './NetworkCard';
 import { LiveClassSchedule } from './LiveClassSchedule';
+import { ContactPreferencesCard } from './ContactPreferencesCard';
 import { EditProfileModal } from './EditProfileModal';
 import { MembershipLifecyclePanel } from './MembershipLifecyclePanel';
 import { OrientationRequestPanel } from './OrientationRequestPanel';
@@ -89,6 +90,16 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
     void onUpdateMember(member.id, { phone: updates.phone, emergencyContact: updates.emergencyContact })
       .then(() => onToast('Profile Updated', 'Your contact and emergency information have been saved.', 'success'))
       .catch((error: unknown) => onToast('Profile update failed', error instanceof Error ? error.message : 'Your changes could not be saved.', 'error'));
+  };
+
+  /** The API stamps when the choices were made; the page sends only the choices. */
+  const saveContactPreferences = async (choices: Omit<ContactPreferences, 'updatedAt'>): Promise<void> => {
+    try {
+      await onUpdateMember(member.id, { contactPreferences: choices as ContactPreferences });
+      onToast('Message choices saved', 'The studio will send you only what you chose.', 'success');
+    } catch (error) {
+      onToast('Message choices not saved', error instanceof Error ? error.message : 'Your choices could not be saved.', 'error');
+    }
   };
 
   const handleBookClass = async (classId: string, className: string): Promise<boolean> => {
@@ -311,6 +322,8 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
               </div>
 
               <PayOnline member={member} onMemberChanged={onMemberChanged} onToast={onToast} />
+
+              <ContactPreferencesCard member={member} onSave={saveContactPreferences} />
 
               {/* Included Perks */}
               <div style={{ marginTop: '1.25rem' }}>

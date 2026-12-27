@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.6';
+export type ApiContractVersion = '3.7';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -210,6 +210,47 @@ export interface Member {
     reviewedAt?: string;
     reviewedBy?: string;
   };
+  /** What the member agreed to hear from the studio; the defaults below apply when missing. Only the member changes it. */
+  contactPreferences?: ContactPreferences;
+}
+
+/** What a member agreed to hear from the studio by email and text message (#77). */
+export interface ContactPreferences {
+  /** Reminders about their own membership: a pause ending, the term ending. On unless the member turns them off. */
+  reminders: boolean;
+  /** Tips in their first month, on days 1, 7 and 30. Off unless the member opts in. */
+  tips: boolean;
+  /** Text messages to their phone as well as email. Off unless the member opts in. */
+  sms: boolean;
+  updatedAt: string;
+}
+
+export type NotificationTemplate = 'staff-invite' | 'welcome-day-1' | 'welcome-day-7' | 'welcome-day-30' | 'freeze-ending' | 'renewal-due';
+
+/**
+ * One message the studio sent or will send (#77), without its text. queued: waiting to go out. sent: the mail server
+ * or SMS gateway took it. failed: it gave up after its retries. skipped: the channel was turned off before it went.
+ */
+export interface StudioNotification {
+  id: string;
+  channel: 'email' | 'sms';
+  to: string;
+  template: NotificationTemplate;
+  subject: string | null;
+  status: 'queued' | 'sent' | 'failed' | 'skipped';
+  attempts: number;
+  memberId: string | null;
+  createdAt: string;
+  sendAfter: string;
+  sentAt: string | null;
+  error: string | null;
+}
+
+/** GET /api/notifications (admin): whether email and SMS are set up on this server, and the latest messages. */
+export interface StudioMessages {
+  email: boolean;
+  sms: boolean;
+  messages: StudioNotification[];
 }
 
 export type OrientationRequestStatus = 'pending' | 'confirmed' | 'declined' | 'cancelled';
@@ -461,6 +502,8 @@ export interface EnrollmentSubmission {
   referralCode?: string;
   /** The waiver version the person read; the enrollment is refused if the studio has changed it since. */
   waiverVersion?: string;
+  /** What the person agreed to hear; reminders are on unless they later turn them off. */
+  contactPreferences?: { tips: boolean; sms: boolean };
 }
 
 export interface EnrollmentResult {
@@ -1375,7 +1418,7 @@ export interface TenantMetrics {
 
 /** A scheduled job's latest run (6.6, #45). */
 export interface JobRunSummary {
-  name: 'membership-lifecycle' | 'demo-purge' | 'housekeeping';
+  name: 'membership-lifecycle' | 'demo-purge' | 'housekeeping' | 'notifications';
   startedAt: string;
   finishedAt: string;
   outcome: 'succeeded' | 'failed';
@@ -1628,6 +1671,8 @@ export interface IssuedInvite {
   expiresAt: string;
   /** /t/{slug}/invite/{token}, on the studio's own address. */
   url: string;
+  /** Whether the link also went to the invited address by email (#77). */
+  emailed?: boolean;
 }
 
 /** POST /api/platform/tenants answer. */

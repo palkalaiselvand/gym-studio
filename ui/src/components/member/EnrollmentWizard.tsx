@@ -54,6 +54,8 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
   });
   const [waiverAccepted, setWaiverAccepted] = useState(false);
   const [contractAccepted, setContractAccepted] = useState(false);
+  const [wantsTips, setWantsTips] = useState(false);
+  const [wantsTexts, setWantsTexts] = useState(false);
   const [signerName, setSignerName] = useState('');
   const [guardianName, setGuardianName] = useState('');
   const [guardianSignature, setGuardianSignature] = useState('');
@@ -131,7 +133,8 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
       ...(isMinor ? { guardianName, guardianSignature } : {}),
       ...(referralCode.trim() ? { referralCode: referralCode.trim() } : {}),
       // The step that signs it shows the waiver, so it is loaded by now; the API refuses the enrollment if it changed since.
-      waiverVersion: waiver!.version
+      waiverVersion: waiver!.version,
+      contactPreferences: { tips: wantsTips, sms: wantsTexts }
     };
     try {
       const saved = await apiService.submitEnrollment(submission);
@@ -271,6 +274,8 @@ export const EnrollmentWizard: React.FC<EnrollmentWizardProps> = ({ onClose, onC
               </div>
               {/* v8 ignore stop -- @preserve */}
               <label className="form-checkbox-label enrollment-checkbox"><input type="checkbox" checked={contractAccepted} onChange={(event) => setContractAccepted(event.target.checked)} /> I have reviewed and accept this membership summary.</label>
+              <label className="form-checkbox-label enrollment-checkbox"><input type="checkbox" checked={wantsTips} onChange={(event) => setWantsTips(event.target.checked)} /> Email me tips in my first month (optional).</label>
+              <label className="form-checkbox-label enrollment-checkbox"><input type="checkbox" checked={wantsTexts} onChange={(event) => setWantsTexts(event.target.checked)} /> Text me reminders as well as emailing (optional).</label>
               <label className="form-group"><span className="form-label">Type your full name as your signature *</span><input className="form-input" autoComplete="name" value={signerName} onChange={(event) => setSignerName(event.target.value)} required />{/* v8 ignore start -- @preserve: the name was validated in step 1, so the fallback text never shows */}<small className="enrollment-muted">Must match {name || 'your full name'}.</small>{/* v8 ignore stop -- @preserve */}</label>
             </div>
           )}

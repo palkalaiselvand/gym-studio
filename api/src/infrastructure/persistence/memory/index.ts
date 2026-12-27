@@ -36,6 +36,7 @@ import type {
   SessionRecord,
   SessionRepository,
   LocationRecord,
+  NotificationRecord,
   LocationRepository,
   StoredPaymentGateway,
   StoredWaiver,
@@ -285,7 +286,8 @@ function tenantTables(refusal?: string) {
     networkAgreements: new Table<NetworkAgreement>('network agreement', 'id', [
       ['partner', (row) => (row.status === 'ended' ? undefined : row.partnerTenantId)]
     ], refusal),
-    memberPayments: new Table<MemberPayment>('member payment', 'id', [['order', (row) => row.providerOrderId]], refusal)
+    memberPayments: new Table<MemberPayment>('member payment', 'id', [['order', (row) => row.providerOrderId]], refusal),
+    notifications: new Table<NotificationRecord>('notification', 'id', [['dedupe', (row) => row.dedupeKey]], refusal)
   };
 }
 
@@ -1014,7 +1016,8 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     roamingRules: recordRepository(tables, journal, (all) => all.roamingRules, unchecked),
     networkVisits: recordRepository(tables, journal, (all) => all.networkVisits, unchecked),
     networkAgreements: recordRepository(tables, journal, (all) => all.networkAgreements, unchecked),
-    memberPayments: recordRepository(tables, journal, (all) => all.memberPayments, unchecked)
+    memberPayments: recordRepository(tables, journal, (all) => all.memberPayments, unchecked),
+    notifications: recordRepository(tables, journal, (all) => all.notifications, unchecked)
   };
 }
 

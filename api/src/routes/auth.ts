@@ -18,6 +18,7 @@ import {
 } from '../auth.js';
 import { HttpError, respondToError } from '../http/errors.js';
 import { pathId, readBody } from '../http/request.js';
+import { emailInvite } from '../application/notifications/service.js';
 import { createAccountSchema, loginSchema, staffInviteSchema, updateAccountSchema } from '../http/schemas.js';
 import { SignInThrottle } from '../http/sign-in-throttle.js';
 
@@ -152,7 +153,7 @@ export async function signIn(ctx: TenantContext, user: UserAccount, res: Respons
 }
 
 // Invitations to staff accounts (issue #26). An open invitation holds a seat, so inviting needs a free one. The link
-// is in the answer to the invite only: the API sends no email.
+// is in the answer to the invite, and goes to the invited address by email when email is set up (#77).
 router.get('/invites', requireAuth, requireRoles('admin'), async (req: Request, res: Response) => {
   try {
     const invites = await repositories().invites.listOpen(tenantContext(req), new Date().toISOString());
@@ -175,7 +176,8 @@ router.post('/invites', requireAuth, requireRoles('admin'), async (req: Request,
       await repos.invites.insert(ctx, invite);
       return (await repos.tenants.findById(ctx.tenantId))!;
     });
-    return res.status(201).json({ success: true, data: issuedInvite(invite, tenant.slug, token) });
+    const issued = issuedInvite(invite, tenant.slug, token);
+    return res.status(201).json({ success: true, data: { ...issued, emailed: await emailInvite(ctx, issued, tenant.name) } });
   } catch (error) {
     respondToError(req, res, error, 'The invitation could not be created');
   }

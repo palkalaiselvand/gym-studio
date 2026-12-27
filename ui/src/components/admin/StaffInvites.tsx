@@ -100,6 +100,7 @@ export const StaffInvites: React.FC<{ onCountChange: (open: number) => void }> =
       {issued && (
         <div className="glass-panel" role="status" style={{ padding: '1rem', marginBottom: '1rem' }}>
           <p><strong>Invitation link for {issued.email}</strong></p>
+          {issued.emailed && <p>We emailed this link to {issued.email}.</p>}
           <p className="enrollment-muted">It is shown only now, works once, and expires {formatDateTime(issued.expiresAt)}. If it is lost, withdraw it and invite again.</p>
           <div className="form-row">
             <input className="form-input" aria-label={`Invitation link for ${issued.email}`} value={inviteLink(issued)} readOnly onFocus={(event) => event.target.select()} />

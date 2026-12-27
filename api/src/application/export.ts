@@ -40,6 +40,7 @@ const IN_EXPORT: Record<TenantCollection, { key: string } | { excluded: string }
   networkVisits: { key: 'networkVisits' },
   networkAgreements: { key: 'networkAgreements' },
   memberPayments: { key: 'memberPayments' },
+  notifications: { key: 'notifications' },
   // Settings become the studio profile, branding, setup progress, offering policy, membership pricing, and waiver;
   // the access-pass signing key and the payment account keys stay out.
   settings: { key: 'settings' },

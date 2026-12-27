@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DuplicateKeyError,
+  type NotificationRecord,
   reservationKey,
   RoomConflictError,
   TENANT_COLLECTIONS,
@@ -187,6 +188,14 @@ function memberPayment(id: string, overrides: Partial<MemberPayment> = {}): Memb
 }
 
 const SEALED = { v: 1 as const, nonce: 'bm9uY2U=', data: 'ZGF0YQ==', tag: 'dGFn' };
+
+function notification(id: string, overrides: Partial<NotificationRecord> = {}): NotificationRecord {
+  return {
+    id, channel: 'email', to: 'member@example.test', template: 'renewal-due', subject: 'Your membership ends soon', status: 'queued',
+    attempts: 0, memberId: 'MEM-1', createdAt: '2026-12-01T00:00:00.000Z', sendAfter: '2026-12-01T00:00:00.000Z', sentAt: null, error: null,
+    body: 'Hi', dedupeKey: `renewal-due:MEM-1:${id}:email`, ...overrides
+  };
+}
 
 function room(id: string, overrides: Partial<Room> = {}): Room {
   return { id, locationId: MAIN, name: `Room ${id}`, active: true, createdAt: '2026-12-01T10:00:00.000Z', ...overrides };
@@ -1300,6 +1309,19 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
+  describe('notifications', () => {
+    it('keeps one message per dedupe key, replaces it on save, and outlasts its member', async () => {
+      await repos.notifications.insert(ctx, notification('MSG-1', { memberId: 'MEM-GONE' }));
+      await expect(repos.notifications.insert(ctx, notification('MSG-2', { dedupeKey: 'renewal-due:MEM-1:MSG-1:email' }))).rejects.toThrow(DuplicateKeyError);
+      await repos.notifications.insert(tenantB, notification('MSG-1'));
+      await repos.notifications.save(ctx, notification('MSG-1', { memberId: 'MEM-GONE', status: 'sent', attempts: 1, sentAt: '2026-12-02T00:00:00.000Z' }));
+      expect(await repos.notifications.findById(ctx, 'MSG-1')).toEqual(
+        notification('MSG-1', { memberId: 'MEM-GONE', status: 'sent', attempts: 1, sentAt: '2026-12-02T00:00:00.000Z' })
+      );
+      expect(await repos.notifications.list(ctx)).toHaveLength(1);
+    });
+  });
+
   describe('member payments', () => {
     it('keeps one payment per Razorpay order, replaces it on save, and outlasts its member', async () => {
       await repos.memberPayments.insert(ctx, memberPayment('PAY-1', { memberId: 'MEM-GONE' }));
@@ -1648,6 +1670,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.settings.saveMembershipPricing(tenant, { plans: [], gstin: null });
       await repos.settings.saveWaiver(tenant, { version: 'studio-v1', text: 'Waiver', updatedAt: '2026-12-26T00:00:00.000Z' });
       await repos.memberPayments.insert(tenant, memberPayment('PAY-1'));
+      await repos.notifications.insert(tenant, notification('MSG-1'));
       await repos.settings.savePaymentGateway(tenant, {
         provider: 'razorpay', keyId: 'rzp_test_abc123', keySecret: SEALED, webhookSecret: SEALED, connectedAt: '2026-12-26T00:00:00.000Z'
       });
@@ -1693,6 +1716,7 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.settings.getMembershipPricing(tenant)).toBeNull();
       expect(await repos.settings.getWaiver(tenant)).toBeNull();
       expect(await repos.memberPayments.list(tenant)).toEqual([]);
+      expect(await repos.notifications.list(tenant)).toEqual([]);
       expect(await repos.settings.getPaymentGateway(tenant)).toBeNull();
     }
 

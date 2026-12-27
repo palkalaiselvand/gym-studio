@@ -74,6 +74,41 @@ export function readPaymentSecretsKey(env: Environment): Buffer | null {
   return key;
 }
 
+/** How the studios' messages go out (#77). Each channel is off unless its transport is set. */
+export interface MessagingConfig {
+  /** smtp sends through SMTP_URL; log writes a line per message instead of sending, for trying it out. */
+  email: { transport: 'smtp'; url: string; from: string } | { transport: 'log'; from: string } | null;
+  /** webhook posts {to, text} to the SMS gateway's address; log writes a line per message instead. */
+  sms: { transport: 'webhook'; url: string; token: string | null } | { transport: 'log' } | null;
+  /** The address of the app in links, such as invitations; the first of UI_ORIGINS when unset. */
+  appUrl: string | null;
+}
+
+const EMAIL_FROM = /^(?:[^<>\r\n]{1,100} <[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/;
+
+/** The messaging settings; throws on the first one that is not valid. */
+export function readMessaging(env: Environment): MessagingConfig {
+  const emailTransport = env.EMAIL_TRANSPORT?.trim() ?? '';
+  const smsTransport = env.SMS_TRANSPORT?.trim() ?? '';
+  const from = env.EMAIL_FROM?.trim() ?? '';
+  const smtpUrl = env.SMTP_URL?.trim() ?? '';
+  const smsUrl = env.SMS_WEBHOOK_URL?.trim() ?? '';
+  const appUrl = env.APP_URL?.trim() ?? '';
+  if (!['', 'smtp', 'log'].includes(emailTransport)) throw new Error('EMAIL_TRANSPORT must be smtp, log, or empty (email off)');
+  if (!['', 'webhook', 'log'].includes(smsTransport)) throw new Error('SMS_TRANSPORT must be webhook, log, or empty (SMS off)');
+  if (emailTransport && !EMAIL_FROM.test(from)) throw new Error('Set EMAIL_FROM to the sender, such as Gym Studio <no-reply@example.com>');
+  if (emailTransport === 'smtp' && !hasProtocol(smtpUrl, ['smtp:', 'smtps:'])) {
+    throw new Error('Set SMTP_URL to the mail server, such as smtps://user:password@smtp.example.com:465');
+  }
+  if (smsTransport === 'webhook' && !hasProtocol(smsUrl, ['https:'])) throw new Error('Set SMS_WEBHOOK_URL to the https address of your SMS gateway');
+  if (appUrl && !isOrigin(appUrl)) throw new Error('APP_URL must be the address of the app, such as https://app.example.com (no path)');
+  return {
+    email: emailTransport === 'smtp' ? { transport: 'smtp', url: smtpUrl, from } : emailTransport === 'log' ? { transport: 'log', from } : null,
+    sms: smsTransport === 'webhook' ? { transport: 'webhook', url: smsUrl, token: env.SMS_WEBHOOK_TOKEN?.trim() || null } : smsTransport === 'log' ? { transport: 'log' } : null,
+    appUrl: appUrl ? new URL(appUrl).origin : null
+  };
+}
+
 function hasProtocol(value: string, protocols: readonly string[]): boolean {
   return URL.canParse(value) && protocols.includes(new URL(value).protocol);
 }
@@ -123,7 +158,8 @@ export function loadConfig(env: Environment): Config {
     ...problem(() => readBootstrapAdmin(env)),
     ...problem(() => readBootstrapPlatformAdmin(env)),
     ...problem(() => readSeedProfile(env)),
-    ...problem(() => readPaymentSecretsKey(env))
+    ...problem(() => readPaymentSecretsKey(env)),
+    ...problem(() => readMessaging(env))
   ];
   if (problems.length > 0) {
     throw new Error(`The configuration is not valid:\n${problems.map((line) => `  - ${line}`).join('\n')}`);

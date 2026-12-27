@@ -26,6 +26,7 @@
 import type { Branding } from '../branding.js';
 import type { SealedSecret } from './payments/secrets.js';
 import type {
+  StudioNotification,
   ClassSubstitution,
   ClassWaitlistEntry,
   DemoTemplateId,
@@ -213,7 +214,8 @@ export const TENANT_COLLECTIONS = [
   'members', 'locations', 'classes', 'classBookings', 'classWaitlist', 'rooms', 'instructors', 'classSubstitutions', 'enrollments',
   'users', 'sessions', 'invites', 'settings', 'accessPasses', 'facilityAssets', 'maintenanceTickets', 'orientationRequests',
   'maintenanceSchedules', 'hygieneAreas', 'hygieneLogs', 'perks', 'loyaltyEntries', 'perkCoupons', 'referralCodes', 'referrals',
-  'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions', 'roamingRules', 'networkVisits', 'networkAgreements', 'memberPayments'
+  'recoveryServices', 'recoveryBookings', 'ptCreditEntries', 'ptSessions', 'roamingRules', 'networkVisits', 'networkAgreements', 'memberPayments',
+  'notifications'
 ] as const;
 export type TenantCollection = (typeof TENANT_COLLECTIONS)[number];
 
@@ -628,6 +630,14 @@ export interface Repositories extends PlatformRepositories {
    * member but do not go with it.
    */
   memberPayments: RecordRepository<MemberPayment>;
+  /** The studio's outgoing messages (#77); the dedupe key is unique, so a message is never queued twice. */
+  notifications: RecordRepository<NotificationRecord>;
+}
+
+/** An outgoing message as stored: what the list shows, plus its text and the key that keeps it from going twice. */
+export interface NotificationRecord extends StudioNotification {
+  body: string;
+  dedupeKey: string;
 }
 
 // ---------------------------------------------------------------------------------------------------

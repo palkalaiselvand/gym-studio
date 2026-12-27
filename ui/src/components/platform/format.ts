@@ -84,7 +84,8 @@ export const ACTIONS = Object.keys(ACTION_NAMES) as PlatformAuditAction[];
 export const JOB_NAMES: Record<JobRunSummary['name'], string> = {
   'membership-lifecycle': 'Membership lifecycle',
   'demo-purge': 'Expired demo removal',
-  housekeeping: 'Housekeeping'
+  housekeeping: 'Housekeeping',
+  notifications: 'Studio messages'
 };
 
 const plural = (count: number, noun: string): string => `${formatNumber(count)} ${noun}${count === 1 ? '' : 's'}`;
