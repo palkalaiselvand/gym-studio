@@ -1,0 +1,23 @@
+# Adds Caddy in front of the UI for studio subdomains and studios' own domains (#78). Use it with the reference file:
+#
+#   docker compose --file deployment/compose.reference.yaml --file deployment/compose.domains.yaml \
+#     --env-file deployment/reference.env up --detach
+#
+# Copy Caddyfile.example to Caddyfile and set its hosts first. Caddy then takes ports 80 and 443 and keeps its
+# certificates in the caddy-data volume. Set TRUST_PROXY_HOPS to count Caddy and the UI's nginx (2).
+services:
+  caddy:
+    image: caddy:2-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on:
+      ui:
+        condition: service_started
+    restart: unless-stopped
+
+volumes:
+  caddy-data:

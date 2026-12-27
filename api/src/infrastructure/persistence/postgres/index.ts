@@ -52,7 +52,7 @@ import type {
   UserAccount,
   UserRepository
 } from '../../../application/persistence.js';
-import { DuplicateKeyError, reservationKey, RoomConflictError, TENANT_COLLECTIONS, type TenantCollection, type TenantDataDump } from '../../../application/persistence.js';
+import { DuplicateKeyError, reservationKey, RoomConflictError, TENANT_COLLECTIONS, type TenantCollection, type TenantDataDump, type TenantDomainRecord, type TenantDomainRepository } from '../../../application/persistence.js';
 import type { JobRunRepository, JobStatus, MetricsRepository, RateLimitRepository } from '../../../application/operations.js';
 import type { TenantContext } from '../../../application/tenancy.js';
 import type {
@@ -444,6 +444,16 @@ function rateLimitRepository(db: Queryable): RateLimitRepository {
   };
 }
 
+function domainRepository(db: Queryable): TenantDomainRepository {
+  return {
+    listForTenant: (tenantId) => records<TenantDomainRecord>(db, 'SELECT data FROM tenant_domains WHERE tenant = $1 ORDER BY data->>\'createdAt\', domain', [tenantId]),
+    findByDomain: (domain) => record<TenantDomainRecord>(db, 'SELECT data FROM tenant_domains WHERE domain = $1', [domain]),
+    async insert(row) { await db.query('INSERT INTO tenant_domains (data) VALUES ($1::jsonb)', [json(row)]); },
+    async save(row) { await db.query('UPDATE tenant_domains SET data = $2::jsonb WHERE domain = $1', [row.domain, json(row)]); },
+    async delete(domain) { await db.query('DELETE FROM tenant_domains WHERE domain = $1', [domain]); }
+  };
+}
+
 function metricsRepository(db: Queryable): MetricsRepository {
   return {
     async recordRequest(tenantId, hour, isError) {
@@ -618,6 +628,7 @@ function createRepositories(pool: pg.Pool, transactions: AsyncLocalStorage<Trans
     jobRuns: jobRunRepository(platform),
     rateLimits: rateLimitRepository(platform),
     metrics: metricsRepository(platform),
+    domains: domainRepository(platform),
     usage: tenantUsageRepository(on),
     platformUsers: platformUserRepository(platform),
     platformSessions: platformSessionRepository(platform),

@@ -563,6 +563,30 @@ export interface OrientationRequestRepository {
   deleteAll(ctx: TenantContext): Promise<void>;
 }
 
+/** A studio's own domain as stored (#78): a platform record, since a domain names its tenant before any session. */
+export interface TenantDomainRecord {
+  domain: string;
+  tenantId: string;
+  /** The random part of the TXT record's value. */
+  token: string;
+  status: 'pending' | 'verified';
+  createdAt: string;
+  verifiedAt: string | null;
+  lastCheckedAt: string | null;
+  lastError: string | null;
+}
+
+/** Each domain belongs to at most one tenant, and goes with it. */
+export interface TenantDomainRepository {
+  listForTenant(tenantId: string): Promise<TenantDomainRecord[]>;
+  findByDomain(domain: string): Promise<TenantDomainRecord | null>;
+  /** Rejects a domain another record has (DuplicateKeyError), or a tenant that does not exist. */
+  insert(record: TenantDomainRecord): Promise<void>;
+  /** Replaces the stored record of that domain; does nothing when there is none. */
+  save(record: TenantDomainRecord): Promise<void>;
+  delete(domain: string): Promise<void>;
+}
+
 /** The repositories that belong to no tenant. */
 export interface PlatformRepositories {
   tenants: TenantRepository;
@@ -573,6 +597,7 @@ export interface PlatformRepositories {
   jobRuns: JobRunRepository;
   rateLimits: RateLimitRepository;
   metrics: MetricsRepository;
+  domains: TenantDomainRepository;
 }
 
 export interface Repositories extends PlatformRepositories {

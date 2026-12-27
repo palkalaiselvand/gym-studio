@@ -40,3 +40,4 @@ ui/coverage/
 api/test-results/
 ui/test-results/
 deployment/reference.env
+deployment/Caddyfile

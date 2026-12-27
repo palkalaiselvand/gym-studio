@@ -44,12 +44,32 @@ The API, worker, and migration step read the same environment variables (`api/.e
 | `SMS_TRANSPORT` | `webhook`, `log`, or empty | Turns on text messages for members who chose them. `webhook` posts `{"to", "text"}` as JSON to `SMS_WEBHOOK_URL`; `log` only writes a line. Empty: text messages are off. In India, a sender id and every message template must first be registered on DLT with your SMS provider. |
 | `SMS_WEBHOOK_URL` | `https://` address of your SMS gateway | Needed with `webhook`. A small adapter in front of the provider (MSG91, Twilio, Gupshup) usually maps `to` and `text` to its own API. |
 | `SMS_WEBHOOK_TOKEN` | secret, or empty | Sent as `Authorization: Bearer …` with each text message when set. |
+| `PLATFORM_DOMAIN` | `gymstudio.example.com`, or empty | Studios also answer at `{slug}.{PLATFORM_DOMAIN}`. Needs wildcard DNS and certificates; see "Studio subdomains and domains" below. Empty: off. |
+| `CUSTOM_DOMAIN_TARGET` | `studios.gymstudio.example.com`, or empty | Lets studio admins add domains of their own (Branding & localization). Each points a CNAME record at this host and proves it with a TXT record. Empty: off. |
 | `APP_URL` | `https://app.example.com` | The address of the app, used for links in messages (invitations). Default: the first `UI_ORIGINS` entry. |
 
 Each studio's Razorpay dashboard sends webhooks to `https://<API address>/api/public/t/{slug}/payments/razorpay/webhook`
 (the admin screen shows the exact address); the API must be reachable from the internet at that address. Select the
 events `order.paid`, `payment.captured`, `payment.failed`, every `subscription.*` event, and every `refund.*` event; automatic monthly renewal
 needs Razorpay to turn on Subscriptions for the studio's account, and renews a membership only when its webhook arrives.
+
+## Studio subdomains and domains
+
+Every studio is always reachable at `/t/{slug}` on the app's own address. Two more kinds of address are optional (#78):
+
+- **Subdomains:** set `PLATFORM_DOMAIN`, point a wildcard DNS record (`*.gymstudio.example.com`) at the proxy in front
+  of the UI, and get a wildcard certificate (DNS challenge) or let the proxy get one per host on demand.
+- **A studio's own domain:** set `CUSTOM_DOMAIN_TARGET` to a host whose DNS points at the proxy. The studio's admin adds
+  the domain, creates a CNAME record to that host and a TXT record at `_gym-studio.{domain}`, and presses Check. The
+  domain answers once the TXT record matches. Certificates come from the proxy's on-demand TLS: before it asks Let's
+  Encrypt for a host, it calls `GET /api/public/tls-check?domain={host}`, which answers 200 only for a studio's
+  subdomain or a verified domain. `deployment/Caddyfile.example` and `deployment/compose.domains.yaml` set this up with
+  Caddy in front of the UI.
+- **The UI build** needs `VITE_APP_HOSTS`, the hosts that serve the landing page and the console (for example
+  `app.gymstudio.example.com`). At any other host the UI asks `GET /api/public/hosts/{host}` which studio it serves and
+  opens it at `/`, `/join` and `/invite/{token}`. Without `VITE_APP_HOSTS` the UI never asks, and only `/t/{slug}` works.
+- The UI serves `/api` on the same host, so a studio's domain needs no CORS entry, and sign-in cookies stay on the
+  host the member uses. Invitation emails link to the studio's verified domain, else its subdomain, else `APP_URL`.
 
 ## Database roles
 

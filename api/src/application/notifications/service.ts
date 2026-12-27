@@ -9,6 +9,7 @@ import { addCalendarDays } from '../../membership.js';
 import { log, withLogContext } from '../../logger.js';
 import type { ContactPreferences, IssuedInvite, Member, NotificationTemplate } from '../../types.js';
 import { messageText, type MessageFacts } from './templates.js';
+import { studioOrigin } from '../domains.js';
 import { messaging, transports } from './transports.js';
 
 /** What a member who has never chosen hears: reminders about their own membership, nothing else. */
@@ -152,7 +153,10 @@ export function appUrl(): string {
  */
 export async function emailInvite(ctx: TenantContext, invite: IssuedInvite, studio: string): Promise<boolean> {
   if (!transports.available().email) return false;
-  const text = messageText('staff-invite', { studio, role: invite.role, url: `${appUrl()}${invite.url}`, date: writtenDate(invite.expiresAt.slice(0, 10)) });
+  // The studio's own address when it has one (#78); the link's path works at any of the app's addresses.
+  const slug = invite.url.split('/')[2];
+  const origin = (await studioOrigin(ctx.tenantId, slug)) ?? appUrl();
+  const text = messageText('staff-invite', { studio, role: invite.role, url: `${origin}${invite.url}`, date: writtenDate(invite.expiresAt.slice(0, 10)) });
   const at = new Date().toISOString();
   const record: NotificationRecord = {
     id: `MSG-${randomUUID()}`, channel: 'email', to: invite.email, template: 'staff-invite', subject: text.subject,

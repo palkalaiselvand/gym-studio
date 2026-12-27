@@ -21,6 +21,11 @@ export const text = (min: number, max: number, message: string) => z.string(mess
 export const date = (message: string) => z.string(message).refine(isCalendarDate, message);
 export const object = <Shape extends z.ZodRawShape>(shape: Shape) => z.object(shape, 'Send the request as a JSON object');
 
+/** POST /api/studio/domains (#78); the domain itself is checked when it is added. */
+export const studioDomainSchema = object({
+  domain: z.string('Enter a domain name, such as members.yourstudio.in').trim().min(1, 'Enter a domain name, such as members.yourstudio.in').max(253, 'A domain name has at most 253 characters')
+});
+
 const today = (): string => new Date().toISOString().slice(0, 10);
 
 const email = text(3, 254, 'Enter a valid email address').regex(EMAIL, 'Enter a valid email address');

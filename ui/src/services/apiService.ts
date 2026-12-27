@@ -29,6 +29,9 @@ import type {
   AutopayConfirmation,
   PaymentRefundRequest,
   StudioMessages,
+  HostStudio,
+  StudioAddress,
+  StudioDomain,
   PaymentCheckout,
   PaymentCheckoutRequest,
   PaymentConfirmation,
@@ -552,6 +555,21 @@ export const apiService = {
   confirmAutopay: async (confirmation: AutopayConfirmation): Promise<Member> => readResponse<Member>(await apiFetch('/payments/autopay/confirm', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(confirmation), signal: AbortSignal.timeout(15_000)
   })),
+  /** The studio a subdomain or a studio's own domain serves, or null when no studio uses the host (#78). */
+  findHostStudio: async (host: string): Promise<string | null> => {
+    const response = await apiFetch(`/public/hosts/${encodeURIComponent(host)}`, { signal: AbortSignal.timeout(4000) });
+    return response.status === 404 ? null : (await readResponse<HostStudio>(response)).slug;
+  },
+  /** Where the studio's app can be reached, and its own domains (admins). */
+  getStudioAddress: (): Promise<StudioAddress> => getJson('/studio/domains'),
+  addStudioDomain: (domain: string): Promise<StudioDomain> => sendJson('POST', '/studio/domains', { domain }),
+  /** Looks for the domain's TXT record, which can take a few seconds. */
+  verifyStudioDomain: async (domain: string): Promise<StudioDomain> => readResponse<StudioDomain>(await apiFetch(`/studio/domains/${encodeURIComponent(domain)}/verify`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(15_000)
+  })),
+  removeStudioDomain: async (domain: string): Promise<void> => {
+    await readResponse<null>(await apiFetch(`/studio/domains/${encodeURIComponent(domain)}`, { method: 'DELETE', signal: AbortSignal.timeout(4000) }));
+  },
   /** Whether email and SMS are set up, and the studio's latest messages (admins). */
   getStudioMessages: (): Promise<StudioMessages> => getJson('/notifications'),
   /** A member's online payments, newest first (staff). */

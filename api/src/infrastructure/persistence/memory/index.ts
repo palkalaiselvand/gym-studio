@@ -13,6 +13,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Branding } from '../../../branding.js';
 import type {
+  TenantDomainRecord,
+  TenantDomainRepository,
   AccessPassRecord,
   AccessPassRepository,
   ClassBooking,
@@ -304,6 +306,7 @@ class MemoryState {
   readonly jobRuns = new Table<JobStatus>('job run', 'name');
   readonly rateLimits = new Table<RateLimitCount>('rate limit count', 'key');
   readonly metrics = new Table<TenantRequestMetric>('tenant request metric', 'key');
+  readonly domains = new Table<TenantDomainRecord>('tenant domain', 'domain');
 
   /** True while any of the tenant's tables holds a row. */
   hasData(tenantId: string): boolean {
@@ -328,7 +331,7 @@ class MemoryState {
 
 export type TablesFor = (ctx: TenantContext) => TenantTables;
 
-function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, metrics: Table<TenantRequestMetric>, hasData: (id: string) => boolean, journal: Journal): TenantRepository {
+function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, metrics: Table<TenantRequestMetric>, domains: Table<TenantDomainRecord>, hasData: (id: string) => boolean, journal: Journal): TenantRepository {
   const planExists = (code: string) => {
     if (!plans.has(code)) throw new Error(`Cannot store the tenant: plan ${code} does not exist (foreign key)`);
   };
@@ -348,6 +351,8 @@ function tenantRepository(table: Table<TenantRecord>, plans: Table<Plan>, metric
       if (hasData(id)) throw new Error(`Cannot remove tenant ${id}: its data still references it (foreign key)`);
       // Its metrics go with it (ON DELETE CASCADE in PostgreSQL).
       for (const metric of metrics.find((row) => row.tenantId === id)) metrics.delete(metricKey(metric.tenantId, metric.hour), journal);
+      // So do its domains.
+      domains.deleteWhere((row) => row.tenantId === id, journal);
       table.delete(id, journal);
     }
   };
@@ -703,6 +708,21 @@ function rateLimitRepository(table: Table<RateLimitCount>, journal: Journal): Ra
   };
 }
 
+function domainRepository(table: Table<TenantDomainRecord>, tenants: Table<TenantRecord>, journal: Journal): TenantDomainRepository {
+  return {
+    async listForTenant(tenantId) {
+      return table.find((row) => row.tenantId === tenantId).sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.domain.localeCompare(b.domain));
+    },
+    async findByDomain(domain) { return table.get(domain); },
+    async insert(record) {
+      if (!tenants.has(record.tenantId)) throw new Error(`Cannot store the domain: tenant ${record.tenantId} does not exist (foreign key)`);
+      table.insert(record.domain, record, journal);
+    },
+    async save(record) { table.update(record.domain, () => record, journal); },
+    async delete(domain) { table.delete(domain, journal); }
+  };
+}
+
 function metricsRepository(table: Table<TenantRequestMetric>, journal: Journal): MetricsRepository {
   return {
     async recordRequest(tenantId, hour, isError) {
@@ -938,7 +958,7 @@ class StatementJournal implements Journal {
 function autocommitRepositories(state: MemoryState): Repositories {
   const statement = new StatementJournal();
   const repos = createRepositories(state, statement);
-  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit', 'jobRuns', 'rateLimits', 'metrics']);
+  const platform = new Set(['tenants', 'plans', 'platformUsers', 'platformSessions', 'platformAudit', 'jobRuns', 'rateLimits', 'metrics', 'domains']);
   const wrapped: Record<string, Record<string, unknown>> = {};
   for (const [name, repository] of Object.entries(repos)) {
     if (platform.has(name)) {
@@ -974,7 +994,8 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     return state.tables(ctx.tenantId);
   };
   return {
-    tenants: tenantRepository(state.tenantRecords, state.plans, state.metrics, (id) => state.hasData(id), journal),
+    tenants: tenantRepository(state.tenantRecords, state.plans, state.metrics, state.domains, (id) => state.hasData(id), journal),
+    domains: domainRepository(state.domains, state.tenantRecords, journal),
     tenantData: tenantDataRepository(tables, journal),
     plans: planRepository(state.plans, journal),
     jobRuns: jobRunRepository(state.jobRuns, journal),

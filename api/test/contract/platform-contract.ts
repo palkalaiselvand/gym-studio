@@ -1,7 +1,7 @@
 // The contract of the platform's repositories (application/platform.ts, and the plans) and of the platform's own
 // units of work. Each adapter's test file runs it next to repositoryContract().
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { DuplicateKeyError, type Persistence, type Repositories, type SessionRecord } from '../../src/application/persistence.js';
+import { DuplicateKeyError, type Persistence, type Repositories, type SessionRecord, type TenantDomainRecord } from '../../src/application/persistence.js';
 import { auditEvent, type PlatformUserRecord } from '../../src/application/platform.js';
 import { systemContext } from '../../src/application/tenancy.js';
 import type { Plan } from '../../src/types.js';
@@ -96,6 +96,42 @@ export function platformContract(adapter: ContractAdapter): void {
       await repos.tenants.delete(TENANT_1);
       expect(await repos.metrics.listForTenant(TENANT_1, h1)).toEqual([]);
       expect(await repos.metrics.listForTenant(TENANT_2, h1)).toHaveLength(1);
+    });
+  });
+
+  describe('studio domains (#78)', () => {
+    const domain = (name: string, tenantId: string, createdAt: string): TenantDomainRecord => ({
+      domain: name, tenantId, token: `token-${name}`, status: 'pending', createdAt, verifiedAt: null, lastCheckedAt: null, lastError: null
+    });
+
+    it('store each domain once, as copies, list a tenant\'s oldest first, and go with their tenant', async () => {
+      await repos.tenants.insert(tenantRecord(TENANT_1, 'domains-one'));
+      await repos.tenants.insert(tenantRecord(TENANT_2, 'domains-two'));
+      const later = domain('b.lotus.example', TENANT_1, '2026-12-27T10:00:01.000Z');
+      const earlier = domain('z.lotus.example', TENANT_1, '2026-12-27T10:00:00.000Z');
+      const tied = domain('a.lotus.example', TENANT_1, '2026-12-27T10:00:01.000Z');
+      for (const row of [later, earlier, tied]) await repos.domains.insert(row);
+      await repos.domains.insert(domain('iron.example', TENANT_2, '2026-12-27T10:00:00.000Z'));
+      expect((await repos.domains.listForTenant(TENANT_1)).map((row) => row.domain)).toEqual(['z.lotus.example', 'a.lotus.example', 'b.lotus.example']);
+      expect(await repos.domains.findByDomain('b.lotus.example')).toEqual(later);
+      expect(await repos.domains.findByDomain('nobody.example')).toBeNull();
+      later.status = 'verified';
+      expect((await repos.domains.findByDomain('b.lotus.example'))!.status).toBe('pending');
+
+      await expect(repos.domains.insert(domain('b.lotus.example', TENANT_2, '2026-12-27T11:00:00.000Z'))).rejects.toThrow(DuplicateKeyError);
+      await expect(repos.domains.insert(domain('c.lotus.example', '00000000-0000-4000-8000-0000000000ff', '2026-12-27T11:00:00.000Z'))).rejects.toThrow();
+
+      const verified = { ...later, status: 'verified' as const, verifiedAt: '2026-12-27T12:00:00.000Z' };
+      await repos.domains.save(verified);
+      await repos.domains.save(domain('missing.example', TENANT_1, '2026-12-27T12:00:00.000Z'));
+      expect(await repos.domains.findByDomain('b.lotus.example')).toEqual(verified);
+      expect(await repos.domains.findByDomain('missing.example')).toBeNull();
+      await repos.domains.delete('z.lotus.example');
+      expect(await repos.domains.listForTenant(TENANT_1)).toHaveLength(2);
+
+      await repos.tenants.delete(TENANT_1);
+      expect(await repos.domains.listForTenant(TENANT_1)).toEqual([]);
+      expect(await repos.domains.findByDomain('iron.example')).not.toBeNull();
     });
   });
 

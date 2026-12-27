@@ -109,6 +109,26 @@ export function readMessaging(env: Environment): MessagingConfig {
   };
 }
 
+/** How studios are reached beyond /t/{slug} (#78). Each is off unless set. */
+export interface DomainsConfig {
+  /** Studios answer at {slug}.{platformDomain}. */
+  platformDomain: string | null;
+  /** The host a studio's own domain points to (a CNAME record); custom domains are off without it. */
+  customDomainTarget: string | null;
+}
+
+/** A DNS name of two or more labels, in lower case: letters, digits, and inner hyphens; no IP addresses. */
+export const HOST_NAME = /^(?=.{4,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+
+/** The domain settings; throws on the first one that is not valid. */
+export function readDomains(env: Environment): DomainsConfig {
+  const platformDomain = env.PLATFORM_DOMAIN?.trim().toLowerCase() ?? '';
+  const target = env.CUSTOM_DOMAIN_TARGET?.trim().toLowerCase() ?? '';
+  if (platformDomain && !HOST_NAME.test(platformDomain)) throw new Error('PLATFORM_DOMAIN must be a domain name, such as gymstudio.example.com');
+  if (target && !HOST_NAME.test(target)) throw new Error('CUSTOM_DOMAIN_TARGET must be a host name, such as studios.gymstudio.example.com');
+  return { platformDomain: platformDomain || null, customDomainTarget: target || null };
+}
+
 function hasProtocol(value: string, protocols: readonly string[]): boolean {
   return URL.canParse(value) && protocols.includes(new URL(value).protocol);
 }
@@ -159,7 +179,8 @@ export function loadConfig(env: Environment): Config {
     ...problem(() => readBootstrapPlatformAdmin(env)),
     ...problem(() => readSeedProfile(env)),
     ...problem(() => readPaymentSecretsKey(env)),
-    ...problem(() => readMessaging(env))
+    ...problem(() => readMessaging(env)),
+    ...problem(() => readDomains(env))
   ];
   if (problems.length > 0) {
     throw new Error(`The configuration is not valid:\n${problems.map((line) => `  - ${line}`).join('\n')}`);

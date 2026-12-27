@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { ArrowLeft, Download, ImageOff, Palette, Save, Upload } from 'lucide-react';
+import { StudioAddressPanel } from './StudioAddressPanel';
 import { apiService } from '../../services/apiService';
 import { applyBranding, formatMoney, useBranding } from '../../branding/branding';
 import type { Branding } from '../../types';
@@ -177,6 +178,8 @@ export const BrandingPanel: React.FC<BrandingPanelProps> = ({ onBack }) => {
 
         <button className="btn-primary" type="submit" disabled={isSaving}><Save size={16} /><span>Save branding</span></button>
       </form>
+
+      <StudioAddressPanel />
 
       <div style={{ borderTop: '1px solid var(--border-subtle)', marginTop: '1.5rem', paddingTop: '1.5rem', maxWidth: '720px' }}>
         <h3 style={{ marginBottom: '0.25rem' }}>Your studio’s data</h3>
