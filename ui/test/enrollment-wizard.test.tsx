@@ -152,13 +152,16 @@ describe('the four steps', () => {
     const save = screen.getByRole('button', { name: /save enrollment/i });
     expect(save).toBeDisabled();
     await sign('jordan miller');
+    await userEvent.click(screen.getByLabelText(/email me tips in my first month/i));
+    await userEvent.click(screen.getByLabelText(/text me reminders/i));
     await userEvent.click(save);
 
     expect(submit).toHaveBeenCalledWith({
       name: 'Jordan Miller', email: 'jordan@example.com', phone: '555-0101', planId: 'Basic', startDate: '2027-01-31', dateOfBirth: dobForAge(30),
       password: 'long-enough-password', channel: 'WEB',
       parqResponses: { heartCondition: false, chestPain: false, medicalAdvice: false, boneOrJointCondition: false },
-      waiverAccepted: true, contractAccepted: true, signerName: 'jordan miller', waiverVersion: 'v9'
+      waiverAccepted: true, contractAccepted: true, signerName: 'jordan miller', waiverVersion: 'v9',
+      contactPreferences: { tips: true, sms: true }
     });
     expect(onCompleted).toHaveBeenCalledWith(saved);
     expect(await screen.findByText(`Thanks, ${saved.member.name}.`)).toBeInTheDocument();

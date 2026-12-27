@@ -176,6 +176,7 @@ describe('staff invitations', () => {
   beforeEach(() => {
     vi.spyOn(apiService, 'getPlanSummary').mockResolvedValue(makePlanSummary());
     vi.spyOn(apiService, 'getStaffAccounts').mockResolvedValue([]);
+    vi.spyOn(apiService, 'getStudioMessages').mockResolvedValue({ email: false, sms: false, messages: [] });
   });
 
   const inviteForm = () => within(screen.getByRole('heading', { name: 'Invite someone' }).closest('form') as HTMLElement);
@@ -195,6 +196,7 @@ describe('staff invitations', () => {
     expect(invite).toHaveBeenCalledWith({ email: 'coach@lotus.test', role: 'franchise-owner' });
     const link = await screen.findByLabelText('Invitation link for coach@lotus.test');
     expect(link).toHaveValue(`${window.location.origin}/t/lotus/invite/${TOKEN}`);
+    expect(screen.queryByText(/We emailed this link/)).not.toBeInTheDocument();
     await userEvent.click(link);
     expect((link as HTMLInputElement).selectionEnd).toBe((link as HTMLInputElement).value.length);
     expect(inviteForm().getByLabelText('Email')).toHaveValue('');

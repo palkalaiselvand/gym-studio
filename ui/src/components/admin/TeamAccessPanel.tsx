@@ -5,6 +5,7 @@ import type { StaffAccount, StaffAccountUpdate, StudioLocation } from '../../typ
 import { SeatUsage } from './SeatUsage';
 import { LocationChoice, StaffLocations } from './StaffLocations';
 import { StaffInvites } from './StaffInvites';
+import { StudioMessagesPanel } from './StudioMessagesPanel';
 
 interface TeamAccessPanelProps {
   onBack: () => void;
@@ -101,6 +102,8 @@ export const TeamAccessPanel: React.FC<TeamAccessPanelProps> = ({ onBack }) => {
       {!isLoading && <SeatUsage activeAccounts={accounts.filter((account) => account.active).length + openInvites} />}
 
       <StaffInvites onCountChange={setOpenInvites} />
+
+      <StudioMessagesPanel />
 
       <form onSubmit={createAccount} className="login-form" style={{ maxWidth: '720px', marginBottom: '1.5rem' }}>
         <h3>Create a staff account</h3>

@@ -69,6 +69,7 @@ const ROUTES: Record<string, string> = {
   'POST /api/payments/autopay/confirm': '404 for A\'s subscription',
   'DELETE /api/payments/autopay': '404 for A\'s member',
   'POST /api/payments/:id/refund': '404 for A\'s payment',
+  'GET /api/notifications': 'B\'s own messages only',
   'PUT /api/setup': 'saves B\'s checklist only',
   'GET /api/auth/me': 'session: answers for the session\'s own tenant (session-tenant.test.ts)',
   'POST /api/auth/logout': 'session: ends the session in its own tenant (session-tenant.test.ts)',
@@ -707,6 +708,17 @@ function isolationCases(): void {
     expect((await aAdmin.get('/api/payments/settings')).body.data.connected).toBe(true);
     expect((await aAdmin.delete('/api/payments/settings')).status).toBe(200);
     vi.restoreAllMocks();
+  });
+
+  it('keeps each studio\'s messages to itself', async () => {
+    const id = `MSG-ISOLATION-${randomBytes(4).toString('hex')}`;
+    await repos.notifications.insert(server.ctx, {
+      id, channel: 'email', to: 'a-member@example.test', template: 'renewal-due', subject: 'A only', status: 'sent',
+      attempts: 1, memberId: aMember.memberId, createdAt: new Date().toISOString(), sendAfter: new Date().toISOString(),
+      sentAt: new Date().toISOString(), error: null, body: 'A only', dedupeKey: `isolation:${id}`
+    });
+    expect((await aAdmin.get('/api/notifications')).body.data.messages.map(({ id }: { id: string }) => id)).toContain(id);
+    expect((await bAdmin.get('/api/notifications')).body.data.messages.map(({ id }: { id: string }) => id)).not.toContain(id);
   });
 
   it('refuses A\'s access pass to B\'s staff', async () => {

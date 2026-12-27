@@ -46,7 +46,8 @@ describe('platform diagnostics', () => {
     expect(response.body.data.jobs).toEqual([
       { name: 'membership-lifecycle', lastRun: expect.objectContaining({ outcome: 'succeeded' }), lastSucceededAt: expect.any(String), isHealthy: true },
       { name: 'demo-purge', lastRun: expect.objectContaining({ outcome: 'succeeded' }), lastSucceededAt: expect.any(String), isHealthy: true },
-      { name: 'housekeeping', lastRun: expect.objectContaining({ outcome: 'succeeded' }), lastSucceededAt: expect.any(String), isHealthy: true }
+      { name: 'housekeeping', lastRun: expect.objectContaining({ outcome: 'succeeded' }), lastSucceededAt: expect.any(String), isHealthy: true },
+      { name: 'notifications', lastRun: expect.objectContaining({ outcome: 'succeeded' }), lastSucceededAt: expect.any(String), isHealthy: true }
     ]);
   });
 
@@ -57,7 +58,7 @@ describe('platform diagnostics', () => {
     silenceConsole();
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11 * 60_000 });
     const jobs = (await platform.get(PATH)).body.data.jobs;
-    expect(jobs.map((job: { isHealthy: boolean }) => job.isHealthy)).toEqual([false, false, false]);
+    expect(jobs.map((job: { isHealthy: boolean }) => job.isHealthy)).toEqual([false, false, false, false]);
     expect(jobs[0].lastRun.outcome).toBe('failed');
     await server.sql('TRUNCATE job_runs');
     expect((await platform.get(PATH)).body.data.jobs[1]).toEqual({ name: 'demo-purge', lastRun: null, lastSucceededAt: null, isHealthy: false });

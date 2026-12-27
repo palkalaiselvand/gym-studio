@@ -1,7 +1,7 @@
 // What the platform's operators see of the service itself (milestone 6.6): the scheduled jobs' last runs and the
 // database schema's version. Platform records: no tenant data, and never an error's text, which may quote a record.
 
-export const JOB_NAMES = ['membership-lifecycle', 'demo-purge', 'housekeeping'] as const;
+export const JOB_NAMES = ['membership-lifecycle', 'demo-purge', 'housekeeping', 'notifications'] as const;
 export type JobName = (typeof JOB_NAMES)[number];
 
 export interface JobRun {

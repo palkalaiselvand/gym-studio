@@ -524,11 +524,16 @@ router.patch('/:id/duplicate-review', requireAuth, requireRoles('admin', 'staff'
 /** The record after a member's own edit of their phone and emergency contact. */
 function selfServiceEdit(req: Request, current: Member): Member {
   // Named before anything is checked, so a member learns what they may change rather than how to format it.
-  if (Object.keys(req.body ?? {}).some((key) => !['phone', 'emergencyContact'].includes(key))) {
-    throw new HttpError(403, 'Members may only update their phone and emergency contact');
+  if (Object.keys(req.body ?? {}).some((key) => !['phone', 'emergencyContact', 'contactPreferences'].includes(key))) {
+    throw new HttpError(403, 'Members may only update their phone, emergency contact, and message choices');
   }
-  const { phone = current.phone, emergencyContact } = readBody(req, selfServiceEditSchema);
-  return { ...current, phone, emergencyContact: { ...current.emergencyContact, ...emergencyContact } };
+  const { phone = current.phone, emergencyContact, contactPreferences } = readBody(req, selfServiceEditSchema);
+  return {
+    ...current,
+    phone,
+    emergencyContact: { ...current.emergencyContact, ...emergencyContact },
+    ...(contactPreferences ? { contactPreferences: { ...contactPreferences, updatedAt: new Date().toISOString() } } : {})
+  };
 }
 
 const STATUS_ACTION = 'Change that status with its own action: pause, resume, cancel, activate, or renew';

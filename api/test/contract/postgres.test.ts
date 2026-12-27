@@ -374,7 +374,7 @@ if (!url) {
       expect(tenantOwned.map((table) => table.name)).toEqual([
         'access_passes', 'class_bookings', 'class_substitutions', 'class_waitlist', 'classes', 'enrollments', 'facility_assets',
         'hygiene_areas', 'hygiene_logs', 'instructors', 'locations', 'loyalty_entries', 'maintenance_schedules', 'maintenance_tickets', 'member_payments', 'members',
-        'network_agreements', 'network_visits', 'orientation_requests', 'perk_coupons', 'perks', 'pt_credit_entries', 'pt_sessions', 'recovery_bookings', 'recovery_services',
+        'network_agreements', 'network_visits', 'notifications', 'orientation_requests', 'perk_coupons', 'perks', 'pt_credit_entries', 'pt_sessions', 'recovery_bookings', 'recovery_services',
         'referral_codes', 'referrals', 'roaming_rules', 'rooms', 'tenant_invites', 'tenant_sessions',
         'tenant_settings', 'tenant_users'
       ]);

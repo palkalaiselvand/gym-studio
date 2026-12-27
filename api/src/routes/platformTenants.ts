@@ -15,6 +15,7 @@ import type { CreatedTenant, PlatformAuditAction, PlatformTenant, TenantMetrics,
 import { tenantExport } from '../application/export.js';
 import { deletableAfter, TRANSITIONS } from '../application/lifecycle.js';
 import { windowStart } from '../application/operations.js';
+import { emailInvite } from '../application/notifications/service.js';
 
 const router = Router();
 const HOUR = 60 * 60_000;
@@ -115,7 +116,7 @@ router.post('/', platformAction({
   const ctx = systemContext(PROCESS, id);
   const country = COUNTRIES.find(({ code }) => code === location.countryCode)!;
   const { token, invite } = newInvite(ownerEmail, 'admin', actor.id);
-  return unitOfWork().run(ctx, async (repos) => {
+  const created = await unitOfWork().run(ctx, async (repos) => {
     if (await repos.tenants.findBySlug(slug)) throw new HttpError(409, 'Another studio already uses that address');
     const now = new Date().toISOString();
     const tenant: TenantRecord = { id, slug, name, status: 'active', isDemo: false, planCode, overrides, createdAt: now };
@@ -131,6 +132,7 @@ router.post('/', platformAction({
     await succeeded(repos, { tenantId: id, details: { planCode } });
     return { tenant: await describeTenant(tenant, repos), invite: issuedInvite(invite, slug, token) };
   });
+  return { ...created, invite: { ...created.invite, emailed: await emailInvite(ctx, created.invite, name) } };
 }));
 
 // A lower limit never removes anything: what the tenant has stays, and only adding more is refused.

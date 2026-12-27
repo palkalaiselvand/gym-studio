@@ -28,6 +28,7 @@ import type {
   AutopayCheckout,
   AutopayConfirmation,
   PaymentRefundRequest,
+  StudioMessages,
   PaymentCheckout,
   PaymentCheckoutRequest,
   PaymentConfirmation,
@@ -551,6 +552,8 @@ export const apiService = {
   confirmAutopay: async (confirmation: AutopayConfirmation): Promise<Member> => readResponse<Member>(await apiFetch('/payments/autopay/confirm', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(confirmation), signal: AbortSignal.timeout(15_000)
   })),
+  /** Whether email and SMS are set up, and the studio's latest messages (admins). */
+  getStudioMessages: (): Promise<StudioMessages> => getJson('/notifications'),
   /** A member's online payments, newest first (staff). */
   getMemberPayments: (memberId: string): Promise<MemberPayment[]> => getJson(`/payments?memberId=${encodeURIComponent(memberId)}`),
   /** Asks Razorpay for the refund, which can take a few seconds (admins). */

@@ -50,6 +50,7 @@ describe('admin data export', () => {
       'members',
       'networkAgreements',
       'networkVisits',
+      'notifications',
       'orientationRequests',
       'perkCoupons',
       'perks',

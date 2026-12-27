@@ -39,6 +39,7 @@ Each list holds the records as the API returns them elsewhere (`contract/api-con
 | `waiver` | The studio's own waiver text and version, when the studio set one |
 | `roamingRules`, `networkVisits`, `networkAgreements` | Roaming rules, the usage ledger, and the studio's copies of its agreements with other studios (#75). A partner's member appears only by reference. |
 | `memberPayments` | Online payments through the studio's Razorpay account (Phase 7): member, purpose, months, amount in rupees, status, and Razorpay's order and payment ids, with each refund (amount, state, reason, and the months it took back). Kept after a member is deleted. |
+| `notifications` | Messages to members and staff (#77): channel, address, template, subject, state, attempts, and when it went. The text is kept for sending and exported; an invitation's text never holds its link. |
 | `orientationRequests` | Orientation requests |
 | `userAccounts` | Staff and member sign-ins: id, email, role, member, studio, assigned locations (#76), active, created. Never a password hash. |
 
@@ -60,6 +61,7 @@ exported.
 
 | Version | Change |
 | --- | --- |
+| 2 (messages) | Same version, more keys: `notifications`; members may carry `contactPreferences`. |
 | 2 (online payments) | Same version, more keys: `memberPayments`; members may carry `membership.lastOnlinePayment`; `excluded` names the payment account keys. |
 | 2 (feature depth) | Same version, more keys: the collections of #72–#76 above; members may carry `homeLocationId`, and accounts `locationIds`. |
 | 2 (6.6) | Adds `format` and `tenant`; `studios` (the profile merged with the main location and classes) is replaced by `studioProfile`, `locations`, and `classes`; adds `setupProgress`. |

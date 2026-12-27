@@ -842,6 +842,21 @@ ${tenantOwned('member_payments')}
 ALTER TABLE member_payments FORCE ROW LEVEL SECURITY;
 `;
 
+// Outgoing messages (#77): one row per message, its dedupe key unique so a reminder is never queued twice. A message
+// names its member but keeps no reference to it.
+const NOTIFICATIONS = `
+CREATE TABLE notifications (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX notifications_dedupe_key ON notifications (tenant_id, (data->>'dedupeKey'));
+CREATE INDEX notifications_status_idx ON notifications (tenant_id, (data->>'status'));
+${tenantOwned('notifications')}
+ALTER TABLE notifications FORCE ROW LEVEL SECURITY;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -865,5 +880,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 19, name: 'loyalty points, perk coupons, and referrals', sql: LOYALTY },
   { version: 20, name: 'recovery bookings and personal-training credits', sql: OFFERINGS },
   { version: 21, name: 'roaming rules, usage ledger, and network agreements', sql: NETWORK },
-  { version: 22, name: 'member payments', sql: MEMBER_PAYMENTS }
+  { version: 22, name: 'member payments', sql: MEMBER_PAYMENTS },
+  { version: 23, name: 'notifications', sql: NOTIFICATIONS }
 ];

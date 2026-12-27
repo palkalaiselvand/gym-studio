@@ -121,6 +121,21 @@ The user asked for every pending item except payments and sign-in. One pull requ
 - `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API at 04:39 UTC.
 - Not run here: the Docker images, and the screens in a real browser.
 
+## Scope note (2026-12-27: email and text messages, #77)
+
+On 2026-12-27 the user asked for every pending item except payment integration and sign-in. This is the third pull request of that set. Migration 23 adds `notifications`. `ApiContractVersion` is now `3.7` (additions only: `Member.contactPreferences`, `ContactPreferences`, `NotificationTemplate`, `StudioNotification`, `StudioMessages`, `EnrollmentSubmission.contactPreferences`, `IssuedInvite.emailed`, and the `notifications` job).
+
+- **Off until set up:** email (`EMAIL_TRANSPORT=smtp` with `EMAIL_FROM` and `SMTP_URL`) and text messages (`SMS_TRANSPORT=webhook` with `SMS_WEBHOOK_URL`) are each off by default; `log` writes a line instead of sending, for trials. No provider is chosen yet. Indian SMS needs a DLT-registered sender id and templates first.
+- **What goes out:** a staff invitation by email as soon as it is made (the link is still shown once to the admin, and the saved copy of the message does not keep it); first-month tips on days 1, 7 and 30 for members who chose them; a reminder 2 days before a pause ends and 7 days before a membership ends without automatic renewal or a requested cancellation. Messages are planned once a day per member, deduplicated, and retried up to 5 times, 15 minutes apart. Demo and inactive studios send nothing.
+- **Consent:** joining offers two unticked boxes (tips; texts as well as email). Reminders are on unless the member turns them off on their own page, under "Messages from the studio". Staff cannot change a member's choices.
+- **Admins** see under Team access whether email and text messages are on, and the latest 100 messages with their state (not their text). Each studio's messages are in its export.
+- **Not covered:** password-reset and demo sign-in emails (sign-in is out of this set), marketing messages, WhatsApp, an unsubscribe link in email (members change choices in the app), bounce handling, and per-studio sender addresses. Not tested against a real mail server or SMS gateway: none was available.
+
+### Verification (2026-12-27, messages)
+- API: 52 files, 1,294 passed, 100% on all four metrics (PostgreSQL 16). UI: 31 files, 448 passed, 100%. `npm run build`, UI lint (no new warnings), and both test type-checks pass.
+- `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API (dev seed, `--api-only`, `EMAIL_TRANSPORT=log`, `SMS_TRANSPORT=log`) at 05:08 UTC; the job logged a renewal reminder with the address masked and no text.
+- Not run here: a real SMTP server or SMS gateway, the Docker images, and the screens in a real browser.
+
 ## Scope note (2026-12-27: refunds of online payments, Phase 7)
 
 The user asked for the next Phase 7 item after automatic renewal merged. One pull request, no migration (refunds live on the payment record). `ApiContractVersion` is now `3.6` (additions only: `MemberPayment.refunds`, `MemberPaymentRefund`, `PaymentRefundRequest`).

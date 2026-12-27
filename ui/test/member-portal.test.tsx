@@ -70,8 +70,22 @@ describe('profile tab', () => {
     expect(screen.getByText('No recent studio visits recorded yet.')).toBeInTheDocument();
   });
 
+  it('saves the member\'s message choices and reports failures', async () => {
+    const onUpdateMember = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Tips must be true or false')).mockRejectedValueOnce('boom');
+    const { props } = renderPortal(makeMember(), { onUpdateMember });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      await userEvent.click(screen.getByLabelText('Send me tips in my first month'));
+      await userEvent.click(screen.getByRole('button', { name: 'Save message choices' }));
+      await userEvent.click(screen.getByLabelText('Send me tips in my first month'));
+    }
+    expect(onUpdateMember).toHaveBeenCalledWith('MEM-T1', { contactPreferences: { reminders: true, tips: true, sms: false } });
+    expect(props.onToast).toHaveBeenCalledWith('Message choices saved', 'The studio will send you only what you chose.', 'success');
+    expect(props.onToast).toHaveBeenCalledWith('Message choices not saved', 'Tips must be true or false', 'error');
+    expect(props.onToast).toHaveBeenCalledWith('Message choices not saved', 'Your choices could not be saved.', 'error');
+  });
+
   it('saves profile edits and reports failures', async () => {
-    const onUpdateMember = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Members may only update their phone and emergency contact')).mockRejectedValueOnce('boom');
+    const onUpdateMember = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('Members may only update their phone, emergency contact, and message choices')).mockRejectedValueOnce('boom');
     const { props } = renderPortal(makeMember(), { onUpdateMember });
     for (let attempt = 0; attempt < 3; attempt += 1) {
       await userEvent.click(screen.getByRole('button', { name: /edit profile/i }));
@@ -79,7 +93,7 @@ describe('profile tab', () => {
     }
     expect(onUpdateMember).toHaveBeenCalledWith('MEM-T1', expect.objectContaining({ phone: '555-0100' }));
     await waitFor(() => expect(props.onToast).toHaveBeenCalledWith('Profile Updated', expect.any(String), 'success'));
-    expect(props.onToast).toHaveBeenCalledWith('Profile update failed', 'Members may only update their phone and emergency contact', 'error');
+    expect(props.onToast).toHaveBeenCalledWith('Profile update failed', 'Members may only update their phone, emergency contact, and message choices', 'error');
     await waitFor(() => expect(props.onToast).toHaveBeenLastCalledWith('Profile update failed', 'Your changes could not be saved.', 'error'));
     await userEvent.click(screen.getByRole('button', { name: /edit profile/i }));
     await userEvent.click(within(document.querySelector('.modal-dialog') as HTMLElement).getByRole('button', { name: 'Cancel' }));
