@@ -363,3 +363,10 @@ describe('network', () => {
     expect(screen.queryByText('You have no partner studios yet.')).not.toBeInTheDocument();
   });
 });
+
+describe('days left', () => {
+  it('says one day in the singular, counted on the calendar', () => {
+    renderDashboard({ members: [makeMember({ id: 'M-IVY', name: 'Ivy Tomorrow', email: 'ivy@example.com', phone: '555-9999' }, { endDate: daysFromToday(1) })] });
+    expect(within(row('Ivy Tomorrow')).getByText('1 day left')).toBeInTheDocument();
+  });
+});

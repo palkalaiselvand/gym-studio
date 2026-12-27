@@ -21,6 +21,14 @@ export function localToday(now = new Date()): string {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 }
 
+/**
+ * Whole calendar days from today to a yyyy-mm-dd date: 0 on the date itself, negative once it has passed. Both are
+ * calendar dates, so the answer is the same all day, whatever the hour or the browser's time zone.
+ */
+export function daysUntil(dateText: string, today = localToday()): number {
+  return Math.round((Date.parse(`${dateText}T00:00:00.000Z`) - Date.parse(`${today}T00:00:00.000Z`)) / 86_400_000);
+}
+
 /** Gym Studio is sold in India: dates and times read the Indian way, such as "29 Dec 2026, 4:05 pm". */
 export const LOCALE = 'en-IN';
 

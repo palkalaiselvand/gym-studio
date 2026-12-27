@@ -39,7 +39,7 @@ import platformDemosRouter from './routes/platformDemos.js';
 import platformDiagnosticsRouter from './routes/platformDiagnostics.js';
 import { log } from './logger.js';
 import { configOrExit, connect } from './runtime.js';
-import { runScheduledJobs } from './scheduled-jobs.js';
+import { scheduledJobsTick } from './scheduled-jobs.js';
 
 const config = configOrExit('server');
 const app = express();
@@ -120,8 +120,8 @@ async function startServer() {
     connect(config);
     await initializeData({ runMigrations: config.runMigrations });
     if (config.runScheduledJobs) {
-      await runScheduledJobs();
-      const jobsTimer = setInterval(() => { void runScheduledJobs(); }, 60_000);
+      await scheduledJobsTick();
+      const jobsTimer = setInterval(() => { void scheduledJobsTick(); }, 60_000);
       jobsTimer.unref();
     }
 

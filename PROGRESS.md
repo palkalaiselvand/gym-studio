@@ -121,6 +121,13 @@ The user asked for every pending item except payments and sign-in. One pull requ
 - `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API at 04:39 UTC.
 - Not run here: the Docker images, and the screens in a real browser.
 
+## Scope note (2026-12-27: fixes from the code review)
+
+Two bugs found in the 2026-12-27 review, each with tests:
+
+- **Scheduled jobs could overlap.** The API and the worker started a run every minute whether or not the last one had finished. A run longer than a minute (many studios, a slow mail server) ran beside the next, and two message deliveries at once could send a member the same email or text twice. `scheduledJobsTick` now skips a minute while a run is still going, and logs it.
+- **The admin dashboard counted days on the clock, not the calendar.** "Days left" and "Expiring < 30 days" compared a membership's end date (read as midnight UTC) with the browser's current time. In India, before 5:30 in the morning a membership ending today showed "1 days left", and after it the "expiring soon" count and filter left out memberships ending today. Both now count calendar days from the studio's local today (`daysUntil`), and one day reads "1 day left".
+
 ## Scope note (2026-12-27: README and onboarding guide)
 
 Documents only. `README.md` now covers the whole repository: what the product does, who uses it, quick start, layout, architecture, settings, tests and CI, deployment, the API by area, security, and what is left. `docs/onboarding.html` is a self-contained guide (no outside files; open it in a browser) with a track for maintainers (developer, operator) and one for users (platform admin and sales, studio admin, staff and franchise owner, member), with checklists that remember progress in the browser and a search. Update it with any change that alters what a person sees or does.

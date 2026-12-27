@@ -2,6 +2,7 @@ import React from 'react';
 import { useBranding } from '../../branding/branding';
 import { Users, UserCheck, DollarSign, Clock, AlertCircle, PauseCircle, HeartHandshake, CalendarX2 } from 'lucide-react';
 import type { Member } from '../../types';
+import { daysUntil } from '../../utils/dates';
 
 interface StatsOverviewProps {
   members: Member[];
@@ -17,14 +18,10 @@ export const StatsOverview: React.FC<StatsOverviewProps> = ({ members }) => {
   const monthlyRevenue = activeMembers.reduce((sum, m) => sum + (m.membership.pricePerMonth || 0), 0);
 
   // Expiring soon (within next 30 days)
-  const now = new Date();
-  const thirtyDaysLater = new Date();
-  thirtyDaysLater.setDate(now.getDate() + 30);
-
   const expiringSoonCount = members.filter((m) => {
     if (m.membership.status !== 'active') return false;
-    const end = new Date(m.membership.endDate);
-    return end >= now && end <= thirtyDaysLater;
+    const daysLeft = daysUntil(m.membership.endDate);
+    return daysLeft >= 0 && daysLeft <= 30;
   }).length;
 
   // Overdue payments count

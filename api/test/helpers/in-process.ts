@@ -24,7 +24,7 @@ export interface InProcessServer {
    */
   sql(text: string, params?: unknown[]): Promise<Record<string, unknown>[]>;
   /** Runs the callback that server.ts schedules every 60 s for membership lifecycle reconciliation. */
-  runLifecycleTick(): void;
+  runLifecycleTick(): Promise<void>;
 }
 
 let started: Promise<InProcessServer> | null = null;
@@ -60,7 +60,8 @@ async function start(): Promise<InProcessServer> {
     repos: getPersistence().repositories,
     ctx: systemContext('test'),
     sql: (text, params = []) => runSql(schema, text, params),
-    runLifecycleTick: () => tick()
+    // A run still going would make this one skip, so it waits for that run first.
+    runLifecycleTick: async () => { await (await import('../../src/scheduled-jobs.js')).scheduledJobsIdle(); tick(); }
   };
 }
 

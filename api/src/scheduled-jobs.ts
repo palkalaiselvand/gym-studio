@@ -37,6 +37,24 @@ async function recordRun(name: JobName, job: () => Promise<unknown>): Promise<vo
   }
 }
 
+let running: Promise<void> | null = null;
+
+/**
+ * One minute's run, unless the last one is still going (many studios, a slow mail server): two runs at once could
+ * send a member the same message twice. The skipped minute is logged.
+ */
+export function scheduledJobsTick(): Promise<void> {
+  if (running) {
+    log.warn('The scheduled jobs are still running from the last minute, so this minute is skipped');
+    return running;
+  }
+  running = runScheduledJobs().finally(() => { running = null; });
+  return running;
+}
+
+/** Settles once no run is going. */
+export const scheduledJobsIdle = (): Promise<void> => running ?? Promise.resolve();
+
 export async function runScheduledJobs(now = new Date()): Promise<void> {
   await runJob('membership-lifecycle', () => processMembershipLifecycle());
   await runJob('demo-purge', () => purgeExpiredDemos(repositories(), unitOfWork(), now));
