@@ -121,6 +121,10 @@ The user asked for every pending item except payments and sign-in. One pull requ
 - `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API at 04:39 UTC.
 - Not run here: the Docker images, and the screens in a real browser.
 
+## Scope note (2026-12-27: README and onboarding guide)
+
+Documents only. `README.md` now covers the whole repository: what the product does, who uses it, quick start, layout, architecture, settings, tests and CI, deployment, the API by area, security, and what is left. `docs/onboarding.html` is a self-contained guide (no outside files; open it in a browser) with a track for maintainers (developer, operator) and one for users (platform admin and sales, studio admin, staff and franchise owner, member), with checklists that remember progress in the browser and a search. Update it with any change that alters what a person sees or does.
+
 ## Scope note (2026-12-27: exit drills, isolation review, and decisions for the owner)
 
 The last pull request of the 2026-12-27 set. Documents and a script; no change to the application.
