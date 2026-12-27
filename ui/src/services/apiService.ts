@@ -27,6 +27,7 @@ import type {
   MemberPayment,
   AutopayCheckout,
   AutopayConfirmation,
+  PaymentRefundRequest,
   PaymentCheckout,
   PaymentCheckoutRequest,
   PaymentConfirmation,
@@ -550,6 +551,13 @@ export const apiService = {
   confirmAutopay: async (confirmation: AutopayConfirmation): Promise<Member> => readResponse<Member>(await apiFetch('/payments/autopay/confirm', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(confirmation), signal: AbortSignal.timeout(15_000)
   })),
+  /** A member's online payments, newest first (staff). */
+  getMemberPayments: (memberId: string): Promise<MemberPayment[]> => getJson(`/payments?memberId=${encodeURIComponent(memberId)}`),
+  /** Asks Razorpay for the refund, which can take a few seconds (admins). */
+  refundPayment: async (paymentId: string, request: PaymentRefundRequest): Promise<{ payment: MemberPayment; member: Member | null }> =>
+    readResponse<{ payment: MemberPayment; member: Member | null }>(await apiFetch(`/payments/${encodeURIComponent(paymentId)}/refund`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal: AbortSignal.timeout(15_000)
+    })),
   /** Members turn off their own; staff name the member. */
   stopAutopay: async (memberId?: string): Promise<Member> => readResponse<Member>(await apiFetch(
     memberId ? `/payments/autopay?memberId=${encodeURIComponent(memberId)}` : '/payments/autopay',

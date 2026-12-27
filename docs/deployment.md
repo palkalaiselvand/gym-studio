@@ -41,7 +41,7 @@ The API, worker, and migration step read the same environment variables (`api/.e
 
 Each studio's Razorpay dashboard sends webhooks to `https://<API address>/api/public/t/{slug}/payments/razorpay/webhook`
 (the admin screen shows the exact address); the API must be reachable from the internet at that address. Select the
-events `order.paid`, `payment.captured`, `payment.failed`, and every `subscription.*` event; automatic monthly renewal
+events `order.paid`, `payment.captured`, `payment.failed`, every `subscription.*` event, and every `refund.*` event; automatic monthly renewal
 needs Razorpay to turn on Subscriptions for the studio's account, and renews a membership only when its webhook arrives.
 
 ## Database roles

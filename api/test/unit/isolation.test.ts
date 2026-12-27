@@ -68,6 +68,7 @@ const ROUTES: Record<string, string> = {
   'POST /api/payments/autopay': 'subscribes on B\'s account only (autopay.test.ts covers the rest)',
   'POST /api/payments/autopay/confirm': '404 for A\'s subscription',
   'DELETE /api/payments/autopay': '404 for A\'s member',
+  'POST /api/payments/:id/refund': '404 for A\'s payment',
   'PUT /api/setup': 'saves B\'s checklist only',
   'GET /api/auth/me': 'session: answers for the session\'s own tenant (session-tenant.test.ts)',
   'POST /api/auth/logout': 'session: ends the session in its own tenant (session-tenant.test.ts)',
@@ -690,6 +691,17 @@ function isolationCases(): void {
     expect(aAfter.endDate).toBe(aEndDate);
     expect(aAfter.autopay?.status).toBe('created');
     expect((await aMember.client.delete('/api/payments/autopay')).status).toBe(200);
+    // A's paid payment is not B's to refund, and B's refund events never touch it.
+    await repos.memberPayments.save(server.ctx, { ...(await repos.memberPayments.findById(server.ctx, aOrder.paymentId))!, status: 'paid', providerPaymentId: 'pay_a_paid' });
+    vi.spyOn(razorpay, 'refundPayment').mockResolvedValue({ id: 'rfnd_b', payment_id: 'pay_a_paid', amount: 100, status: 'processed' });
+    expect((await bAdmin.post(`/api/payments/${aOrder.paymentId}/refund`, { reason: 'Not B\'s payment' })).status).toBe(404);
+    const refundEvent = JSON.stringify({ event: 'refund.processed', payload: { refund: { entity: { id: 'rfnd_b', payment_id: 'pay_a_paid', amount: 100, status: 'processed' } } } });
+    await fetch(`${server.baseUrl}${B}/payments/razorpay/webhook`, {
+      method: 'POST', body: refundEvent,
+      headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': createHmac('sha256', 'rzp_test_TenantB01-hook').update(refundEvent).digest('hex') }
+    });
+    expect((await repos.memberPayments.findById(server.ctx, aOrder.paymentId))!.refunds).toBeUndefined();
+    expect(razorpay.refundPayment).not.toHaveBeenCalled();
 
     expect((await bAdmin.delete('/api/payments/settings')).status).toBe(200);
     expect((await aAdmin.get('/api/payments/settings')).body.data.connected).toBe(true);

@@ -9,7 +9,7 @@ import { memberForViewer } from '../application/member-view.js';
 import { repositories, unitOfWork, type Repositories } from '../application/persistence.js';
 import type { TenantContext } from '../application/tenancy.js';
 import { reconcileMemberLifecycle } from '../membership.js';
-import { razorpay, RazorpayAuthError } from '../application/payments/razorpay.js';
+import { razorpay, RazorpayAuthError, RazorpayUnavailableError } from '../application/payments/razorpay.js';
 import { seal, secretsKey } from '../application/payments/secrets.js';
 import {
   applyAutopayStatus, applySubscriptionCharge, autopayCharging, autopayOpen, autopayStopped, AUTOPAY_CYCLES, cancelAtRazorpay,
@@ -17,12 +17,14 @@ import {
 } from '../application/payments/autopay.js';
 import { applyPayment, findByOrder, gatewayKeys, gatewayStatus, markFailed, modeOf } from '../application/payments/service.js';
 import { HttpError, respondToError } from '../http/errors.js';
-import { readBody, readQuery } from '../http/request.js';
+import { pathId, readBody, readQuery } from '../http/request.js';
 import {
-  autopayConfirmationSchema, autopayStopQuery, paymentCheckoutSchema, paymentConfirmationSchema, paymentConnectSchema, paymentListQuery
+  autopayConfirmationSchema, autopayStopQuery, paymentCheckoutSchema, paymentConfirmationSchema, paymentConnectSchema, paymentListQuery,
+  paymentRefundSchema
 } from '../http/schemas.js';
+import { applyRefundEvent, newRefundId, recordRefund, refundable } from '../application/payments/refunds.js';
 import { log } from '../logger.js';
-import type { AutopayCheckout, Member, MemberPayment, MembershipAutopayStatus, PaymentCheckout, PaymentOptions } from '../types.js';
+import type { AutopayCheckout, Member, MemberPayment, MemberPaymentRefund, MembershipAutopayStatus, PaymentCheckout, PaymentOptions } from '../types.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -115,7 +117,11 @@ router.get('/', async (req: Request, res: Response) => {
     if (!memberId) throw new HttpError(400, 'Choose a member by id');
     const payments = (await repositories().memberPayments.list(tenantContext(req)))
       .filter((payment) => payment.memberId === memberId)
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+      // Members see their refunds, not which staff account asked for them.
+      .map((payment) => user.role === 'member' && payment.refunds
+        ? { ...payment, refunds: payment.refunds.map(({ requestedBy: _requestedBy, ...refund }) => refund) }
+        : payment);
     res.json({ success: true, data: payments });
   } catch (error) {
     respondToError(req, res, error, 'The payments could not be loaded');
@@ -338,7 +344,53 @@ router.delete('/autopay', requireRoles('member', 'admin', 'staff'), async (req: 
   }
 });
 
+// POST /api/payments/:id/refund - Gives back all or part of an online payment through Razorpay (admins). A full
+// refund can also take back the months the payment paid for. The money reaches the member in Razorpay's own time.
+router.post('/:id/refund', requireRoles('admin'), async (req: Request, res: Response) => {
+  try {
+    const id = pathId(req);
+    const { amount: asked, reason, takeBackMonths } = readBody(req, paymentRefundSchema);
+    const ctx = tenantContext(req);
+    const repos = repositories();
+    const payment = await repos.memberPayments.findById(ctx, id);
+    if (!payment) throw new HttpError(404, 'Payment not found');
+    if (payment.status !== 'paid' || !payment.providerPaymentId) throw new HttpError(409, 'Only a paid payment can be refunded');
+    const keys = await gatewayKeys(ctx, repos);
+    if (!keys) throw new HttpError(409, NOT_CONNECTED);
+    const left = refundable(payment);
+    if (left < 1) throw new HttpError(409, 'This payment has already been refunded in full');
+    const amount = asked ?? left;
+    if (amount > left) throw new HttpError(400, `You can refund up to ₹${left.toLocaleString('en-IN')} of this payment`);
+    if (takeBackMonths && amount !== payment.amount) throw new HttpError(400, 'Only a full refund can take back the months it paid for');
+    const refundId = newRefundId();
+    let refunded;
+    try {
+      refunded = await razorpay.refundPayment(keys, payment.providerPaymentId, {
+        amount: amount * 100, receipt: refundId, notes: { paymentId: payment.id, memberId: payment.memberId }
+      });
+    } catch (error) {
+      log.warn('A Razorpay refund was not made', { reason: (error as Error).message });
+      if (error instanceof RazorpayUnavailableError && error.status === 400) {
+        throw new HttpError(409, 'Razorpay refused the refund. Check the payment and your account balance in the Razorpay dashboard');
+      }
+      throw new HttpError(502, UNREACHABLE);
+    }
+    const refund: MemberPaymentRefund = {
+      id: refundId, providerRefundId: refunded.id, amount, status: refunded.status === 'processed' ? 'processed' : 'pending', reason,
+      requestedBy: req.authUser!.id, createdAt: new Date().toISOString(), ...(takeBackMonths ? { monthsTakenBack: payment.months } : {})
+    };
+    const saved = await recordRefund(ctx, payment.id, refund);
+    res.status(201).json({ success: true, data: saved });
+  } catch (error) {
+    respondToError(req, res, error, 'The refund could not be made');
+  }
+});
+
 interface WebhookEntity { id?: unknown; order_id?: unknown; amount?: unknown; status?: unknown }
+
+interface RefundEntity { id?: unknown; payment_id?: unknown; amount?: unknown; status?: unknown; receipt?: unknown }
+
+const REFUND_STATES: Record<string, MemberPaymentRefund['status']> = { 'refund.created': 'pending', 'refund.processed': 'processed', 'refund.failed': 'failed' };
 
 interface SubscriptionEntity { id?: unknown; notes?: { memberId?: unknown } }
 
@@ -374,7 +426,8 @@ async function subscriptionEvent(ctx: TenantContext, event: string, body: { payl
 /**
  * POST /api/public/t/{slug}/payments/razorpay/webhook - Razorpay's events for the studio's account, signed with the
  * webhook secret. order.paid and payment.captured apply the payment; payment.failed marks it failed. The subscription
- * events follow a member's automatic renewal, and subscription.charged renews the membership by a month. Every other event
+ * events follow a member's automatic renewal, and subscription.charged renews the membership by a month. The refund
+ * events keep each refund's state. Every other event
  * and every order that is not ours answers 200, so Razorpay does not send it again.
  */
 export async function razorpayWebhook(req: Request, res: Response): Promise<void> {
@@ -390,6 +443,15 @@ export async function razorpayWebhook(req: Request, res: Response): Promise<void
     const event = String(req.body?.event ?? '');
     if (event.startsWith('subscription.')) {
       await subscriptionEvent(ctx, event, req.body);
+      res.json({ success: true });
+      return;
+    }
+    const refund: RefundEntity = req.body?.payload?.refund?.entity ?? {};
+    if (REFUND_STATES[event] && typeof refund.id === 'string' && typeof refund.payment_id === 'string' && typeof refund.amount === 'number') {
+      await applyRefundEvent(ctx, {
+        providerRefundId: refund.id, providerPaymentId: refund.payment_id, amount: refund.amount, status: REFUND_STATES[event],
+        receipt: typeof refund.receipt === 'string' ? refund.receipt : null
+      });
       res.json({ success: true });
       return;
     }

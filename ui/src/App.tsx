@@ -321,6 +321,7 @@ export const App: React.FC = () => {
             onQuickRenew={handleQuickRenew}
             onActivateMember={handleActivateMember}
             onStopAutopay={(member) => { void handleStopAutopay(member); }}
+            onMemberChanged={(member) => setMembers((current) => current.map((item) => item.id === member.id ? member : item))}
             onReviewIdentity={(member) => { void handleReviewDuplicate(member); }}
             onToast={addToast}
           />

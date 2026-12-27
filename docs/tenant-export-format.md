@@ -38,7 +38,7 @@ Each list holds the records as the API returns them elsewhere (`contract/api-con
 | `membershipPricing` | The studio's membership tiers (name, monthly price in rupees with GST included, description, perks, whether offered) and its GSTIN, when the studio set them |
 | `waiver` | The studio's own waiver text and version, when the studio set one |
 | `roamingRules`, `networkVisits`, `networkAgreements` | Roaming rules, the usage ledger, and the studio's copies of its agreements with other studios (#75). A partner's member appears only by reference. |
-| `memberPayments` | Online payments through the studio's Razorpay account (Phase 7): member, purpose, months, amount in rupees, status, and Razorpay's order and payment ids. Kept after a member is deleted. |
+| `memberPayments` | Online payments through the studio's Razorpay account (Phase 7): member, purpose, months, amount in rupees, status, and Razorpay's order and payment ids, with each refund (amount, state, reason, and the months it took back). Kept after a member is deleted. |
 | `orientationRequests` | Orientation requests |
 | `userAccounts` | Staff and member sign-ins: id, email, role, member, studio, assigned locations (#76), active, created. Never a password hash. |
 
