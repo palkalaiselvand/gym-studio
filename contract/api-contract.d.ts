@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.4';
+export type ApiContractVersion = '3.5';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -132,6 +132,7 @@ export interface MembershipInfo {
   endDate: string;
   pricePerMonth: number;
   paymentStatus: PaymentStatus;
+  /** True while automatic monthly renewal through the studio's Razorpay account is taking payments. */
   autoRenew: boolean;
   perks: string[];
   /** The staff's own notes. The app never writes here; what it does goes to `activity`. */
@@ -162,6 +163,27 @@ export interface MembershipInfo {
     /** Whole rupees. */
     amount: number;
   };
+  /** Automatic monthly renewal through the studio's Razorpay account (UPI AutoPay or a card), the latest one set up. */
+  autopay?: MembershipAutopay;
+}
+
+/**
+ * Razorpay's state for a membership's automatic renewal. created: the member has not finished setting it up.
+ * authenticated: set up, first charge to come. active: charging each month. pending: a charge failed and Razorpay is
+ * retrying it. halted: Razorpay stopped after its retries. cancelled and completed: it has ended.
+ */
+export type MembershipAutopayStatus = 'created' | 'authenticated' | 'active' | 'pending' | 'halted' | 'cancelled' | 'completed';
+
+export interface MembershipAutopay {
+  provider: 'razorpay';
+  subscriptionId: string;
+  status: MembershipAutopayStatus;
+  /** Whole rupees taken each month: the plan's price when it was set up. */
+  amount: number;
+  requestedAt: string;
+  /** The day of the first charge, in the studio's time zone; null when the first charge is taken at setup. */
+  firstChargeOn: string | null;
+  endedAt?: string;
 }
 
 export interface Member {
@@ -325,6 +347,8 @@ export interface MemberPayment {
   status: 'created' | 'paid' | 'failed';
   providerOrderId: string;
   providerPaymentId: string | null;
+  /** Set for a monthly charge of automatic renewal. */
+  providerSubscriptionId?: string;
   createdAt: string;
   paidAt: string | null;
 }
@@ -353,6 +377,28 @@ export interface PaymentCheckout {
 export interface PaymentConfirmation {
   razorpayOrderId: string;
   razorpayPaymentId: string;
+  razorpaySignature: string;
+}
+
+/** POST /api/payments/autopay (member): what the browser passes to Razorpay Checkout to set up automatic renewal. */
+export interface AutopayCheckout {
+  provider: 'razorpay';
+  keyId: string;
+  subscriptionId: string;
+  /** Taken each month, in paise. */
+  amount: number;
+  currency: 'INR';
+  studioName: string;
+  description: string;
+  /** The day of the first charge; null when Checkout takes it now. */
+  firstChargeOn: string | null;
+  prefill: { name: string; email: string; contact: string };
+}
+
+/** POST /api/payments/autopay/confirm (member): what Razorpay Checkout handed the browser after the setup. */
+export interface AutopayConfirmation {
+  razorpayPaymentId: string;
+  razorpaySubscriptionId: string;
   razorpaySignature: string;
 }
 

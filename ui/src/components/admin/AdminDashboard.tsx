@@ -50,6 +50,8 @@ interface AdminDashboardProps {
   onDeleteMember: (id: string) => void;
   onQuickRenew: (member: Member) => void;
   onActivateMember: (member: Member) => void;
+  /** Turns off a member's automatic renewal at Razorpay. */
+  onStopAutopay?: (member: Member) => void;
   onReviewIdentity: (member: Member) => void;
   onToast: (title: string, message: string, type: 'success' | 'error') => void;
 }
@@ -67,6 +69,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onDeleteMember,
   onQuickRenew,
   onActivateMember,
+  onStopAutopay,
   onReviewIdentity,
   onToast
 }) => {
@@ -163,6 +166,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       `Confirm that offline payment was collected outside this application for ${member.name}. This records confirmation and activates access; it does not process or collect a payment.`
     );
     if (confirmed) onActivateMember(member);
+  };
+
+  const handleStopAutopay = (member: Member) => {
+    const confirmed = window.confirm(
+      `Turn off automatic renewal for ${member.name}? Razorpay stops charging them, and their membership runs to ${member.membership.endDate}.`
+    );
+    if (confirmed) onStopAutopay!(member);
   };
 
   const handleQuickRenew = (member: Member) => {
@@ -508,6 +518,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       >
                         {member.membership.autoRenew ? 'Enabled' : 'Manual'}
                       </span>
+                      {member.membership.autoRenew && canManageMembers && onStopAutopay && (
+                        <button
+                          className="btn-secondary"
+                          type="button"
+                          style={{ display: 'block', marginTop: '0.25rem', padding: '0.15rem 0.5rem', fontSize: '0.75rem' }}
+                          onClick={() => handleStopAutopay(member)}
+                          disabled={isSuspended}
+                        >
+                          Turn off
+                        </button>
+                      )}
                     </td>
 
                     <td>

@@ -81,7 +81,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
       setPaymentStatus(memberToEdit.membership.paymentStatus);
       setStartDate(memberToEdit.membership.startDate);
       setEndDate(memberToEdit.membership.endDate);
-      setAutoRenew(false);
+      setAutoRenew(memberToEdit.membership.autoRenew);
       setEmergencyName(memberToEdit.emergencyContact?.name || '');
       setEmergencyPhone(memberToEdit.emergencyContact?.phone || '');
       setEmergencyRelation(memberToEdit.emergencyContact?.relation || '');
@@ -397,7 +397,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                   onChange={handleAutoRenewChange}
                   style={{ accentColor: 'var(--accent-primary)', width: '16px', height: '16px' }}
                 />
-                <span>Automatic renewal requires payment integration</span>
+                <span>Automatic renewal through Razorpay (members turn it on from their own page)</span>
               </label>
             </div>
 

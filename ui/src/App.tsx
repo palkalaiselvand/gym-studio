@@ -237,6 +237,16 @@ export const App: React.FC = () => {
     }
   };
 
+  const handleStopAutopay = async (member: Member) => {
+    try {
+      const updated = await apiService.stopAutopay(member.id);
+      setMembers((current) => current.map((item) => item.id === member.id ? updated : item));
+      addToast('Automatic renewal turned off', `Razorpay will not charge ${member.name} again. The membership runs to ${updated.membership.endDate}.`, 'success');
+    } catch (error) {
+      addToast('Automatic renewal is still on', error instanceof Error ? error.message : 'Automatic renewal could not be turned off.', 'error');
+    }
+  };
+
   const handleEnrollmentCompleted = (result: EnrollmentResult) => {
     setIsApiOnline(true);
     if (user?.role === 'admin' || user?.role === 'staff') {
@@ -310,6 +320,7 @@ export const App: React.FC = () => {
             onDeleteMember={handleDeleteMember}
             onQuickRenew={handleQuickRenew}
             onActivateMember={handleActivateMember}
+            onStopAutopay={(member) => { void handleStopAutopay(member); }}
             onReviewIdentity={(member) => { void handleReviewDuplicate(member); }}
             onToast={addToast}
           />

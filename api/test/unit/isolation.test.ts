@@ -65,6 +65,9 @@ const ROUTES: Record<string, string> = {
   'GET /api/payments': 'list holds none of A\'s payments, even naming A\'s member',
   'POST /api/payments/checkout': 'orders on B\'s account only (payments.test.ts covers the rest)',
   'POST /api/payments/confirm': '404 for A\'s order',
+  'POST /api/payments/autopay': 'subscribes on B\'s account only (autopay.test.ts covers the rest)',
+  'POST /api/payments/autopay/confirm': '404 for A\'s subscription',
+  'DELETE /api/payments/autopay': '404 for A\'s member',
   'PUT /api/setup': 'saves B\'s checklist only',
   'GET /api/auth/me': 'session: answers for the session\'s own tenant (session-tenant.test.ts)',
   'POST /api/auth/logout': 'session: ends the session in its own tenant (session-tenant.test.ts)',
@@ -633,7 +636,7 @@ function isolationCases(): void {
     expect((await bAdmin.put('/api/membership-plans', { plans: aPlans.plans, gstin: null })).status).toBe(200);
   });
 
-  it('keeps Razorpay accounts and payments apart: B never sees, confirms, or pays A\'s orders', async () => {
+  it('keeps Razorpay accounts and payments apart: B never sees, confirms, or pays A\'s orders or automatic renewals', async () => {
     process.env.PAYMENT_SECRETS_KEY = randomBytes(32).toString('base64');
     vi.spyOn(razorpay, 'verifyKeys').mockResolvedValue();
     vi.spyOn(razorpay, 'createOrder').mockImplementation(async (keys, order) => ({
@@ -661,6 +664,32 @@ function isolationCases(): void {
     expect(hook.status).toBe(200);
     expect((await repos.members.findById(server.ctx, pending.memberId))!.membership.status).toBe('pending');
     expect((await repos.memberPayments.findById(server.ctx, aOrder.paymentId))!.status).toBe('created');
+
+    vi.spyOn(razorpay, 'createPlan').mockResolvedValue({ id: 'plan_a' });
+    vi.spyOn(razorpay, 'createSubscription').mockResolvedValue({ id: 'sub_TenantA01', plan_id: 'plan_a', status: 'created', paid_count: 0 });
+    vi.spyOn(razorpay, 'cancelSubscription').mockResolvedValue({ id: 'sub_TenantA01', plan_id: 'plan_a', status: 'cancelled', paid_count: 0 });
+    const aAutopay = (await aMember.client.post('/api/payments/autopay', {})).body.data;
+    expect(aAutopay.keyId).toBe('rzp_test_TenantA01');
+    const subscriptionSignature = createHmac('sha256', 'rzp_test_TenantB01-secret').update('pay_b|sub_TenantA01').digest('hex');
+    const bConfirm = await bMember.post('/api/payments/autopay/confirm', { razorpayPaymentId: 'pay_b', razorpaySubscriptionId: 'sub_TenantA01', razorpaySignature: subscriptionSignature });
+    expect(bConfirm.status).toBe(404);
+    expect((await bStaff.delete(`/api/payments/autopay?memberId=${aMember.memberId}`)).status).toBe(404);
+    const aEndDate = (await repos.members.findById(server.ctx, aMember.memberId))!.membership.endDate;
+    const charged = JSON.stringify({
+      event: 'subscription.charged',
+      payload: {
+        subscription: { entity: { id: 'sub_TenantA01', notes: { memberId: aMember.memberId } } },
+        payment: { entity: { id: 'pay_charge_b', order_id: 'order_charge_b', amount: aAutopay.amount, status: 'captured' } }
+      }
+    });
+    await fetch(`${server.baseUrl}${B}/payments/razorpay/webhook`, {
+      method: 'POST', body: charged,
+      headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': createHmac('sha256', 'rzp_test_TenantB01-hook').update(charged).digest('hex') }
+    });
+    const aAfter = (await repos.members.findById(server.ctx, aMember.memberId))!.membership;
+    expect(aAfter.endDate).toBe(aEndDate);
+    expect(aAfter.autopay?.status).toBe('created');
+    expect((await aMember.client.delete('/api/payments/autopay')).status).toBe(200);
 
     expect((await bAdmin.delete('/api/payments/settings')).status).toBe(200);
     expect((await aAdmin.get('/api/payments/settings')).body.data.connected).toBe(true);

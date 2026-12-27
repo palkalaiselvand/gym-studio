@@ -62,8 +62,9 @@ export const PaymentSettings: React.FC = () => {
           ) : (
             <>
               <p className="enrollment-muted">
-                Members pay their first month and renewals through your own Razorpay account, by UPI, card, or net banking. The money goes straight to
-                your account, under Razorpay&apos;s fees. You can still record payments collected at the desk.
+                Members pay their first month and renewals through your own Razorpay account, by UPI, card, or net banking, and can set up automatic
+                monthly renewal with UPI AutoPay or a card. The money goes straight to your account, under Razorpay&apos;s fees. You can still record
+                payments collected at the desk.
               </p>
               {settings.connected && (
                 <p>
@@ -73,9 +74,10 @@ export const PaymentSettings: React.FC = () => {
               <ol className="enrollment-muted">
                 <li>In the Razorpay dashboard, open Account &amp; Settings, then API keys, and generate a key.</li>
                 <li>
-                  Under Webhooks, add <code>{webhookUrl(settings.webhookPath)}</code> with the events order.paid, payment.captured, and payment.failed,
-                  and choose a webhook secret.
+                  Under Webhooks, add <code>{webhookUrl(settings.webhookPath)}</code> with the events order.paid, payment.captured, payment.failed,
+                  and every subscription event, and choose a webhook secret.
                 </li>
+                <li>For automatic renewal, ask Razorpay to turn on Subscriptions for your account.</li>
                 <li>Enter the key id, key secret, and webhook secret here. Use test keys first to try it out.</li>
               </ol>
               {error && <div className="enrollment-error" role="alert">{error}</div>}

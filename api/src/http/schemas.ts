@@ -497,3 +497,12 @@ export const paymentConfirmationSchema = object({
 export const paymentListQuery = object({
   memberId: z.string('Choose a member by id').max(100, 'Choose a member by id').optional()
 });
+
+export const autopayConfirmationSchema = object({
+  razorpayPaymentId: razorpayId,
+  razorpaySubscriptionId: razorpayId,
+  razorpaySignature: text(1, 200, CONFIRMATION_MESSAGE).regex(/^[a-f0-9]+$/, CONFIRMATION_MESSAGE)
+});
+
+/** Staff name the member whose automatic renewal they turn off; members turn off their own. */
+export const autopayStopQuery = paymentListQuery;

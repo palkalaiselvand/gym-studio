@@ -40,7 +40,9 @@ The API, worker, and migration step read the same environment variables (`api/.e
 | `PAYMENT_SECRETS_KEY` | 32 random bytes in base64 (`openssl rand -base64 32`), or empty | Turns on online payments: it encrypts each studio's Razorpay secrets (AES-256-GCM). Store it apart from the database and its backups. Changing it makes every connected studio connect again. Empty: online payments are off. |
 
 Each studio's Razorpay dashboard sends webhooks to `https://<API address>/api/public/t/{slug}/payments/razorpay/webhook`
-(the admin screen shows the exact address); the API must be reachable from the internet at that address.
+(the admin screen shows the exact address); the API must be reachable from the internet at that address. Select the
+events `order.paid`, `payment.captured`, `payment.failed`, and every `subscription.*` event; automatic monthly renewal
+needs Razorpay to turn on Subscriptions for the studio's account, and renews a membership only when its webhook arrives.
 
 ## Database roles
 
