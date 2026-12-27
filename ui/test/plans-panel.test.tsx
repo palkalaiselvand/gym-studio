@@ -1,7 +1,7 @@
 // The Plans & pricing panel: the studio's tiers, rupee prices with GST included, GSTIN, and waiver.
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlansPanel } from '../src/components/admin/PlansPanel';
 import { apiService } from '../src/services/apiService';
 import type { MembershipPricing, StudioWaiver } from '../src/types';
@@ -14,6 +14,13 @@ function load(pricing: MembershipPricing = makePricing(), waiver: StudioWaiver =
   vi.spyOn(apiService, 'getMembershipPricing').mockResolvedValue(pricing);
   vi.spyOn(apiService, 'getStudioWaiver').mockResolvedValue(waiver);
 }
+
+// The online payments section loads on its own; payments-ui.test.tsx covers it.
+beforeEach(() => {
+  vi.spyOn(apiService, 'getPaymentSettings').mockResolvedValue({
+    provider: 'razorpay', connected: false, available: false, keyId: null, mode: null, connectedAt: null, webhookPath: '/api/public/t/studio/payments/razorpay/webhook'
+  });
+});
 
 describe('PlansPanel', () => {
   it('shows each tier with its rupee price, and saves the edits in the API\'s shape', async () => {

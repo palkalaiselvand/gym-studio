@@ -2,7 +2,6 @@ import { Router, Request, Response } from 'express';
 import { recordCheckIn } from '../attendance.js';
 import {
   addCalendarDays,
-  addMembershipMonths,
   getMembershipTierRank,
   hasStudioAccess,
   reconcileMemberLifecycle
@@ -15,10 +14,10 @@ import { memberForViewer } from '../application/member-view.js';
 import { pricingOf } from '../application/pricing.js';
 import { renumberWaitlist } from '../application/waitlist.js';
 import { studioTimeZone, studioToday } from '../application/clock.js';
+import { activatedMembership, logged, recordEnrollmentPayment, renewedMembership } from '../application/membership-payment.js';
 import type { TenantContext } from '../application/tenancy.js';
 import type {
   Member,
-  MembershipActivity,
   MembershipTier
 } from '../types.js';
 import { canAccessMember, requireAuth, requireRoles, tenantContext } from '../auth.js';
@@ -51,17 +50,6 @@ async function studioPlan(ctx: TenantContext, repos: Repositories, tier: Members
 }
 
 const NOT_OFFERED = 'The studio does not offer that plan; choose another';
-
-/** How many entries a membership's activity keeps; older ones drop off. */
-const ACTIVITY_KEPT = 50;
-
-/**
- * The membership's activity with `text` added. What the app does to a membership goes here, never into the notes,
- * which are the staff's own words.
- */
-function logged(member: Member, text: string, at = new Date().toISOString()): MembershipActivity[] {
-  return [...(member.membership.activity ?? []), { at, text }].slice(-ACTIVITY_KEPT);
-}
 
 interface ChangeContext {
   repos: Repositories;
@@ -96,29 +84,6 @@ function canChangeLifecycle(member: Member, today: string): boolean {
     member.membership.startDate <= today &&
     member.membership.endDate >= today &&
     member.membership.cancellation?.status !== 'requested';
-}
-
-async function updateEnrollmentPayment(
-  ctx: TenantContext,
-  repos: Repositories,
-  memberId: string,
-  actorId: string,
-  confirmedAt: string,
-  status: 'ACTIVE' | 'RENEWED',
-  renewalMonths?: number
-): Promise<void> {
-  const enrollment = await repos.enrollments.findByMember(ctx, memberId);
-  if (!enrollment) return;
-  await repos.enrollments.save(ctx, {
-    ...enrollment,
-    status,
-    payment: {
-      status: 'OFFLINE_CONFIRMED',
-      confirmedAt,
-      confirmedBy: actorId,
-      ...(renewalMonths ? { renewalMonths } : {})
-    }
-  });
 }
 
 router.post('/:id/freeze', requireAuth, async (req: Request, res: Response) => {
@@ -658,29 +623,10 @@ router.post('/:id/activate', requireAuth, requireRoles('admin', 'staff'), async 
         throw new HttpError(409, 'Complete the possible-duplicate review before activating this member');
       }
       const confirmedAt = new Date().toISOString();
-      // A pending enrollment whose start date has passed starts today, so the member gets the whole first month they
-      // paid for. Any other membership keeps its term while it lasts, and gets a month from today once it has ended.
-      const isPending = current.membership.status === 'pending';
-      const startDate = isPending && current.membership.startDate < today ? today : current.membership.startDate;
-      const endDate = isPending && startDate !== current.membership.startDate
-        ? addMembershipMonths(startDate, 1)
-        : current.membership.endDate >= today ? current.membership.endDate : addMembershipMonths(today, 1);
-      const activated: Member = {
-        ...current,
-        membership: {
-          ...current.membership,
-          status: 'active',
-          paymentStatus: 'paid',
-          startDate,
-          endDate,
-          autoRenew: false,
-          lastOfflinePaymentConfirmation: { confirmedAt, confirmedBy: req.authUser!.id },
-          activity: logged(current, `Activated after payment was collected outside the app. The term runs ${startDate} to ${endDate}.`, confirmedAt)
-        }
-      };
+      const activated = activatedMembership(current, today, confirmedAt, { how: 'offline', actorId: req.authUser!.id });
       // A referral converts when the member it brought is first activated.
       await settleReferral(ctx, repos, id);
-      await updateEnrollmentPayment(ctx, repos, id, req.authUser!.id, confirmedAt, 'ACTIVE');
+      await recordEnrollmentPayment(ctx, repos, id, 'ACTIVE', { status: 'OFFLINE_CONFIRMED', confirmedAt, confirmedBy: req.authUser!.id });
       return activated;
     });
     return res.json({ success: true, data: updated });
@@ -699,26 +645,11 @@ router.post('/:id/renew', requireAuth, requireRoles('admin', 'staff'), async (re
       if (current.membership.status === 'pending') {
         throw new HttpError(409, 'Activate the pending enrollment before renewing it');
       }
-      const baseDate = current.membership.endDate > today ? current.membership.endDate : today;
-      const endDate = addMembershipMonths(baseDate, months);
       const confirmedAt = new Date().toISOString();
-      const withdrawn = current.membership.cancellation ? ' The cancellation was withdrawn.' : '';
-      // Renewing takes the membership back from a cancellation, requested or completed, which would otherwise end the
-      // renewed term at the old end date. Reconciling afterwards keeps a pause that covers today.
-      const renewed = reconcileMemberLifecycle({
-        ...current,
-        membership: {
-          ...current.membership,
-          status: 'active',
-          paymentStatus: 'paid',
-          endDate,
-          autoRenew: false,
-          cancellation: undefined,
-          lastOfflinePaymentConfirmation: { confirmedAt, confirmedBy: req.authUser!.id, renewalMonths: months },
-          activity: logged(current, `Renewed for ${months} month${months === 1 ? '' : 's'} after payment was collected outside the app, to ${endDate}.${withdrawn}`, confirmedAt)
-        }
-      }, today);
-      await updateEnrollmentPayment(ctx, repos, id, req.authUser!.id, confirmedAt, 'RENEWED', months);
+      const renewed = renewedMembership(current, months, today, confirmedAt, { how: 'offline', actorId: req.authUser!.id });
+      await recordEnrollmentPayment(ctx, repos, id, 'RENEWED', {
+        status: 'OFFLINE_CONFIRMED', confirmedAt, confirmedBy: req.authUser!.id, renewalMonths: months
+      });
       return renewed;
     });
     return res.json({ success: true, data: updated });

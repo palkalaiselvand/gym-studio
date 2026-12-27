@@ -37,6 +37,7 @@ import type {
   SessionRepository,
   LocationRecord,
   LocationRepository,
+  StoredPaymentGateway,
   StoredWaiver,
   StudioProfile,
   TenantRecord,
@@ -66,6 +67,7 @@ import type {
   MaintenanceSchedule,
   MaintenanceTicket,
   Member,
+  MemberPayment,
   NetworkAgreement,
   NetworkVisit,
   MembershipPricingUpdate,
@@ -282,7 +284,8 @@ function tenantTables(refusal?: string) {
     networkVisits: new Table<NetworkVisit>('network visit', 'id', [], refusal),
     networkAgreements: new Table<NetworkAgreement>('network agreement', 'id', [
       ['partner', (row) => (row.status === 'ended' ? undefined : row.partnerTenantId)]
-    ], refusal)
+    ], refusal),
+    memberPayments: new Table<MemberPayment>('member payment', 'id', [['order', (row) => row.providerOrderId]], refusal)
   };
 }
 
@@ -642,6 +645,7 @@ const SETUP_PROGRESS_KEY = 'setup-progress';
 const OFFERING_POLICY_KEY = 'offering-policy';
 const MEMBERSHIP_PRICING_KEY = 'membership-pricing';
 const WAIVER_KEY = 'waiver';
+const PAYMENT_GATEWAY_KEY = 'payment-gateway';
 
 function settingValue(table: Table<Setting>, key: string): any {
   return table.get(key)?.value ?? null;
@@ -664,7 +668,10 @@ function settingsRepository(tables: TablesFor, journal: Journal): TenantSettings
     async getMembershipPricing(ctx) { return settingValue(t(ctx), MEMBERSHIP_PRICING_KEY) as MembershipPricingUpdate | null; },
     async saveMembershipPricing(ctx, value) { t(ctx).upsert(MEMBERSHIP_PRICING_KEY, { value }, journal); },
     async getWaiver(ctx) { return settingValue(t(ctx), WAIVER_KEY) as StoredWaiver | null; },
-    async saveWaiver(ctx, value) { t(ctx).upsert(WAIVER_KEY, { value }, journal); }
+    async saveWaiver(ctx, value) { t(ctx).upsert(WAIVER_KEY, { value }, journal); },
+    async getPaymentGateway(ctx) { return settingValue(t(ctx), PAYMENT_GATEWAY_KEY) as StoredPaymentGateway | null; },
+    async savePaymentGateway(ctx, value) { t(ctx).upsert(PAYMENT_GATEWAY_KEY, { value }, journal); },
+    async deletePaymentGateway(ctx) { t(ctx).delete(PAYMENT_GATEWAY_KEY, journal); }
   };
 }
 
@@ -1006,7 +1013,8 @@ function createRepositories(state: MemoryState, journal: Journal, boundTenant?: 
     ptSessions: memberRecordRepository(tables, journal, (all) => all.ptSessions, atLocation('personal-training session')),
     roamingRules: recordRepository(tables, journal, (all) => all.roamingRules, unchecked),
     networkVisits: recordRepository(tables, journal, (all) => all.networkVisits, unchecked),
-    networkAgreements: recordRepository(tables, journal, (all) => all.networkAgreements, unchecked)
+    networkAgreements: recordRepository(tables, journal, (all) => all.networkAgreements, unchecked),
+    memberPayments: recordRepository(tables, journal, (all) => all.memberPayments, unchecked)
   };
 }
 

@@ -81,7 +81,9 @@ function expect(condition, message) {
 const expectStatus = (response, status, what) =>
   expect(response.status === status, `${what}: expected HTTP ${status}, got ${response.status} ${response.text.slice(0, 200)}`);
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The studio's own date: memberships follow its time zone (Asia/Kolkata by default), which is a day ahead of UTC
+// from 18:30 to midnight UTC.
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 const publicPath = (path) => `/api/public/t/${slug}${path}`;
 
 async function signInAdmin() {

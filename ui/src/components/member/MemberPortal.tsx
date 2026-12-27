@@ -29,6 +29,7 @@ import { MembershipLifecyclePanel } from './MembershipLifecyclePanel';
 import { OrientationRequestPanel } from './OrientationRequestPanel';
 import { apiService } from '../../services/apiService';
 import { hasStudioAccess } from '../../utils/membership';
+import { PayOnline } from './PayOnline';
 
 interface MemberPortalProps {
   member: Member;
@@ -308,6 +309,8 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
                   </span>
                 </div>
               </div>
+
+              <PayOnline member={member} onMemberChanged={onMemberChanged} onToast={onToast} />
 
               {/* Included Perks */}
               <div style={{ marginTop: '1.25rem' }}>

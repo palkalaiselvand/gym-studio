@@ -8,6 +8,7 @@
 //
 // ROUTES lists every route the API mounts, with how it is covered; the first test fails when a route is added
 // without an entry here, or an entry outlives its route.
+import { createHmac, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,9 +18,10 @@ import { unitOfWork, type Repositories } from '../../src/application/persistence
 import { saveStudio } from '../../src/application/studio.js';
 import { systemContext, type TenantContext } from '../../src/application/tenancy.js';
 import { hashPassword } from '../../src/auth.js';
+import { razorpay } from '../../src/application/payments/razorpay.js';
 import type { FacilityAsset, StudioDetails } from '../../src/types.js';
 import { ApiClient } from '../helpers/client.js';
-import { activeMember, createStaff, enrollmentBody, setPlan, signInAdmin, STAFF_PASSWORD, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
+import { activeMember, createStaff, enrollMember, enrollmentBody, setPlan, signInAdmin, STAFF_PASSWORD, uniqueEmail, type EnrolledMember } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 import { tenantRecord } from '../helpers/tenants.js';
 
@@ -56,6 +58,13 @@ const ROUTES: Record<string, string> = {
   'PUT /api/membership-plans': 'saves B\'s plans only',
   'GET /api/waiver': 'B\'s own waiver, not A\'s',
   'PUT /api/waiver': 'saves B\'s waiver only',
+  'GET /api/payments/settings': 'B\'s own Razorpay account, not A\'s',
+  'PUT /api/payments/settings': 'connects B\'s account only',
+  'DELETE /api/payments/settings': 'disconnects B\'s account only',
+  'GET /api/payments/options': 'B\'s own account decides',
+  'GET /api/payments': 'list holds none of A\'s payments, even naming A\'s member',
+  'POST /api/payments/checkout': 'orders on B\'s account only (payments.test.ts covers the rest)',
+  'POST /api/payments/confirm': '404 for A\'s order',
   'PUT /api/setup': 'saves B\'s checklist only',
   'GET /api/auth/me': 'session: answers for the session\'s own tenant (session-tenant.test.ts)',
   'POST /api/auth/logout': 'session: ends the session in its own tenant (session-tenant.test.ts)',
@@ -114,6 +123,7 @@ const ROUTES: Record<string, string> = {
   'GET /api/public/t/:slug/enrollments/plans': 'B\'s address: B\'s plans and prices, not A\'s',
   'GET /api/public/t/:slug/enrollments/waiver': 'B\'s address: B\'s waiver, not A\'s',
   'POST /api/public/t/:slug/enrollments': 'enrolls into the URL\'s tenant only (public-endpoints.test.ts)',
+  'POST /api/public/t/:slug/payments/razorpay/webhook': 'B\'s address with A\'s order changes nothing of A\'s',
   'GET /api/public/t/:slug/referrals/:code': 'loyalty: A\'s code is not valid at B',
   'GET /api/loyalty/me': 'loyalty: B\'s member sees only their own points',
   'GET /api/network/me': 'network: B\'s member sees only B\'s locations and agreements',
@@ -621,6 +631,41 @@ function isolationCases(): void {
     expect((await visitor.get(`/api/public/t/${aSlug}/enrollments/waiver`)).body.data.version).toBe(aWaiver.version);
     expect((await visitor.get(`${B}/enrollments/waiver`)).body.data.text).toMatch(/^Tenant B waiver/);
     expect((await bAdmin.put('/api/membership-plans', { plans: aPlans.plans, gstin: null })).status).toBe(200);
+  });
+
+  it('keeps Razorpay accounts and payments apart: B never sees, confirms, or pays A\'s orders', async () => {
+    process.env.PAYMENT_SECRETS_KEY = randomBytes(32).toString('base64');
+    vi.spyOn(razorpay, 'verifyKeys').mockResolvedValue();
+    vi.spyOn(razorpay, 'createOrder').mockImplementation(async (keys, order) => ({
+      id: `order_${keys.keyId}_${order.receipt.replaceAll('-', '')}`, amount: order.amount, currency: 'INR', receipt: order.receipt, status: 'created'
+    }));
+    const keys = (keyId: string) => ({ keyId, keySecret: `${keyId}-secret`, webhookSecret: `${keyId}-hook` });
+    expect((await aAdmin.put('/api/payments/settings', keys('rzp_test_TenantA01'))).status).toBe(200);
+    expect((await bAdmin.get('/api/payments/settings')).body.data.connected).toBe(false);
+    expect((await bMember.get('/api/payments/options')).body.data.online).toBe(false);
+    expect((await bAdmin.put('/api/payments/settings', keys('rzp_test_TenantB01'))).status).toBe(200);
+    expect((await aAdmin.get('/api/payments/settings')).body.data.keyId).toBe('rzp_test_TenantA01');
+
+    const pending = await enrollMember(server);
+    const aOrder = (await pending.client.post('/api/payments/checkout', { purpose: 'activation' })).body.data;
+    expect(aOrder.keyId).toBe('rzp_test_TenantA01');
+    expect((await bAdmin.get(`/api/payments?memberId=${pending.memberId}`)).body.data).toEqual([]);
+    const signature = createHmac('sha256', 'rzp_test_TenantB01-secret').update(`${aOrder.orderId}|pay_b`).digest('hex');
+    const confirmed = await bMember.post('/api/payments/confirm', { razorpayOrderId: aOrder.orderId, razorpayPaymentId: 'pay_b', razorpaySignature: signature });
+    expect(confirmed.status).toBe(404);
+    const event = JSON.stringify({ event: 'order.paid', payload: { payment: { entity: { id: 'pay_b', order_id: aOrder.orderId, amount: aOrder.amount } } } });
+    const hook = await fetch(`${server.baseUrl}${B}/payments/razorpay/webhook`, {
+      method: 'POST', body: event,
+      headers: { 'Content-Type': 'application/json', 'X-Razorpay-Signature': createHmac('sha256', 'rzp_test_TenantB01-hook').update(event).digest('hex') }
+    });
+    expect(hook.status).toBe(200);
+    expect((await repos.members.findById(server.ctx, pending.memberId))!.membership.status).toBe('pending');
+    expect((await repos.memberPayments.findById(server.ctx, aOrder.paymentId))!.status).toBe('created');
+
+    expect((await bAdmin.delete('/api/payments/settings')).status).toBe(200);
+    expect((await aAdmin.get('/api/payments/settings')).body.data.connected).toBe(true);
+    expect((await aAdmin.delete('/api/payments/settings')).status).toBe(200);
+    vi.restoreAllMocks();
   });
 
   it('refuses A\'s access pass to B\'s staff', async () => {

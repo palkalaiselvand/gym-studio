@@ -70,6 +70,8 @@ services:
       TENANT_REQUESTS_PER_MINUTE: ${TENANT_REQUESTS_PER_MINUTE:-1200}
       PUBLIC_REQUESTS_PER_MINUTE: ${PUBLIC_REQUESTS_PER_MINUTE:-300}
       TENANT_RETENTION_DAYS: ${TENANT_RETENTION_DAYS:-30}
+      # Encrypts each studio's Razorpay secrets; empty turns online payments off (docs/deployment.md).
+      PAYMENT_SECRETS_KEY: ${PAYMENT_SECRETS_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

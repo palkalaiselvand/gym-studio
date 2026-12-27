@@ -60,6 +60,20 @@ export const readBootstrapAdmin = (env: Environment) => readBootstrapAccount(env
 /** The platform administrator to create when there is no platform account yet, or null when none is configured. */
 export const readBootstrapPlatformAdmin = (env: Environment) => readBootstrapAccount(env, 'PLATFORM_ADMIN', 'platform admin');
 
+const SECRETS_KEY_MESSAGE = 'PAYMENT_SECRETS_KEY must be 32 random bytes in base64, such as the output of: openssl rand -base64 32';
+
+/**
+ * The key that encrypts each studio's payment keys at rest, or null when online payments are not set up on this
+ * server. Keep it apart from the database: whoever has both can read the studios' Razorpay secrets.
+ */
+export function readPaymentSecretsKey(env: Environment): Buffer | null {
+  const text = env.PAYMENT_SECRETS_KEY?.trim();
+  if (!text) return null;
+  const key = /^[A-Za-z0-9+/]+={0,2}$/.test(text) ? Buffer.from(text, 'base64') : Buffer.alloc(0);
+  if (key.length !== 32) throw new Error(SECRETS_KEY_MESSAGE);
+  return key;
+}
+
 function hasProtocol(value: string, protocols: readonly string[]): boolean {
   return URL.canParse(value) && protocols.includes(new URL(value).protocol);
 }
@@ -108,7 +122,8 @@ export function loadConfig(env: Environment): Config {
     ...(parsed.success ? [] : parsed.error.issues.map((issue) => issue.message)),
     ...problem(() => readBootstrapAdmin(env)),
     ...problem(() => readBootstrapPlatformAdmin(env)),
-    ...problem(() => readSeedProfile(env))
+    ...problem(() => readSeedProfile(env)),
+    ...problem(() => readPaymentSecretsKey(env))
   ];
   if (problems.length > 0) {
     throw new Error(`The configuration is not valid:\n${problems.map((line) => `  - ${line}`).join('\n')}`);

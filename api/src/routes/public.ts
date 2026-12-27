@@ -14,6 +14,7 @@ import { enroll, getWaiver, listPlans } from './enrollments.js';
 import { listAssets } from './facility.js';
 import { checkReferralCode } from './enrollments.js';
 import { getStudioDetails } from './studio.js';
+import { razorpayWebhook } from './payments.js';
 import { respondToError } from '../http/errors.js';
 import { setLogField } from '../logger.js';
 import { publicLimit } from '../http/rate-limit.js';
@@ -71,5 +72,6 @@ router.get('/enrollments/plans', listPlans);
 router.get('/enrollments/waiver', getWaiver);
 router.post('/enrollments', sessionOfThisTenant, enroll);
 router.get('/referrals/:code', checkReferralCode);
+router.post('/payments/razorpay/webhook', razorpayWebhook);
 
 export default router;

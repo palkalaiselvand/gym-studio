@@ -24,6 +24,13 @@ import type {
   MembershipPricing,
   MembershipPricingUpdate,
   StudioWaiver,
+  MemberPayment,
+  PaymentCheckout,
+  PaymentCheckoutRequest,
+  PaymentConfirmation,
+  PaymentGatewayConnect,
+  PaymentGatewayStatus,
+  PaymentOptions,
   PtCreditGrant,
   PtSessionRequest,
   PtSessionView,
@@ -517,6 +524,23 @@ export const apiService = {
   saveMembershipPricing: (pricing: MembershipPricingUpdate): Promise<MembershipPricing> => sendJson('PUT', '/membership-plans', pricing),
   /** The studio's own waiver (admins). */
   getStudioWaiver: (): Promise<StudioWaiver> => getJson('/waiver'),
+  // Online payments through the studio's own Razorpay account (Phase 7).
+  getPaymentSettings: (): Promise<PaymentGatewayStatus> => getJson('/payments/settings'),
+  /** Razorpay checks the keys first, so this can take a few seconds. */
+  connectPayments: async (keys: PaymentGatewayConnect): Promise<PaymentGatewayStatus> => readResponse<PaymentGatewayStatus>(await apiFetch('/payments/settings', {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(keys), signal: AbortSignal.timeout(15_000)
+  })),
+  disconnectPayments: async (): Promise<PaymentGatewayStatus> =>
+    readResponse<PaymentGatewayStatus>(await apiFetch('/payments/settings', { method: 'DELETE', signal: AbortSignal.timeout(4000) })),
+  getPaymentOptions: (): Promise<PaymentOptions> => getJson('/payments/options'),
+  /** Creates the Razorpay order, which can take a few seconds. */
+  startPaymentCheckout: async (request: PaymentCheckoutRequest): Promise<PaymentCheckout> => readResponse<PaymentCheckout>(await apiFetch('/payments/checkout', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(request), signal: AbortSignal.timeout(15_000)
+  })),
+  confirmPayment: async (confirmation: PaymentConfirmation): Promise<{ payment: MemberPayment; member: Member }> =>
+    readResponse<{ payment: MemberPayment; member: Member }>(await apiFetch('/payments/confirm', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(confirmation), signal: AbortSignal.timeout(15_000)
+    })),
   saveStudioWaiver: (text: string): Promise<StudioWaiver> => sendJson('PUT', '/waiver', { text }),
   getOfferingPolicy: (): Promise<OfferingPolicy> => getJson('/offerings/policy'),
   saveOfferingPolicy: (policy: OfferingPolicy): Promise<OfferingPolicy> => sendJson('PUT', '/offerings/policy', policy),
