@@ -121,6 +121,21 @@ The user asked for every pending item except payments and sign-in. One pull requ
 - `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API at 04:39 UTC.
 - Not run here: the Docker images, and the screens in a real browser.
 
+## Scope note (2026-12-27: studio subdomains and domains, #78)
+
+The fourth pull request of the 2026-12-27 set (every pending item except payment integration and sign-in). Migration 24 adds `tenant_domains`, a platform table. `ApiContractVersion` is now `3.8` (additions only: `StudioDomain`, `StudioAddress`, `StudioDomainRequest`, `HostStudio`).
+
+- **Subdomains:** with `PLATFORM_DOMAIN` set, every studio also answers at `{slug}.{PLATFORM_DOMAIN}` (reserved labels such as `www`, `api` and `platform` never name a studio).
+- **A studio's own domain:** with `CUSTOM_DOMAIN_TARGET` set, an admin adds up to 3 domains under Branding & localization ("Your studio's web address"), points a CNAME at the target, creates the TXT record shown, and presses Check. A domain answers only once verified, and stays verified; it can be removed at any time. Demo studios cannot add domains. One domain belongs to one studio.
+- **Certificates:** the proxy in front gets them on demand and asks `GET /api/public/tls-check` first, so only studio hosts get certificates. `deployment/Caddyfile.example` and `deployment/compose.domains.yaml` show this with Caddy.
+- **The app at a studio's host** (needs `VITE_APP_HOSTS` in the UI build) asks `GET /api/public/hosts/{host}` which studio it serves and opens it at `/`, `/join` and `/invite/{token}`; `/t/{slug}` addresses keep working everywhere. Invitation emails use the studio's verified domain, else its subdomain.
+- **Not covered:** re-checking verified domains later (a domain that changes hands keeps answering until the studio removes it), the platform console's view of studio domains, domains in the tenant export (they are platform records), apex domains at DNS providers without CNAME flattening, and per-studio sender addresses for email. Not tested against real DNS, Caddy, or Let's Encrypt here.
+
+### Verification (2026-12-27, studio addresses)
+- API: 53 files, 1,311 passed, 100% on all four metrics (PostgreSQL 16). UI: 32 files, 457 passed, 100%. `npm run build`, UI lint (no new warnings), and both test type-checks pass.
+- `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API (dev seed, `--api-only`, `PLATFORM_DOMAIN` and `CUSTOM_DOMAIN_TARGET` set) at 05:34 UTC; `GET /api/public/hosts/studio.gym.example.test` named the studio, and `tls-check` answered 200 for it and 404 for an unknown host.
+- Not run here: real DNS lookups, Caddy and its on-demand certificates, the Docker images, and the screens in a real browser.
+
 ## Scope note (2026-12-27: email and text messages, #77)
 
 On 2026-12-27 the user asked for every pending item except payment integration and sign-in. This is the third pull request of that set. Migration 23 adds `notifications`. `ApiContractVersion` is now `3.7` (additions only: `Member.contactPreferences`, `ContactPreferences`, `NotificationTemplate`, `StudioNotification`, `StudioMessages`, `EnrollmentSubmission.contactPreferences`, `IssuedInvite.emailed`, and the `notifications` job).

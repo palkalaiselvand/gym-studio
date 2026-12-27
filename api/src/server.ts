@@ -11,6 +11,8 @@ import membershipPlansRouter from './routes/membershipPlans.js';
 import waiverRouter from './routes/waiver.js';
 import paymentsRouter from './routes/payments.js';
 import notificationsRouter from './routes/notifications.js';
+import studioDomainsRouter from './routes/domains.js';
+import publicHostsRouter from './routes/hosts.js';
 import membersRouter from './routes/members.js';
 import studioRouter from './routes/studio.js';
 import brandingRouter from './routes/branding.js';
@@ -69,6 +71,7 @@ app.get('/api/health', (_req, res) => {
 
 // Mount Routes
 app.use('/api/members', membersRouter);
+app.use('/api/studio/domains', studioDomainsRouter);
 app.use('/api/studio', studioRouter);
 app.use('/api/branding', brandingRouter);
 app.use('/api/classes', classesRouter);
@@ -90,6 +93,7 @@ app.use('/api/waiver', waiverRouter);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/notifications', notificationsRouter);
 app.use('/api/public/t/:slug', publicRouter);
+app.use('/api/public', publicHostsRouter);
 // The vendor's console: platform sessions only (platform-auth.ts).
 app.use('/api/platform/auth', platformAuthRouter);
 app.use('/api/platform/audit', platformAuditRouter);

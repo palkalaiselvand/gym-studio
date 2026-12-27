@@ -857,6 +857,20 @@ ${tenantOwned('notifications')}
 ALTER TABLE notifications FORCE ROW LEVEL SECURITY;
 `;
 
+// Version 24 (#78): each studio's own domains. A platform table, like the request metrics: a domain names its
+// studio before there is any session, so no row-level security, and the column is "tenant", not "tenant_id",
+// since "tenant_id" marks a tenant-owned table. A studio's domains go with it.
+const TENANT_DOMAINS = `
+CREATE TABLE tenant_domains (
+  data jsonb NOT NULL,
+  domain text GENERATED ALWAYS AS (data->>'domain') STORED,
+  tenant uuid GENERATED ALWAYS AS ((data->>'tenantId')::uuid) STORED NOT NULL REFERENCES tenants (id) ON DELETE CASCADE,
+  PRIMARY KEY (domain)
+);
+CREATE INDEX tenant_domains_tenant_idx ON tenant_domains (tenant);
+GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_domains TO ${APP_ROLE};
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -881,5 +895,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 20, name: 'recovery bookings and personal-training credits', sql: OFFERINGS },
   { version: 21, name: 'roaming rules, usage ledger, and network agreements', sql: NETWORK },
   { version: 22, name: 'member payments', sql: MEMBER_PAYMENTS },
-  { version: 23, name: 'notifications', sql: NOTIFICATIONS }
+  { version: 23, name: 'notifications', sql: NOTIFICATIONS },
+  { version: 24, name: 'tenant domains', sql: TENANT_DOMAINS }
 ];

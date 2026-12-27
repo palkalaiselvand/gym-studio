@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.7';
+export type ApiContractVersion = '3.8';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -251,6 +251,42 @@ export interface StudioMessages {
   email: boolean;
   sms: boolean;
   messages: StudioNotification[];
+}
+
+/** A studio's own domain (#78): pending until its TXT record proves the studio controls it. */
+export interface StudioDomain {
+  domain: string;
+  status: 'pending' | 'verified';
+  /** The TXT record that proves it: its name and its value. */
+  verificationName: string;
+  verificationValue: string;
+  createdAt: string;
+  verifiedAt: string | null;
+  lastCheckedAt: string | null;
+  /** Why the last check failed, in words; null once verified or before any check. */
+  lastError: string | null;
+}
+
+/** GET /api/studio/domains (admin): where the studio's app can be reached, and its own domains. */
+export interface StudioAddress {
+  /** The path address, which always works, such as /t/lotus. */
+  path: string;
+  /** https://{slug}.{platform domain}, or null when subdomains are not set up on this server. */
+  subdomain: string | null;
+  /** The host a studio's domain should point to (CNAME), or null when custom domains are not set up. */
+  customDomainTarget: string | null;
+  /** At most MAX_STUDIO_DOMAINS. */
+  domains: StudioDomain[];
+}
+
+/** POST /api/studio/domains */
+export interface StudioDomainRequest {
+  domain: string;
+}
+
+/** GET /api/public/hosts/{host}: the studio a subdomain or verified custom domain serves. */
+export interface HostStudio {
+  slug: string;
 }
 
 export type OrientationRequestStatus = 'pending' | 'confirmed' | 'declined' | 'cancelled';

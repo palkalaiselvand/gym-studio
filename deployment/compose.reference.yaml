@@ -80,6 +80,9 @@ services:
       SMS_WEBHOOK_URL: ${SMS_WEBHOOK_URL:-}
       SMS_WEBHOOK_TOKEN: ${SMS_WEBHOOK_TOKEN:-}
       APP_URL: ${APP_URL:-}
+      # Studio subdomains and studios' own domains; empty turns each off (docs/deployment.md).
+      PLATFORM_DOMAIN: ${PLATFORM_DOMAIN:-}
+      CUSTOM_DOMAIN_TARGET: ${CUSTOM_DOMAIN_TARGET:-}
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -111,6 +114,8 @@ services:
       dockerfile: deployment/ui.Dockerfile
       args:
         VITE_API_URL: /api
+        # The hosts that serve the landing page and console; any other host is looked up as a studio's (#78).
+        VITE_APP_HOSTS: ${VITE_APP_HOSTS:-}
     ports:
       - "127.0.0.1:${HTTP_PORT:-8080}:80"
     depends_on:

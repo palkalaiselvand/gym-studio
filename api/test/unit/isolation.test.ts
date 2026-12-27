@@ -70,6 +70,12 @@ const ROUTES: Record<string, string> = {
   'DELETE /api/payments/autopay': '404 for A\'s member',
   'POST /api/payments/:id/refund': '404 for A\'s payment',
   'GET /api/notifications': 'B\'s own messages only',
+  'GET /api/studio/domains': 'B\'s own domains only',
+  'POST /api/studio/domains': 'refuses a domain A uses (domains.test.ts); adds to B only',
+  'POST /api/studio/domains/:domain/verify': '404 for A\'s domain',
+  'DELETE /api/studio/domains/:domain': '404 for A\'s domain, which stays',
+  'GET /api/public/hosts/:host': 'names the studio of its own host only, no tenant data (domains.test.ts)',
+  'GET /api/public/tls-check': 'yes or no for a host, no tenant data (domains.test.ts)',
   'PUT /api/setup': 'saves B\'s checklist only',
   'GET /api/auth/me': 'session: answers for the session\'s own tenant (session-tenant.test.ts)',
   'POST /api/auth/logout': 'session: ends the session in its own tenant (session-tenant.test.ts)',
@@ -719,6 +725,23 @@ function isolationCases(): void {
     });
     expect((await aAdmin.get('/api/notifications')).body.data.messages.map(({ id }: { id: string }) => id)).toContain(id);
     expect((await bAdmin.get('/api/notifications')).body.data.messages.map(({ id }: { id: string }) => id)).not.toContain(id);
+  });
+
+  it('keeps each studio\'s domains to itself', async () => {
+    const domain = `a-${randomBytes(4).toString('hex')}.isolation.example`;
+    await repos.domains.insert({
+      domain, tenantId: server.ctx.tenantId, token: 'a', status: 'pending', createdAt: new Date().toISOString(),
+      verifiedAt: null, lastCheckedAt: null, lastError: null
+    });
+    try {
+      expect((await aAdmin.get('/api/studio/domains')).body.data.domains.map((row: { domain: string }) => row.domain)).toContain(domain);
+      expect((await bAdmin.get('/api/studio/domains')).body.data.domains).toEqual([]);
+      expect((await bAdmin.post(`/api/studio/domains/${domain}/verify`, {})).status).toBe(404);
+      expect((await bAdmin.delete(`/api/studio/domains/${domain}`)).status).toBe(404);
+      expect(await repos.domains.findByDomain(domain)).toMatchObject({ tenantId: server.ctx.tenantId, status: 'pending', lastCheckedAt: null });
+    } finally {
+      await repos.domains.delete(domain);
+    }
   });
 
   it('refuses A\'s access pass to B\'s staff', async () => {
