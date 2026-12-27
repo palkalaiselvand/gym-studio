@@ -897,6 +897,19 @@ ${tenantOwned('partner_waivers')}
 ALTER TABLE partner_waivers FORCE ROW LEVEL SECURITY;
 `;
 
+// Version 26 (#84): members' Apple and Google Wallet passes, which go with their member.
+const WALLET_PASSES = `
+CREATE TABLE wallet_passes (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id),${memberOwned('wallet_passes')}
+);
+CREATE INDEX wallet_passes_member_idx ON wallet_passes (tenant_id, member_id);
+${tenantOwned('wallet_passes')}
+ALTER TABLE wallet_passes FORCE ROW LEVEL SECURITY;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -923,5 +936,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 22, name: 'member payments', sql: MEMBER_PAYMENTS },
   { version: 23, name: 'notifications', sql: NOTIFICATIONS },
   { version: 24, name: 'tenant domains', sql: TENANT_DOMAINS },
-  { version: 25, name: 'orientation slots and partner waivers', sql: ORIENTATION_SLOTS_AND_PARTNER_WAIVERS }
+  { version: 25, name: 'orientation slots and partner waivers', sql: ORIENTATION_SLOTS_AND_PARTNER_WAIVERS },
+  { version: 26, name: 'wallet passes', sql: WALLET_PASSES }
 ];

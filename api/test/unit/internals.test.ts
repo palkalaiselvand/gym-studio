@@ -144,6 +144,13 @@ describe('member logins without a usable membership', () => {
     expect((await client.post('/api/orientations', { preferredDate: '2099-01-01', preferredTime: '10:00' })).status).toBe(403);
     expect((await client.delete('/api/orientations/x')).status).toBe(403);
     expect((await client.post('/api/orientations/slots/x/book', {})).status).toBe(403);
+    const wallet = { GOOGLE_WALLET_ISSUER_ID: '1234567890', GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL: 'w@x.iam.gserviceaccount.com', GOOGLE_WALLET_PRIVATE_KEY: '-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----' };
+    Object.assign(process.env, wallet);
+    try {
+      expect((await client.post('/api/wallet/google', {})).status).toBe(403);
+    } finally {
+      for (const name of Object.keys(wallet)) delete process.env[name];
+    }
   });
 
   it('answers 404 for an orientation request when the member profile is gone', async () => {

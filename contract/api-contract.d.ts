@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.9';
+export type ApiContractVersion = '3.10';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -333,6 +333,17 @@ export interface OrientationSlotRequest {
   /** Defaults to the main location. */
   locationId?: string;
   notes?: string;
+}
+
+/** GET /api/wallet/options (member): which wallets this server can issue passes for (#84). */
+export interface WalletOptions {
+  apple: boolean;
+  google: boolean;
+}
+
+/** POST /api/wallet/google (member): the address that adds the pass to Google Wallet. */
+export interface GoogleWalletLink {
+  saveUrl: string;
 }
 
 /** POST /api/orientations/slots/:id/book (member) */

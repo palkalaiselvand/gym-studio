@@ -619,6 +619,7 @@ router.delete('/:id', requireAuth, requireRoles('admin'), async (req: Request, r
         await renumberWaitlist(ctx, repos, classId);
       }
       await repos.accessPasses.deleteForMember(ctx, id);
+      await repos.walletPasses.deleteForMember(ctx, id);
       await deleteMemberLoyalty(ctx, repos, id);
       await deleteMemberOfferings(ctx, repos, id);
       await deleteMemberNetwork(ctx, repos, id);

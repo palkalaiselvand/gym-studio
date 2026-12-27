@@ -5,6 +5,7 @@ import type { Member, MembershipPlan, MembershipTier, MembershipStatus, PaymentS
 import { apiService } from '../../services/apiService';
 import { addMonths, formatDateTime, localToday } from '../../utils/dates';
 import { editableStatuses } from '../../utils/membership';
+import { WithdrawWalletPasses } from './WithdrawWalletPasses';
 
 const TIERS: MembershipTier[] = ['Basic', 'Silver', 'Gold', 'Platinum', 'VIP'];
 
@@ -466,6 +467,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
           </div>
 
           <div className="modal-footer">
+            {isEditing && <WithdrawWalletPasses memberId={memberToEdit.id} />}
             <button type="button" className="btn-secondary" onClick={onClose}>
               Cancel
             </button>

@@ -102,7 +102,7 @@ The milestone table is in [roadmap §8](./product%20requirement/07_iterative_imp
 4. **Superseded and no longer pursued:** Helm/Terraform for customers, customer clean-room install, customer rollback drill, air-gapped validation, license LTS policy. The Docker Compose images remain unverified (Docker is now installed, but the retired images were not built).
 5. **Phase 3–5 depth** is in the roadmap §8.1 backlog, after Phase 6, built tenant-aware.
 6. Phase 7 payment work: processor selection and tokenization, recurring charges, proration, smart payment dunning/retries, payment reconciliation, wallet-pass synchronization, and payment/settlement-dependent retail, network, family, and corporate workflows.
-7. Wallet pass issuance remains unimplemented; the current access pass is a 30-second, single-use in-app QR. Apple/Google wallet implementation needs platform signing credentials and decisions about rotating barcodes, revocation, and offline access. Freeze-end reminders are displayed in-app; outbound email/SMS and the day-1/day-7/day-30 welcome journey need a selected delivery provider, credentials, and consent policy. Orientation requests are collected and manually confirmed in-app, but automated calendar booking and trainer-intro scheduling are not implemented. Government-ID/selfie verification and legal review of the waiver remain open; KYC and waiver approval require external provider/legal decisions.
+7. Wallet passes (2026-12-27): Apple and Google Wallet passes are built and off until signing credentials are set; their code is checked live at the desk and can be withdrawn, but passes are not pushed when a membership changes. Email and SMS (2026-12-27) are built and off until a provider is set. Orientation times with a trainer can be booked (2026-12-27); trainer calendars are not connected. Government-ID/selfie verification and legal review of the waiver remain open; KYC and waiver approval require external provider/legal decisions.
 8. **India only (2026-12-26):** every studio shows rupees with Indian formatting; a branding record saved earlier with another country is shown as India. Prices are the studio's own numbers in rupees; nothing converts money.
 9. **Known defects found by the test suite:** none open. Checked 2026-12-27: the waitlist rejoin defect, the CORS 500, the Express 5 empty-body crashes, the member editor's daylight-saving presets, and the mis-encoded directory separator were all fixed in earlier work (their tests pass, and no `it.fails` remains).
 10. **Dependency audit:** `npm audit --omit=dev` in `api/` finds no vulnerabilities (2026-12-27); `mongodb` is no longer a dependency and the API runs on Express 5.
@@ -120,6 +120,20 @@ The user asked for every pending item except payments and sign-in. One pull requ
 - API: 51 files, 1,272 passed, 100% on all four metrics (PostgreSQL 16). UI: 30 files, 441 passed, 100%. `npm run build`, UI lint (no new warnings), and both test type-checks pass.
 - `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API at 04:39 UTC.
 - Not run here: the Docker images, and the screens in a real browser.
+
+## Scope note (2026-12-27: Apple and Google Wallet passes, #84)
+
+The sixth pull request of the 2026-12-27 set. Migration 26 adds `wallet_passes`. `ApiContractVersion` is now `3.10` (additions only: `WalletOptions`, `GoogleWalletLink`). New dependency: `node-forge` (PKCS #7 signing for Apple passes); `npm audit --omit=dev` is clean.
+
+- **Off until set up:** Apple Wallet needs a Pass Type ID certificate, its key, the team ID and Apple's WWDR certificate; Google Wallet needs an issuer ID and a service account key (docs/deployment.md). Nothing was available here, so both were tested with certificates and keys the tests make.
+- **For members:** under their pass, "Add to Apple Wallet" downloads a signed `.pkpass`, and "Add to Google Wallet" opens Google's save page. Each pass shows the studio's name and colour, the member's name and plan, and a QR code. Adding a pass again replaces the earlier one on that wallet. Only members with an active, paid membership get one.
+- **At the desk (decisions taken):** the wallet code does not rotate, so the desk checks it live every time: a paused, expired, withdrawn or replaced pass is refused at once, and a code shown again within a minute is refused (a screenshot passed on). Staff withdraw a member's passes from the member's edit screen, as when a phone is lost. Only a hash of each code is stored, and codes stay out of the export. Wallet passes work at the member's own studio; partner visits still use the app's 30-second pass. There is no offline check.
+- **Not covered:** push updates to passes on the phone (Apple's web service and APNs, Google's object updates), member photos on passes, NFC, and pass designs per studio beyond the colour. Not tested with real Apple or Google accounts, or on a phone.
+
+### Verification (2026-12-27, wallet passes)
+- API: 55 files, 1,338 passed, 100% on all four metrics (PostgreSQL 16). UI: 34 files, 470 passed, 100%. `npm run build`, UI lint (no new warnings), and both test type-checks pass.
+- `scripts/stack-checks.mjs` smoke (4) and regression (6) passed against the built API (dev seed, `--api-only`, migration 26 applied at start) at 06:36 UTC.
+- Not run here: real Apple or Google credentials, a phone's wallet, the Docker images, and the screens in a real browser.
 
 ## Scope note (2026-12-27: orientation times, partner waivers and partner-visit points)
 

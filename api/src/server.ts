@@ -11,6 +11,7 @@ import membershipPlansRouter from './routes/membershipPlans.js';
 import waiverRouter from './routes/waiver.js';
 import paymentsRouter from './routes/payments.js';
 import notificationsRouter from './routes/notifications.js';
+import walletRouter from './routes/wallet.js';
 import studioDomainsRouter from './routes/domains.js';
 import publicHostsRouter from './routes/hosts.js';
 import membersRouter from './routes/members.js';
@@ -92,6 +93,7 @@ app.use('/api/membership-plans', membershipPlansRouter);
 app.use('/api/waiver', waiverRouter);
 app.use('/api/payments', paymentsRouter);
 app.use('/api/notifications', notificationsRouter);
+app.use('/api/wallet', walletRouter);
 app.use('/api/public/t/:slug', publicRouter);
 app.use('/api/public', publicHostsRouter);
 // The vendor's console: platform sessions only (platform-auth.ts).

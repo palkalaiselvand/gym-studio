@@ -46,6 +46,10 @@ The API, worker, and migration step read the same environment variables (`api/.e
 | `SMS_WEBHOOK_TOKEN` | secret, or empty | Sent as `Authorization: Bearer …` with each text message when set. |
 | `PLATFORM_DOMAIN` | `gymstudio.example.com`, or empty | Studios also answer at `{slug}.{PLATFORM_DOMAIN}`. Needs wildcard DNS and certificates; see "Studio subdomains and domains" below. Empty: off. |
 | `CUSTOM_DOMAIN_TARGET` | `studios.gymstudio.example.com`, or empty | Lets studio admins add domains of their own (Branding & localization). Each points a CNAME record at this host and proves it with a TXT record. Empty: off. |
+| `APPLE_PASS_TYPE_ID`, `APPLE_TEAM_ID` | `pass.com.example.gym`, `ABCDE12345` | Turn on Apple Wallet passes, with the next three. From your Apple Developer account (a Pass Type ID). |
+| `APPLE_PASS_CERTIFICATE`, `APPLE_PASS_PRIVATE_KEY`, `APPLE_PASS_KEY_PASSWORD` | PEM text (line breaks may be written as `\n`); the password only if the key has one | The Pass Type ID certificate and its key, which sign every pass. Keep them as secrets. |
+| `APPLE_WWDR_CERTIFICATE` | PEM text | Apple's Worldwide Developer Relations intermediate certificate (G4), included in each pass's signature. |
+| `GOOGLE_WALLET_ISSUER_ID`, `GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_WALLET_PRIVATE_KEY` | digits, `name@project.iam.gserviceaccount.com`, PEM text | Turn on Google Wallet passes: your Wallet issuer ID and a service account that has access to it in the Google Pay & Wallet Console. |
 | `APP_URL` | `https://app.example.com` | The address of the app, used for links in messages (invitations). Default: the first `UI_ORIGINS` entry. |
 
 Each studio's Razorpay dashboard sends webhooks to `https://<API address>/api/public/t/{slug}/payments/razorpay/webhook`

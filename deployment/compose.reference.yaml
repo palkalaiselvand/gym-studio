@@ -83,6 +83,16 @@ services:
       # Studio subdomains and studios' own domains; empty turns each off (docs/deployment.md).
       PLATFORM_DOMAIN: ${PLATFORM_DOMAIN:-}
       CUSTOM_DOMAIN_TARGET: ${CUSTOM_DOMAIN_TARGET:-}
+      # Apple Wallet and Google Wallet passes; empty turns each off (docs/deployment.md).
+      APPLE_PASS_TYPE_ID: ${APPLE_PASS_TYPE_ID:-}
+      APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
+      APPLE_PASS_CERTIFICATE: ${APPLE_PASS_CERTIFICATE:-}
+      APPLE_PASS_PRIVATE_KEY: ${APPLE_PASS_PRIVATE_KEY:-}
+      APPLE_PASS_KEY_PASSWORD: ${APPLE_PASS_KEY_PASSWORD:-}
+      APPLE_WWDR_CERTIFICATE: ${APPLE_WWDR_CERTIFICATE:-}
+      GOOGLE_WALLET_ISSUER_ID: ${GOOGLE_WALLET_ISSUER_ID:-}
+      GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL: ${GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL:-}
+      GOOGLE_WALLET_PRIVATE_KEY: ${GOOGLE_WALLET_PRIVATE_KEY:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

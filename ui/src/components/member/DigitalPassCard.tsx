@@ -7,6 +7,7 @@ import { TIER_CONFIG } from '../../data/tiers';
 import { apiService } from '../../services/apiService';
 import { hasStudioAccess } from '../../utils/membership';
 import { LOCALE } from '../../utils/dates';
+import { WalletButtons } from './WalletButtons';
 
 interface DigitalPassCardProps {
   member: Member;
@@ -114,6 +115,7 @@ export const DigitalPassCard: React.FC<DigitalPassCardProps> = ({ member }) => {
       {canAccess && qrCode && (
         <p className="enrollment-pass-pending">Present this rotating QR code to a studio staff access reader.</p>
       )}
+      {canAccess && <WalletButtons />}
     </div>
   );
 };

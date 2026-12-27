@@ -48,7 +48,8 @@ const IN_EXPORT: Record<TenantCollection, { key: string } | { excluded: string }
   settings: { key: 'settings' },
   sessions: { excluded: 'sessions' },
   invites: { excluded: 'open invitations and their links' },
-  accessPasses: { excluded: 'access-pass tokens' }
+  accessPasses: { excluded: 'access-pass tokens' },
+  walletPasses: { excluded: 'wallet pass codes' }
 };
 
 const SETTING_KEYS: Record<string, string> = {

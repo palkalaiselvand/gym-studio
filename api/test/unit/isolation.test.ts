@@ -119,6 +119,10 @@ const ROUTES: Record<string, string> = {
   'GET /api/orientations': 'list holds none of A\'s requests',
   'PATCH /api/orientations/:id/status': '404 for A\'s request',
   'GET /api/orientations/slots': 'B\'s own times only',
+  'GET /api/wallet/options': 'server settings only, no tenant data',
+  'GET /api/wallet/apple': 'issues for the member\'s own studio only (wallet.test.ts)',
+  'POST /api/wallet/google': 'issues for the member\'s own studio only (wallet.test.ts)',
+  'DELETE /api/wallet/members/:id': '404 for A\'s member, whose passes stay',
   'POST /api/orientations/slots': 'offers the time in B only; refuses A\'s location',
   'DELETE /api/orientations/slots/:id': '404 for A\'s time, which stays',
   'GET /api/orientations/slots/open': 'B\'s own free times only',
@@ -396,7 +400,8 @@ function isolationCases(): void {
       [bStaff, 'PATCH', `/api/facility/tickets/${aTicketId}/status`, { status: 'Closed' }],
       [bMember, 'POST', `/api/facility/assets/${A_ASSET}/report`, { issueType: 'Noise', description: 'From B' }],
       [bStaff, 'PATCH', `/api/orientations/${aOrientationId}/status`, { status: 'confirmed' }],
-      [bMember, 'DELETE', `/api/orientations/${aOrientationId}`]
+      [bMember, 'DELETE', `/api/orientations/${aOrientationId}`],
+      [bStaff, 'DELETE', `/api/wallet/members/${aMember.memberId}`]
     ];
     for (const [client, method, route, body] of cases) {
       const response = await client.request(method, route, body);
