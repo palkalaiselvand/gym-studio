@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   DuplicateKeyError,
-  type NotificationRecord,
+  type NotificationRecord, type OrientationSlotRecord, type PartnerWaiverRecord,
   reservationKey,
   RoomConflictError,
   TENANT_COLLECTIONS,
@@ -287,6 +287,13 @@ function location(id: string, tenantId: string, overrides: Partial<LocationRecor
 
 
 const TENANT_C = '00000000-0000-4000-8000-0000000000c3';
+
+const orientationSlot = (id: string): OrientationSlotRecord => ({
+  id, date: '2027-01-10', time: '07:00', durationMinutes: 30, trainerName: 'Asha', locationId: MAIN, notes: '', createdAt: '2026-12-27T00:00:00.000Z', createdBy: 'USR-1'
+});
+const partnerWaiver = (id: string, overrides: Partial<PartnerWaiverRecord> = {}): PartnerWaiverRecord => ({
+  id, agreementId: 'AGR-1', memberRef: 'NET-ABC', signerName: 'Priya Sharma', waiverVersion: 'studio-v1', signedAt: '2026-12-27T00:00:00.000Z', ...overrides
+});
 
 function orientation(id: string, memberId: string, status: OrientationRequest['status'] = 'pending'): OrientationRequest {
   return {
@@ -1322,6 +1329,31 @@ export function repositoryContract(adapter: ContractAdapter): void {
     });
   });
 
+  describe('orientation slots and partner waivers', () => {
+    it('allow one confirmed booking per slot, and any number cancelled or declined', async () => {
+      await repos.members.insertMany(ctx, seedMembers.slice(0, 2));
+      await repos.orientationSlots.insert(ctx, orientationSlot('ORS-1'));
+      expect(await repos.orientationSlots.findById(ctx, 'ORS-1')).toEqual(orientationSlot('ORS-1'));
+      const booking = (id: string, memberId: string, status: OrientationRequest['status']) => ({ ...orientation(id, memberId, status), slotId: 'ORS-1', trainerName: 'Asha' });
+      await repos.orientationRequests.insert(ctx, booking('ORI-1', seedMembers[0].id, 'cancelled'));
+      await repos.orientationRequests.insert(ctx, booking('ORI-2', seedMembers[0].id, 'confirmed'));
+      await expect(repos.orientationRequests.insert(ctx, booking('ORI-3', seedMembers[1].id, 'confirmed'))).rejects.toThrow(DuplicateKeyError);
+      await repos.orientationRequests.insert(ctx, orientation('ORI-4', seedMembers[1].id, 'confirmed'));
+      await repos.orientationRequests.save(ctx, booking('ORI-2', seedMembers[0].id, 'declined'));
+      await repos.orientationRequests.insert(ctx, booking('ORI-3', seedMembers[1].id, 'confirmed'));
+      expect((await repos.orientationRequests.list(ctx)).filter((one) => one.status === 'confirmed').map((one) => one.id).sort()).toEqual(['ORI-3', 'ORI-4']);
+    });
+
+    it('keep one accepted waiver per agreement and visitor', async () => {
+      await repos.partnerWaivers.insert(ctx, partnerWaiver('PWV-1'));
+      await expect(repos.partnerWaivers.insert(ctx, partnerWaiver('PWV-2'))).rejects.toThrow(DuplicateKeyError);
+      await repos.partnerWaivers.insert(ctx, partnerWaiver('PWV-3', { memberRef: 'NET-DEF' }));
+      await repos.partnerWaivers.insert(ctx, partnerWaiver('PWV-4', { agreementId: 'AGR-2' }));
+      await repos.partnerWaivers.insert(tenantB, partnerWaiver('PWV-1'));
+      expect((await repos.partnerWaivers.list(ctx)).map((one) => one.id).sort()).toEqual(['PWV-1', 'PWV-3', 'PWV-4']);
+    });
+  });
+
   describe('member payments', () => {
     it('keeps one payment per Razorpay order, replaces it on save, and outlasts its member', async () => {
       await repos.memberPayments.insert(ctx, memberPayment('PAY-1', { memberId: 'MEM-GONE' }));
@@ -1671,6 +1703,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       await repos.settings.saveWaiver(tenant, { version: 'studio-v1', text: 'Waiver', updatedAt: '2026-12-26T00:00:00.000Z' });
       await repos.memberPayments.insert(tenant, memberPayment('PAY-1'));
       await repos.notifications.insert(tenant, notification('MSG-1'));
+      await repos.orientationSlots.insert(tenant, orientationSlot('ORS-1'));
+      await repos.partnerWaivers.insert(tenant, partnerWaiver('PWV-1'));
       await repos.settings.savePaymentGateway(tenant, {
         provider: 'razorpay', keyId: 'rzp_test_abc123', keySecret: SEALED, webhookSecret: SEALED, connectedAt: '2026-12-26T00:00:00.000Z'
       });
@@ -1717,6 +1751,8 @@ export function repositoryContract(adapter: ContractAdapter): void {
       expect(await repos.settings.getWaiver(tenant)).toBeNull();
       expect(await repos.memberPayments.list(tenant)).toEqual([]);
       expect(await repos.notifications.list(tenant)).toEqual([]);
+      expect(await repos.orientationSlots.list(tenant)).toEqual([]);
+      expect(await repos.partnerWaivers.list(tenant)).toEqual([]);
       expect(await repos.settings.getPaymentGateway(tenant)).toBeNull();
     }
 

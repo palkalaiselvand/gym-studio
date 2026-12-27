@@ -5,8 +5,8 @@ import { createHash } from 'node:crypto';
 import { HttpError } from '../http/errors.js';
 import type { Member, MembershipTier, NetworkAgreement, NetworkStatementLine, NetworkVisit, NetworkVisitView, RoamingTerms } from '../types.js';
 import { localDay } from './offerings.js';
-import type { LocationRecord, Repositories } from './persistence.js';
-import type { TenantContext } from './tenancy.js';
+import type { LocationRecord, PartnerWaiverRecord, Repositories } from './persistence.js';
+import { systemContext, type TenantContext } from './tenancy.js';
 
 /** The member's home location: the one recorded, while it exists, or else the main location. */
 export function homeOf(member: Pick<Member, 'homeLocationId'>, locations: readonly LocationRecord[]): LocationRecord {
@@ -52,6 +52,20 @@ export async function openAgreementWith(ctx: TenantContext, repos: Repositories,
 /** The partner's copy of an agreement, read in the partner's own context. */
 export async function partnerCopy(partnerCtx: TenantContext, repos: Repositories, pairId: string): Promise<NetworkAgreement | null> {
   return (await repos.networkAgreements.list(partnerCtx)).find((one) => one.pairId === pairId && one.status !== 'ended') ?? null;
+}
+
+/** One of the member's studio's active agreements, the partner's copy of it, and the member's reference there. */
+export async function partnerOf(ctx: TenantContext, repos: Repositories, agreementId: string, memberId: string) {
+  const agreement = (await repos.networkAgreements.list(ctx)).find((one) => one.id === agreementId && one.status === 'active');
+  const partnerCtx = agreement && systemContext('network-waiver', agreement.partnerTenantId);
+  const theirs = agreement && await partnerCopy(partnerCtx!, repos, agreement.pairId);
+  if (!agreement || theirs?.status !== 'active') throw new HttpError(404, 'That partner studio was not found');
+  return { agreement, partnerCtx: partnerCtx!, theirs, memberRef: memberRefFor(agreement.pairId, memberId) };
+}
+
+/** Whether the visitor with this reference has accepted the studio's waiver under its copy of an agreement. */
+export async function acceptedWaiver(ctx: TenantContext, repos: Repositories, agreementId: string, memberRef: string): Promise<PartnerWaiverRecord | null> {
+  return (await repos.partnerWaivers.list(ctx)).find((one) => one.agreementId === agreementId && one.memberRef === memberRef) ?? null;
 }
 
 /** The ledger entries with the names staff read. */

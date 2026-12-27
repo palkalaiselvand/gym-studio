@@ -38,3 +38,11 @@ export function zonedHour(day: string, hour: number, timeZone: string): Date {
   const shown = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute));
   return new Date(guess.getTime() - (shown - guess.getTime()));
 }
+
+/** The day and minute a clock in `timeZone` shows at `now`, as "YYYY-MM-DD HH:mm", to compare with a chosen time. */
+export function localMinute(now: Date, timeZone: string): string {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+  }).formatToParts(now).map((part) => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`;
+}

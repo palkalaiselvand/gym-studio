@@ -871,6 +871,32 @@ CREATE INDEX tenant_domains_tenant_idx ON tenant_domains (tenant);
 GRANT SELECT, INSERT, UPDATE, DELETE ON tenant_domains TO ${APP_ROLE};
 `;
 
+// Version 25: orientation times trainers offer, at most one confirmed booking of each, and partner studios' members
+// who accepted this studio's waiver before a first visit (one per agreement and member reference).
+const ORIENTATION_SLOTS_AND_PARTNER_WAIVERS = `
+CREATE TABLE orientation_slots (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+${tenantOwned('orientation_slots')}
+ALTER TABLE orientation_slots FORCE ROW LEVEL SECURITY;
+
+CREATE UNIQUE INDEX orientation_requests_slot_booked ON orientation_requests (tenant_id, (data->>'slotId'))
+  WHERE data->>'status' = 'confirmed' AND data ? 'slotId';
+
+CREATE TABLE partner_waivers (
+  tenant_id uuid NOT NULL REFERENCES tenants (id),
+  data jsonb NOT NULL,
+  id text GENERATED ALWAYS AS (data->>'id') STORED,
+  PRIMARY KEY (tenant_id, id)
+);
+CREATE UNIQUE INDEX partner_waivers_visitor ON partner_waivers (tenant_id, (data->>'agreementId'), (data->>'memberRef'));
+${tenantOwned('partner_waivers')}
+ALTER TABLE partner_waivers FORCE ROW LEVEL SECURITY;
+`;
+
 export const MIGRATIONS: readonly Migration[] = [
   { version: 1, name: 'initial schema', sql: INITIAL_SCHEMA },
   { version: 2, name: 'tenants', sql: TENANTS },
@@ -896,5 +922,6 @@ export const MIGRATIONS: readonly Migration[] = [
   { version: 21, name: 'roaming rules, usage ledger, and network agreements', sql: NETWORK },
   { version: 22, name: 'member payments', sql: MEMBER_PAYMENTS },
   { version: 23, name: 'notifications', sql: NOTIFICATIONS },
-  { version: 24, name: 'tenant domains', sql: TENANT_DOMAINS }
+  { version: 24, name: 'tenant domains', sql: TENANT_DOMAINS },
+  { version: 25, name: 'orientation slots and partner waivers', sql: ORIENTATION_SLOTS_AND_PARTNER_WAIVERS }
 ];

@@ -32,11 +32,11 @@ export async function addEntry(
 }
 
 /** Points for a check-in at `at`, unless the member already earned them that (UTC) day. */
-export async function awardCheckIn(ctx: TenantContext, repos: Repositories, memberId: string, at = new Date().toISOString()): Promise<void> {
+export async function awardCheckIn(ctx: TenantContext, repos: Repositories, memberId: string, at = new Date().toISOString(), label = 'Studio check-in'): Promise<void> {
   const day = at.slice(0, 10);
   const entries = await repos.loyaltyEntries.listForMember(ctx, memberId);
   if (entries.some((entry) => entry.activity === 'check-in' && entry.at.slice(0, 10) === day)) return;
-  await addEntry(ctx, repos, memberId, 'check-in', CHECK_IN_POINTS, 'Studio check-in', at);
+  await addEntry(ctx, repos, memberId, 'check-in', CHECK_IN_POINTS, label, at);
 }
 
 /** The Monday (UTC) of the week `at` falls in, as YYYY-MM-DD. */

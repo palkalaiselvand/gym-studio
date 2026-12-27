@@ -5,16 +5,17 @@ import { Router, type Request, type Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { locationView, type LocationView } from '../application/location-scope.js';
 import {
-  decide, freeLeft, homeOf, monthAt, openAgreementWith, partnerCopy, statementOf, visitViews
+  acceptedWaiver, decide, freeLeft, homeOf, memberRefFor, monthAt, openAgreementWith, partnerCopy, partnerOf, statementOf, visitViews
 } from '../application/network.js';
-import { repositories, type Repositories } from '../application/persistence.js';
+import { waiverOf } from '../application/pricing.js';
+import { DuplicateKeyError, repositories, type Repositories } from '../application/persistence.js';
 import { systemContext, type TenantContext } from '../application/tenancy.js';
 import { requireAuth, requireRoles, tenantContext } from '../auth.js';
 import { HttpError, respondToError } from '../http/errors.js';
-import { homeSchema, ledgerQuery, proposalSchema, ruleSchema, termsBody } from '../http/network-schemas.js';
+import { homeSchema, ledgerQuery, partnerWaiverSchema, proposalSchema, ruleSchema, termsBody } from '../http/network-schemas.js';
 import { pathId, readBody, readQuery } from '../http/request.js';
 import { requirePlanFeature } from '../plan-feature.js';
-import type { MemberNetwork, MemberNetworkPlace, NetworkAgreement, RoamingRule, RoamingTerms } from '../types.js';
+import type { MemberNetwork, MemberNetworkPlace, NetworkAgreement, PartnerWaiver, RoamingRule, RoamingTerms } from '../types.js';
 
 const router = Router();
 const isStaff = requireRoles('admin', 'staff', 'franchise-owner');
@@ -52,6 +53,38 @@ async function locationIn(ctx: TenantContext, repos: Repositories, view: Locatio
 // ---------------------------------------------------------------------------------------------------
 // The member's view
 
+/** The partner's waiver and when the member accepted it; they accept it before a first visit. */
+async function partnerWaiver(ctx: TenantContext, repos: Repositories, agreementId: string, memberId: string): Promise<PartnerWaiver> {
+  const { partnerCtx, theirs, memberRef, agreement } = await partnerOf(ctx, repos, agreementId, memberId);
+  const waiver = await waiverOf(partnerCtx, repos);
+  const accepted = await acceptedWaiver(partnerCtx, repos, theirs.id, memberRef);
+  return { partnerName: agreement.partnerName, version: waiver.version, text: waiver.text, acceptedAt: accepted?.signedAt ?? null };
+}
+
+router.get('/partners/:id/waiver', requireAuth, requireRoles('member'), handle('The partner\'s waiver could not be loaded', async (ctx, repos, _view, req) =>
+  partnerWaiver(ctx, repos, pathId(req), req.authUser!.memberId!)));
+
+router.post('/partners/:id/waiver', requireAuth, requireRoles('member'), handle('The waiver could not be accepted', async (ctx, repos, _view, req) => {
+  const { signerName, version } = readBody(req, partnerWaiverSchema);
+  const memberId = req.authUser!.memberId!;
+  const member = (await repos.members.findById(ctx, memberId))!;
+  if (signerName.toLocaleLowerCase() !== member.name.toLocaleLowerCase()) throw new HttpError(400, `Type your full name as it is on your membership: ${member.name}`);
+  const { partnerCtx, theirs, memberRef } = await partnerOf(ctx, repos, pathId(req), memberId);
+  const current = await waiverOf(partnerCtx, repos);
+  if (current.version !== version) throw new HttpError(409, 'The waiver has changed since you opened it. Read it again, then accept it.');
+  if (!await acceptedWaiver(partnerCtx, repos, theirs.id, memberRef)) {
+    try {
+      await repos.partnerWaivers.insert(partnerCtx, {
+        id: `PWV-${randomUUID()}`, agreementId: theirs.id, memberRef, signerName, waiverVersion: version, signedAt: new Date().toISOString()
+      });
+    } catch (error) {
+      // Accepted twice at once: the first stands.
+      if (!(error instanceof DuplicateKeyError)) throw error;
+    }
+  }
+  return partnerWaiver(ctx, repos, pathId(req), memberId);
+}));
+
 router.get('/me', requireAuth, requireRoles('member'), handle('Your network could not be loaded', async (ctx, repos, _view, req): Promise<MemberNetwork> => {
   const member = (await repos.members.findById(ctx, req.authUser!.memberId!))!;
   const locations = await repos.locations.list(ctx);
@@ -72,7 +105,10 @@ router.get('/me', requireAuth, requireRoles('member'), handle('Your network coul
   for (const agreement of await repos.networkAgreements.list(ctx)) {
     if (agreement.status !== 'active') continue;
     const used = visits.filter((visit) => visit.kind === 'partner-out' && visit.agreementId === agreement.id && visit.month === month).length;
-    places.push(place(agreement.id, agreement.partnerName, 'partner', agreement.partnerTerms!, used));
+    const partnerCtx = systemContext('network-waiver', agreement.partnerTenantId);
+    const theirs = await partnerCopy(partnerCtx, repos, agreement.pairId);
+    const waiverAccepted = theirs !== null && await acceptedWaiver(partnerCtx, repos, theirs.id, memberRefFor(agreement.pairId, member.id)) !== null;
+    places.push({ ...place(agreement.id, agreement.partnerName, 'partner', agreement.partnerTerms!, used), waiverAccepted });
   }
   return { homeLocationId: home.id, homeLocationName: home.name, places };
 }));

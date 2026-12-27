@@ -214,20 +214,30 @@ export const classListQuery = object({
   category: text(0, 50, 'Filter by one class category').regex(/^[^\0]*$/, 'Filter by one class category').default('')
 });
 
-const PREFERRED_MESSAGE = 'Choose a future preferred date and time';
-/** Whether the date and time are still to come on the server's clock. */
-function isFuturePreferredTime(preferredDate: string, preferredTime: string): boolean {
-  const now = new Date();
-  const two = (part: number): string => String(part).padStart(2, '0');
-  const current = `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}`;
-  return `${preferredDate} ${preferredTime}` > current;
-}
+/** Shown for a preferred time that is missing, not a time, or past (the route checks the last on the studio's clock). */
+export const PREFERRED_MESSAGE = 'Choose a future preferred date and time';
+const clockTime = (message: string) => z.string(message).regex(/^([01]\d|2[0-3]):[0-5]\d$/, message);
+const orientationNotes = text(0, 300, 'Notes must be 300 characters or fewer').default('');
 
 export const orientationSchema = object({
   preferredDate: date(PREFERRED_MESSAGE),
-  preferredTime: z.string(PREFERRED_MESSAGE).regex(/^([01]\d|2[0-3]):[0-5]\d$/, PREFERRED_MESSAGE),
-  notes: text(0, 300, 'Notes must be 300 characters or fewer').default('')
-}).refine(({ preferredDate, preferredTime }) => isFuturePreferredTime(preferredDate, preferredTime), PREFERRED_MESSAGE);
+  preferredTime: clockTime(PREFERRED_MESSAGE),
+  notes: orientationNotes
+});
+
+/** Shown for a slot time that is missing, not a time, or past (checked against the slot location's clock). */
+export const SLOT_TIME_MESSAGE = 'Choose a future date and time for the orientation';
+
+export const orientationSlotSchema = object({
+  date: date(SLOT_TIME_MESSAGE),
+  time: clockTime(SLOT_TIME_MESSAGE),
+  durationMinutes: z.number('The length must be 15 to 180 minutes').int('The length must be 15 to 180 minutes').min(15, 'The length must be 15 to 180 minutes').max(180, 'The length must be 15 to 180 minutes'),
+  trainerName: z.string('Enter the trainer\'s name').trim().min(1, 'Enter the trainer\'s name').max(100, 'The trainer\'s name must be up to 100 characters'),
+  locationId: z.string('Choose one of the studio\'s locations').max(100, 'Choose one of the studio\'s locations').optional(),
+  notes: orientationNotes
+});
+
+export const orientationBookingSchema = object({ notes: orientationNotes });
 
 export const orientationStatusSchema = object({
   status: z.enum(['confirmed', 'declined'], 'Status must be confirmed or declined')
