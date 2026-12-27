@@ -75,7 +75,7 @@ export const PaymentSettings: React.FC = () => {
                 <li>In the Razorpay dashboard, open Account &amp; Settings, then API keys, and generate a key.</li>
                 <li>
                   Under Webhooks, add <code>{webhookUrl(settings.webhookPath)}</code> with the events order.paid, payment.captured, payment.failed,
-                  and every subscription event, and choose a webhook secret.
+                  every subscription event, and every refund event, and choose a webhook secret.
                 </li>
                 <li>For automatic renewal, ask Razorpay to turn on Subscriptions for your account.</li>
                 <li>Enter the key id, key secret, and webhook secret here. Use test keys first to try it out.</li>

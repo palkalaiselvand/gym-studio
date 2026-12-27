@@ -11,7 +11,7 @@
  * The version of this contract, as MAJOR.MINOR. Raise MINOR for an addition that existing clients can ignore (a new
  * type or optional field), and MAJOR for anything else (a removed, renamed, or newly required field, or a changed type).
  */
-export type ApiContractVersion = '3.5';
+export type ApiContractVersion = '3.6';
 
 export type UserRole = 'admin' | 'staff' | 'franchise-owner' | 'member';
 
@@ -351,6 +351,35 @@ export interface MemberPayment {
   providerSubscriptionId?: string;
   createdAt: string;
   paidAt: string | null;
+  /** Money given back through Razorpay, oldest first. */
+  refunds?: MemberPaymentRefund[];
+}
+
+/**
+ * One refund of an online payment. pending: Razorpay is returning the money (normal refunds take 5 to 7 working
+ * days). processed: returned. failed: Razorpay could not return it.
+ */
+export interface MemberPaymentRefund {
+  id: string;
+  providerRefundId: string | null;
+  /** Whole rupees. */
+  amount: number;
+  status: 'pending' | 'processed' | 'failed';
+  reason: string;
+  /** The staff account that asked for it; null for one made in the Razorpay dashboard. Left out for members. */
+  requestedBy?: string | null;
+  createdAt: string;
+  /** How many months of membership were taken back with a full refund. */
+  monthsTakenBack?: number;
+}
+
+/** POST /api/payments/:id/refund (admin). Without an amount, all that has not been refunded yet. */
+export interface PaymentRefundRequest {
+  /** Whole rupees. */
+  amount?: number;
+  reason: string;
+  /** Only with a full refund: shortens the membership by the months the payment paid for. */
+  takeBackMonths?: boolean;
 }
 
 /** POST /api/payments/checkout (member). Activation is always one month. */

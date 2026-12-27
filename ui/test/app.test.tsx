@@ -274,6 +274,26 @@ describe('admin actions', () => {
     expect(within(row('Anna Admin-View')).queryByRole('button', { name: 'Turn off' })).not.toBeInTheDocument();
   });
 
+  it('shows a member\'s change after a refund from the payments list', async () => {
+    const paid = {
+      id: 'PAY-1', memberId: 'M-ANNA', purpose: 'renewal' as const, months: 1, amount: 1999, currency: 'INR' as const, provider: 'razorpay' as const,
+      status: 'paid' as const, providerOrderId: 'order_1', providerPaymentId: 'pay_1', createdAt: '2026-12-20T10:00:00.000Z', paidAt: '2026-12-20T10:00:00.000Z'
+    };
+    vi.spyOn(apiService, 'getMemberPayments').mockResolvedValue([paid]);
+    const shortened = { ...anna, membership: { ...anna.membership, endDate: '2031-05-05' } };
+    vi.spyOn(apiService, 'refundPayment').mockResolvedValue({ payment: paid, member: shortened });
+    render(<App />);
+    await screen.findByText('Anna Admin-View');
+    await userEvent.click(within(row('Anna Admin-View')).getByTitle('Online payments and refunds'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Refund' }));
+    await userEvent.type(screen.getByLabelText('Reason'), 'Moved away');
+    await userEvent.click(screen.getByRole('button', { name: 'Refund ₹1,999' }));
+    expect(await screen.findByText('Refund started')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(within(row('Anna Admin-View')).getByTitle('Edit Membership Details'));
+    expect(screen.getByDisplayValue('2031-05-05')).toBeInTheDocument();
+  });
+
   it('deletes members, naming them (or their ID) in the confirmation, and reports failures', async () => {
     const nameless = makeMember({ id: 'M-NONAME', name: '' });
     vi.spyOn(apiService, 'getMembers').mockResolvedValueOnce([anna, nameless]).mockResolvedValueOnce([nameless]).mockResolvedValueOnce([]);

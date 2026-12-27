@@ -506,3 +506,10 @@ export const autopayConfirmationSchema = object({
 
 /** Staff name the member whose automatic renewal they turn off; members turn off their own. */
 export const autopayStopQuery = paymentListQuery;
+
+const REFUND_AMOUNT = 'Enter the refund in whole rupees';
+export const paymentRefundSchema = object({
+  amount: z.number(REFUND_AMOUNT).int(REFUND_AMOUNT).min(1, REFUND_AMOUNT).optional(),
+  reason: text(3, 200, 'Give a reason for the refund, in 3 to 200 characters'),
+  takeBackMonths: z.boolean('Take back months must be true or false').optional()
+});

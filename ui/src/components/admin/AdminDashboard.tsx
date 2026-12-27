@@ -15,13 +15,15 @@ import {
   Wrench,
   Gift,
   Snowflake,
-  Network
+  Network,
+  Receipt
 } from 'lucide-react';
 import type { FacilityAsset, MaintenanceTicket, Member, MembershipStatus } from '../../types';
 import { apiService } from '../../services/apiService';
 import { StatsOverview } from './StatsOverview';
 import { MemberModal } from './MemberModal';
 import { MemberDeleteModal } from './MemberDeleteModal';
+import { MemberPaymentsModal } from './MemberPaymentsModal';
 import { TeamAccessPanel } from './TeamAccessPanel';
 import { BrandingPanel } from './BrandingPanel';
 import { PlansPanel } from './PlansPanel';
@@ -52,6 +54,8 @@ interface AdminDashboardProps {
   onActivateMember: (member: Member) => void;
   /** Turns off a member's automatic renewal at Razorpay. */
   onStopAutopay?: (member: Member) => void;
+  /** A member the server changed, such as after a refund took months back. */
+  onMemberChanged?: (member: Member) => void;
   onReviewIdentity: (member: Member) => void;
   onToast: (title: string, message: string, type: 'success' | 'error') => void;
 }
@@ -70,6 +74,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onQuickRenew,
   onActivateMember,
   onStopAutopay,
+  onMemberChanged,
   onReviewIdentity,
   onToast
 }) => {
@@ -86,6 +91,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
   const [memberToDelete, setMemberToDelete] = useState<Member | null>(null);
+  const [paymentsFor, setPaymentsFor] = useState<Member | null>(null);
   const [isTeamAccessOpen, setIsTeamAccessOpen] = useState(false);
   const [isBrandingOpen, setIsBrandingOpen] = useState(false);
   const [isPlansOpen, setIsPlansOpen] = useState(false);
@@ -550,6 +556,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                             <Check size={15} />
                           </button>
                         )}
+                        {canManageMembers && onMemberChanged && <button
+                          className="btn-icon"
+                          title="Online payments and refunds"
+                          onClick={() => setPaymentsFor(member)}
+                        >
+                          <Receipt size={15} />
+                        </button>}
                         {canManageMembers && <button
                           className="btn-icon"
                           title="Edit Membership Details"
@@ -589,6 +602,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         onClose={() => setIsDeleteModalOpen(false)}
         onConfirm={onDeleteMember}
       />
+
+      {paymentsFor && onMemberChanged && (
+        <MemberPaymentsModal
+          member={paymentsFor}
+          canRefund={canDeleteMembers && !isSuspended}
+          onClose={() => setPaymentsFor(null)}
+          onMemberChanged={onMemberChanged}
+          onToast={onToast}
+        />
+      )}
     </div>
   );
 };

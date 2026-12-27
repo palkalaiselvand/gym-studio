@@ -53,14 +53,23 @@ export interface RazorpaySubscription {
   paid_count: number;
 }
 
-async function call<T>(keys: RazorpayKeys, method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+export interface RazorpayRefund {
+  id: string;
+  payment_id: string;
+  amount: number;
+  /** pending, processed, or failed. */
+  status: string;
+}
+
+async function call<T>(keys: RazorpayKeys, method: 'GET' | 'POST', path: string, body?: unknown, headers: Record<string, string> = {}): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${RAZORPAY_API}${path}`, {
       method,
       headers: {
         Authorization: `Basic ${Buffer.from(`${keys.keyId}:${keys.keySecret}`).toString('base64')}`,
-        ...(body === undefined ? {} : { 'Content-Type': 'application/json' })
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        ...headers
       },
       body: body === undefined ? undefined : JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS)
@@ -124,6 +133,13 @@ export const razorpay = {
   /** Cancels at once: no charge after this. Razorpay answers 400 for one that has already ended. */
   cancelSubscription: (keys: RazorpayKeys, subscriptionId: string): Promise<RazorpaySubscription> =>
     call<RazorpaySubscription>(keys, 'POST', `/subscriptions/${encodeURIComponent(subscriptionId)}/cancel`, { cancel_at_cycle_end: false }),
+
+  /**
+   * A normal refund of `amount` paise. `receipt` is our refund record's id: Razorpay refuses a second refund with the
+   * same receipt on a payment, and the same id as the idempotency key makes a retried request safe.
+   */
+  refundPayment: (keys: RazorpayKeys, paymentId: string, refund: { amount: number; receipt: string; notes: Record<string, string> }): Promise<RazorpayRefund> =>
+    call<RazorpayRefund>(keys, 'POST', `/payments/${encodeURIComponent(paymentId)}/refund`, { ...refund, speed: 'normal' }, { 'X-Refund-Idempotency': refund.receipt }),
 
   /** Checkout's signature after a subscription's setup: HMAC-SHA256 of "payment_id|subscription_id" with the key secret. */
   subscriptionSignatureValid: (keySecret: string, paymentId: string, subscriptionId: string, signature: string): boolean =>
