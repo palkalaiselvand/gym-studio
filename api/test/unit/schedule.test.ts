@@ -5,7 +5,7 @@ import { RoomConflictError, type Repositories } from '../../src/application/pers
 import { overlaps } from '../../src/application/schedule.js';
 import type { StudioClass } from '../../src/types.js';
 import type { ApiClient } from '../helpers/client.js';
-import { addDays, signInAdmin, todayUtc } from '../helpers/fixtures.js';
+import { addDays, signInAdmin, studioDate } from '../helpers/fixtures.js';
 import { silenceConsole, startInProcessServer, type InProcessServer } from '../helpers/in-process.js';
 
 let server: InProcessServer;
@@ -60,7 +60,7 @@ describe('a class stored before the roster and the rooms', () => {
 describe('a substitute request whose date has passed', () => {
   it('stays as it was', async () => {
     const [{ id: classId, instructorId }] = (await repos.classes.list(server.ctx)).filter((cls) => cls.id === 'CLS-1');
-    const date = addDays(todayUtc(), -1);
+    const date = addDays(studioDate(), -1);
     await repos.classSubstitutions.insert(server.ctx, {
       id: 'SUB-PAST', classId, date, instructorId: instructorId!, substituteId: null, status: 'open', createdAt: `${date}T08:00:00.000Z`, history: []
     });

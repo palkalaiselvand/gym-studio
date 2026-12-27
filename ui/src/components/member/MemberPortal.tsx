@@ -31,6 +31,7 @@ import { OrientationRequestPanel } from './OrientationRequestPanel';
 import { apiService } from '../../services/apiService';
 import { hasStudioAccess } from '../../utils/membership';
 import { PayOnline } from './PayOnline';
+import { formatDay } from '../../utils/dates';
 
 interface MemberPortalProps {
   member: Member;
@@ -243,7 +244,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
               </div>
               <div className="stat-value">{member.totalCheckIns}</div>
               <div className="stat-footer">
-                <span>Check-ins since {member.joinDate}</span>
+                <span>Check-ins since {formatDay(member.joinDate)}</span>
               </div>
             </div>
 
@@ -269,7 +270,7 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
                 {member.membership.status}
               </div>
               <div className="stat-footer">
-                <span>Expires: {member.membership.endDate}</span>
+                <span>Expires: {formatDay(member.membership.endDate)}</span>
               </div>
             </div>
           </div>
@@ -298,12 +299,12 @@ export const MemberPortal: React.FC<MemberPortalProps> = ({
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Member Since:</span>
-                  <span style={{ fontWeight: 600 }}>{member.joinDate}</span>
+                  <span style={{ fontWeight: 600 }}>{formatDay(member.joinDate)}</span>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Renewal / Expiration:</span>
-                  <span style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>{member.membership.endDate}</span>
+                  <span style={{ fontWeight: 700, color: 'var(--accent-cyan)' }}>{formatDay(member.membership.endDate)}</span>
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid var(--border-subtle)', paddingBottom: '0.5rem' }}>

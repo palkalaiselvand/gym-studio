@@ -29,12 +29,12 @@ describe('MemberModal', () => {
     const member = makeMember({ emergencyContact: { name: 'Pat', phone: '555-1', relation: 'Partner' } }, { notes: 'Locker 12' });
     render(<MemberModal isOpen memberToEdit={member} onClose={onClose} onSave={onSave} />);
     expect(screen.getByText(`Edit Member: ${member.name}`)).toBeInTheDocument();
-    expect(input('e.g. jordan.m@example.com')).toBeDisabled();
-    expect(input('e.g. Alex Miller')).toHaveValue('Pat');
+    expect(input('e.g. priya.s@example.com')).toBeDisabled();
+    expect(input('e.g. Arjun Sharma')).toHaveValue('Pat');
 
-    await userEvent.clear(input('e.g. Jordan Miller'));
-    await userEvent.type(input('e.g. Jordan Miller'), 'Renamed Member');
-    await userEvent.type(input('e.g. +1 (555) 123-4567'), '9');
+    await userEvent.clear(input('e.g. Priya Sharma'));
+    await userEvent.type(input('e.g. Priya Sharma'), 'Renamed Member');
+    await userEvent.type(input('e.g. +91 98765 43210'), '9');
     expect(await screen.findByRole('option', { name: 'Platinum (₹2,999/mo)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'VIP (₹4,999/mo) · not offered' })).toBeInTheDocument();
     await userEvent.selectOptions(selects()[0], 'Platinum');
@@ -42,8 +42,8 @@ describe('MemberModal', () => {
     expect(screen.getByText('Recovery and training. Includes Steam and ice bath')).toBeInTheDocument();
     await userEvent.selectOptions(selects()[1], 'suspended');
     await userEvent.selectOptions(selects()[2], 'overdue');
-    await userEvent.type(input('e.g. Alex Miller'), 'ricia');
-    await userEvent.type(input('e.g. +1 (555) 999-8888'), '0');
+    await userEvent.type(input('e.g. Arjun Sharma'), 'ricia');
+    await userEvent.type(input('e.g. +91 98765 00000'), '0');
     await userEvent.clear(input('e.g. Spouse / Sibling / Friend'));
     await userEvent.type(screen.getByPlaceholderText(/special medical/i), ' and towel');
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
@@ -146,8 +146,8 @@ describe('MemberModal', () => {
     }
     fireEvent.change(dateInputs()[1], { target: { value: '2027-12-31' } });
 
-    await userEvent.type(input('e.g. Jordan Miller'), 'New Person');
-    await userEvent.type(input('e.g. jordan.m@example.com'), 'new@example.com');
+    await userEvent.type(input('e.g. Priya Sharma'), 'New Person');
+    await userEvent.type(input('e.g. priya.s@example.com'), 'new@example.com');
     expect(await screen.findByText(/Full studio access\. Includes All-hours access, Unlimited classes…/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /register member/i }));
     const payload = onSave.mock.calls[0][0];
@@ -160,9 +160,9 @@ describe('MemberModal', () => {
     const onSave = vi.fn();
     const legacy = makeMember({ emergencyContact: undefined as never }, { tier: 'Diamond' as never, id: '', notes: undefined as never });
     render(<MemberModal isOpen memberToEdit={legacy} onClose={vi.fn()} onSave={onSave} />);
-    expect(input('e.g. Alex Miller')).toHaveValue('');
+    expect(input('e.g. Arjun Sharma')).toHaveValue('');
     expect(screen.getByText('Diamond Plan Highlights:')).toBeInTheDocument();
-    await userEvent.type(input('e.g. Alex Miller'), 'Sam');
+    await userEvent.type(input('e.g. Arjun Sharma'), 'Sam');
     await userEvent.type(screen.getByPlaceholderText(/special medical/i), 'New note');
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
     expect(onSave).toHaveBeenCalledWith({ emergencyContact: { name: 'Sam', phone: '', relation: 'Family' }, membership: { notes: 'New note' } });

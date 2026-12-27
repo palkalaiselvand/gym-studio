@@ -220,7 +220,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="e.g. Jordan Miller"
+                  placeholder="e.g. Priya Sharma"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                 />
@@ -232,7 +232,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                 <input
                   type="email"
                   className="form-input"
-                  placeholder="e.g. jordan.m@example.com"
+                  placeholder="e.g. priya.s@example.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   disabled={isEditing}
@@ -247,7 +247,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                 <input
                   type="tel"
                   className="form-input"
-                  placeholder="e.g. +1 (555) 123-4567"
+                  placeholder="e.g. +91 98765 43210"
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
                 />
@@ -412,7 +412,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                 <input
                   type="text"
                   className="form-input"
-                  placeholder="e.g. Alex Miller"
+                  placeholder="e.g. Arjun Sharma"
                   value={emergencyName}
                   onChange={(e) => setEmergencyName(e.target.value)}
                 />
@@ -423,7 +423,7 @@ export const MemberModal: React.FC<MemberModalProps> = ({
                 <input
                   type="tel"
                   className="form-input"
-                  placeholder="e.g. +1 (555) 999-8888"
+                  placeholder="e.g. +91 98765 00000"
                   value={emergencyPhone}
                   onChange={(e) => setEmergencyPhone(e.target.value)}
                 />
