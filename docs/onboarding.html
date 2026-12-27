@@ -1,0 +1,1035 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gym Studio onboarding guide</title>
+<meta name="description" content="Getting started with Gym Studio: one track for the people who maintain the platform, one for the people who use it.">
+<style>
+  :root {
+    --bg: #f6f7fb; --surface: #ffffff; --surface-2: #f0f2f8; --text: #161a2b; --text-2: #4a5170; --muted: #7a809b;
+    --border: #e3e6f0; --accent: #5b5bd6; --accent-2: #0ea5a4; --accent-soft: #ecebfd; --teal-soft: #e3f7f6;
+    --amber: #b45309; --amber-soft: #fff4e0; --red: #b42318; --red-soft: #fdecea; --green: #157f3b; --green-soft: #e6f6ec;
+    --code-bg: #12152a; --code-text: #e7e9f5; --shadow: 0 1px 2px rgba(20,24,50,.06), 0 8px 24px rgba(20,24,50,.06);
+    --radius: 14px; --sidebar: 280px;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", "Helvetica Neue", Arial, sans-serif;
+  }
+  [data-theme="dark"] {
+    --bg: #0e1020; --surface: #161a2e; --surface-2: #1d2238; --text: #eceef8; --text-2: #b4b9d4; --muted: #8a90ad;
+    --border: #2a3050; --accent: #8b8bf5; --accent-2: #2dd4bf; --accent-soft: #24264a; --teal-soft: #11302f;
+    --amber: #f5b14c; --amber-soft: #33270f; --red: #f97066; --red-soft: #3a1714; --green: #4ade80; --green-soft: #12301d;
+    --code-bg: #0a0c18; --code-text: #e7e9f5; --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 24px rgba(0,0,0,.25);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 84px; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
+  body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.6; font-size: 16px; }
+  a { color: var(--accent); }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .88em; background: var(--surface-2); padding: .1em .35em; border-radius: 6px; }
+  h1, h2, h3, h4 { line-height: 1.25; margin: 0 0 .5em; }
+  h2 { font-size: 1.55rem; } h3 { font-size: 1.15rem; margin-top: 1.4em; } p { margin: 0 0 1em; }
+  .skip { position: absolute; left: -999px; top: 8px; background: var(--accent); color: #fff; padding: 8px 14px; border-radius: 8px; z-index: 100; }
+  .skip:focus { left: 8px; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+
+  /* Top bar */
+  .topbar { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 12px; padding: 12px 20px;
+    background: color-mix(in srgb, var(--surface) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; color: var(--text); text-decoration: none; white-space: nowrap; }
+  .logo { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: #fff;
+    background: linear-gradient(135deg, var(--accent), var(--accent-2)); font-size: 15px; }
+  .crumb { color: var(--muted); font-size: .92rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .spacer { flex: 1; }
+  .search { position: relative; width: min(360px, 38vw); }
+  .search input { width: 100%; padding: 9px 12px 9px 34px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); font-size: .95rem; }
+  .search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted); }
+  .icon-btn { border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 10px; padding: 8px 10px; cursor: pointer; font: inherit; }
+  .menu-btn { display: none; }
+
+  /* Layout */
+  .layout { display: grid; grid-template-columns: var(--sidebar) 1fr; max-width: 1320px; margin: 0 auto; }
+  .layout.home { grid-template-columns: 1fr; }
+  .layout.home .sidebar { display: none; }
+  .sidebar { position: sticky; top: 61px; height: calc(100vh - 61px); overflow-y: auto; padding: 22px 16px 40px; border-right: 1px solid var(--border); }
+  .sidebar h4 { font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 18px 10px 8px; }
+  .sidebar a { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 9px; color: var(--text-2); text-decoration: none; font-size: .94rem; }
+  .sidebar a:hover { background: var(--surface-2); color: var(--text); }
+  .sidebar a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+  .sidebar .done-dot { margin-left: auto; font-size: .75rem; color: var(--green); }
+  .back { display: inline-flex; align-items: center; gap: 6px; font-size: .9rem; margin: 0 10px 10px; color: var(--muted); text-decoration: none; cursor: pointer; background: none; border: 0; padding: 0; font: inherit; }
+  main { padding: 28px clamp(18px, 4vw, 48px) 80px; min-width: 0; }
+
+  /* Home */
+  .hero { text-align: center; padding: 36px 10px 18px; max-width: 900px; margin: 0 auto; }
+  .hero h1 { font-size: clamp(1.9rem, 4vw, 2.8rem); letter-spacing: -.02em; }
+  .hero p.lead { font-size: 1.12rem; color: var(--text-2); max-width: 680px; margin: 0 auto 1.4em; }
+  .paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 20px; max-width: 980px; margin: 18px auto 30px; }
+  .path { text-align: left; background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 26px; box-shadow: var(--shadow); }
+  .path .tag { display: inline-block; font-size: .78rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; margin-bottom: 12px; }
+  .path.maintain .tag { background: var(--accent-soft); color: var(--accent); }
+  .path.use .tag { background: var(--teal-soft); color: var(--accent-2); }
+  .path h2 { font-size: 1.35rem; }
+  .path p { color: var(--text-2); }
+  .roles { display: grid; gap: 10px; margin-top: 14px; }
+  .role { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--text); cursor: pointer; font: inherit; transition: transform .12s, border-color .12s; }
+  .role:hover { transform: translateY(-1px); border-color: var(--accent); }
+  .role .ico { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; font-size: 18px; background: var(--surface); flex: none; }
+  .role strong { display: block; } .role span.sub { display: block; font-size: .86rem; color: var(--muted); }
+  .role .arrow { margin-left: auto; color: var(--muted); }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; max-width: 980px; margin: 0 auto 24px; }
+  .fact { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px; }
+  .fact b { display: block; font-size: 1.05rem; } .fact span { color: var(--muted); font-size: .9rem; }
+  .home-section { max-width: 980px; margin: 0 auto 26px; }
+
+  /* Content */
+  .view { display: none; } .view.active { display: block; }
+  .view-head { margin-bottom: 22px; }
+  .view-head .tag { display: inline-block; font-size: .78rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); margin-bottom: 8px; }
+  .view-head h1 { font-size: clamp(1.6rem, 3vw, 2.1rem); }
+  .view-head p { color: var(--text-2); max-width: 760px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: clamp(18px, 2.5vw, 28px); margin-bottom: 20px; box-shadow: var(--shadow); }
+  .card > h2 { display: flex; align-items: center; gap: 10px; }
+  .num { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: .9rem; font-weight: 700; background: var(--accent-soft); color: var(--accent); }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .mini { background: var(--surface-2); border-radius: 12px; padding: 14px 16px; }
+  .mini h4 { margin-bottom: 6px; font-size: 1rem; } .mini p { margin: 0; color: var(--text-2); font-size: .94rem; }
+  table { width: 100%; border-collapse: collapse; font-size: .93rem; margin: 6px 0 14px; }
+  th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: .82rem; text-transform: uppercase; letter-spacing: .04em; }
+  .table-wrap { overflow-x: auto; }
+  ol.steps, ul.clean { padding-left: 1.3em; } ol.steps li, ul.clean li { margin-bottom: .45em; }
+  .callout { display: flex; gap: 12px; padding: 12px 14px; border-radius: 12px; margin: 12px 0; font-size: .95rem; }
+  .callout .ci { flex: none; font-size: 1.1rem; line-height: 1.4; }
+  .callout.tip { background: var(--teal-soft); } .callout.warn { background: var(--amber-soft); } .callout.stop { background: var(--red-soft); } .callout.ok { background: var(--green-soft); }
+  .callout p:last-child { margin: 0; }
+  pre { position: relative; background: var(--code-bg); color: var(--code-text); padding: 14px 16px; border-radius: 12px; overflow-x: auto; font-size: .87rem; line-height: 1.55; margin: 8px 0 16px; }
+  pre code { background: none; padding: 0; color: inherit; font-size: inherit; }
+  .copy { position: absolute; top: 8px; right: 8px; font-size: .75rem; padding: 4px 9px; border-radius: 7px; border: 1px solid #ffffff30; background: #ffffff14; color: #fff; cursor: pointer; }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 16px; }
+  .flow span.node { background: var(--surface-2); border: 1px solid var(--border); padding: 7px 11px; border-radius: 10px; font-size: .9rem; }
+  .flow span.arrow { color: var(--muted); }
+  .badge { display: inline-block; font-size: .75rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--text-2); }
+  .badge.green { background: var(--green-soft); color: var(--green); } .badge.amber { background: var(--amber-soft); color: var(--amber); } .badge.red { background: var(--red-soft); color: var(--red); }
+
+  /* Checklists */
+  .checklist { list-style: none; padding: 0; margin: 6px 0 12px; }
+  .checklist li { display: flex; gap: 12px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); margin-bottom: 8px; background: var(--surface); }
+  .checklist input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--accent); flex: none; cursor: pointer; }
+  .checklist label { cursor: pointer; }
+  .checklist li.checked label { color: var(--muted); text-decoration: line-through; }
+  .progress { display: flex; align-items: center; gap: 12px; margin: 4px 0 12px; font-size: .88rem; color: var(--muted); }
+  .bar { flex: 1; height: 8px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+  .bar i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent), var(--accent-2)); border-radius: 999px; transition: width .25s; }
+
+  details { border: 1px solid var(--border); border-radius: 12px; padding: 0 14px; margin-bottom: 10px; background: var(--surface); }
+  details summary { cursor: pointer; padding: 12px 0; font-weight: 600; list-style: none; display: flex; align-items: center; gap: 8px; }
+  details summary::before { content: "▸"; color: var(--muted); transition: transform .15s; }
+  details[open] summary::before { transform: rotate(90deg); }
+  details > div { padding-bottom: 12px; }
+
+  .next { display: flex; justify-content: space-between; gap: 12px; margin-top: 28px; flex-wrap: wrap; }
+  .next button { flex: 1; min-width: 220px; text-align: left; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; }
+  .next button:hover { border-color: var(--accent); }
+  .next small { display: block; color: var(--muted); }
+
+  .results { max-width: 900px; margin: 0 auto; }
+  .result { display: block; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; margin-bottom: 10px; background: var(--surface); text-decoration: none; color: var(--text); cursor: pointer; width: 100%; text-align: left; font: inherit; }
+  .result small { color: var(--muted); display: block; }
+  mark { background: #ffe58a; color: #111; border-radius: 3px; padding: 0 2px; }
+  footer { text-align: center; color: var(--muted); font-size: .85rem; padding: 30px 10px 50px; }
+
+  @media (max-width: 900px) {
+    .layout { grid-template-columns: 1fr; }
+    .sidebar { position: fixed; left: 0; top: 61px; width: 86vw; max-width: 320px; background: var(--surface); z-index: 30; transform: translateX(-105%); transition: transform .2s; box-shadow: var(--shadow); }
+    .sidebar.open { transform: translateX(0); }
+    .menu-btn { display: inline-block; }
+    .layout.home .menu-btn { display: none; }
+    .crumb { display: none; }
+    .search { width: 46vw; }
+  }
+  @media print {
+    .topbar, .sidebar, .next, .copy { display: none !important; }
+    .layout { display: block; } .view { display: block !important; page-break-before: always; }
+    .card { box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="topbar">
+  <button class="icon-btn menu-btn" id="menuBtn" aria-label="Open the contents" aria-expanded="false">☰</button>
+  <a class="brand" href="#home" data-go="home"><span class="logo" aria-hidden="true">GS</span><span>Gym Studio guide</span></a>
+  <span class="crumb" id="crumb"></span>
+  <span class="spacer"></span>
+  <label class="search" aria-label="Search the guide">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="search" type="search" placeholder="Search, for example “refund” or “migration”" autocomplete="off">
+  </label>
+  <button class="icon-btn" id="themeBtn" aria-label="Switch between light and dark">◐</button>
+</header>
+
+<div class="layout home" id="layout">
+  <nav class="sidebar" id="sidebar" aria-label="Contents"></nav>
+  <main id="main" tabindex="-1">
+
+<!-- ============================== HOME ============================== -->
+<section class="view active" data-view="home" data-title="Start here">
+  <div class="hero">
+    <h1>Welcome to Gym Studio</h1>
+    <p class="lead">Gym Studio runs gyms and fitness studios: joining, memberships, payments, classes, the front desk, loyalty and facility work. One vendor hosts it for many studios, and each studio's data is kept apart from every other studio's.</p>
+    <p class="lead" style="font-size:1rem">Pick the path that fits you. Each one is a short, ordered tour, and your progress on the checklists is saved in this browser.</p>
+  </div>
+
+  <div class="paths">
+    <div class="path maintain">
+      <span class="tag">I maintain the platform</span>
+      <h2>Build, run and look after it</h2>
+      <p>For engineers who change the code, and for the people who deploy and operate it.</p>
+      <div class="roles">
+        <button class="role" data-go="dev"><span class="ico">🧑‍💻</span><span><strong>Developer</strong><span class="sub">Set up, understand the code, ship a change</span></span><span class="arrow">→</span></button>
+        <button class="role" data-go="ops"><span class="ico">🛠️</span><span><strong>Operator</strong><span class="sub">Deploy, configure, monitor, back up, fix</span></span><span class="arrow">→</span></button>
+      </div>
+    </div>
+    <div class="path use">
+      <span class="tag">I use the platform</span>
+      <h2>Run a studio or work with studios</h2>
+      <p>For the vendor's team, and for the people at each studio: owners, front desk, coaches and members.</p>
+      <div class="roles">
+        <button class="role" data-go="platform"><span class="ico">🏢</span><span><strong>Platform admin or sales</strong><span class="sub">The vendor's console: studios, plans, demos</span></span><span class="arrow">→</span></button>
+        <button class="role" data-go="admin"><span class="ico">🔑</span><span><strong>Studio admin</strong><span class="sub">Set up and run your studio</span></span><span class="arrow">→</span></button>
+        <button class="role" data-go="staff"><span class="ico">🧾</span><span><strong>Staff or franchise owner</strong><span class="sub">Front desk, classes, facility work</span></span><span class="arrow">→</span></button>
+        <button class="role" data-go="member"><span class="ico">🏋️</span><span><strong>Member</strong><span class="sub">Join, pay, book and get in</span></span><span class="arrow">→</span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="facts">
+    <div class="fact"><b>Multi-tenant SaaS</b><span>One database; row-level security keeps each studio's data apart</span></div>
+    <div class="fact"><b>Made for India</b><span>Rupees and GST, Indian dates, UPI through each studio's Razorpay</span></div>
+    <div class="fact"><b>Six roles</b><span>Platform admin, platform sales, studio admin, staff, franchise owner, member</span></div>
+    <div class="fact"><b>Tested</b><span>About 1,800 automated tests, with 100% coverage required</span></div>
+  </div>
+
+  <div class="home-section card">
+    <h2>Who does what</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Person</th><th>Opens</th><th>What they do</th></tr></thead>
+      <tbody>
+        <tr><td><b>Platform admin</b><br><span class="badge">vendor</span></td><td><code>/platform</code></td><td>Creates studios, sets plans and limits, suspends, offboards and deletes studios, manages platform users, reads the audit log and diagnostics. Never sees member data.</td></tr>
+        <tr><td><b>Platform sales</b><br><span class="badge">vendor</span></td><td><code>/platform</code></td><td>Makes demo studios for prospects, and resets, extends or deletes them.</td></tr>
+        <tr><td><b>Studio admin</b></td><td><code>/t/{studio}</code></td><td>Runs the studio: setup, prices, payments, team, locations, branding, members, refunds, export.</td></tr>
+        <tr><td><b>Staff</b></td><td><code>/t/{studio}</code></td><td>The front desk and coaches: enroll, activate and renew members, check passes, classes, facility work, bookings.</td></tr>
+        <tr><td><b>Franchise owner</b></td><td><code>/t/{studio}</code></td><td>Looks at members, the schedule and facility status for their locations, and logs facility tickets.</td></tr>
+        <tr><td><b>Member</b></td><td><code>/t/{studio}</code></td><td>Joins, pays, books classes and services, shows a pass at the desk, pauses or changes their plan, collects points.</td></tr>
+      </tbody>
+    </table></div>
+    <p style="margin:0;color:var(--text-2)"><code>{studio}</code> is the studio's short address name (its “slug”), for example <code>/t/lotus-yoga</code>. A studio can also have its own subdomain or domain.</p>
+  </div>
+
+  <div class="home-section card">
+    <h2>Words you'll see</h2>
+    <div class="grid2">
+      <div class="mini"><h4>Studio (tenant)</h4><p>One business on the platform, with its own members, staff, locations and settings.</p></div>
+      <div class="mini"><h4>Location</h4><p>One of a studio's sites. Plans limit how many a studio may have.</p></div>
+      <div class="mini"><h4>Platform plan</h4><p>What the vendor sells a studio: STARTER, GROWTH or ENTERPRISE, with limits on seats, locations and members.</p></div>
+      <div class="mini"><h4>Membership plan</h4><p>What a studio sells its members, with a monthly rupee price.</p></div>
+      <div class="mini"><h4>Seat</h4><p>One staff account (admin, staff or franchise owner). Members don't use seats.</p></div>
+      <div class="mini"><h4>Pass</h4><p>The member's QR code, which changes every 30 seconds and works once. Wallet passes are optional.</p></div>
+      <div class="mini"><h4>Pause (freeze)</h4><p>A break in a membership of 14 to 90 days, at most 90 days a calendar year.</p></div>
+      <div class="mini"><h4>Partner studio</h4><p>Another studio whose members may visit yours under an agreement you both accept.</p></div>
+      <div class="mini"><h4>Demo</h4><p>A throwaway studio for a sales prospect. It expires after 14 days and is deleted 7 days later.</p></div>
+      <div class="mini"><h4>Offboarding</h4><p>A studio that is leaving. Everyone is signed out, a final export can be taken, and its data is deleted after the retention window.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ============================== DEVELOPER ============================== -->
+<section class="view" data-view="dev" data-title="Developer" data-track="Maintain">
+  <div class="view-head">
+    <span class="tag">Maintain · Developer</span>
+    <h1>Developer onboarding</h1>
+    <p>From an empty laptop to a merged change. Work through the sections in order; the checklists remember where you are.</p>
+  </div>
+
+  <article class="card" id="dev-setup" data-section="Day one: run it locally">
+    <h2><span class="num">1</span>Day one: run it locally</h2>
+    <p>You need <b>Node.js 22 or later</b>, <b>git</b>, and <b>Docker</b> (Docker Desktop or Docker Engine with Compose). If you already have PostgreSQL 16 or 17, you can skip Docker and set <code>DATABASE_URL</code>.</p>
+    <div class="progress"><span>Progress</span><span class="bar"><i></i></span><span class="count">0/6</span></div>
+    <ul class="checklist" data-list="dev-setup">
+      <li><input type="checkbox" id="ds1"><label for="ds1">Clone the repository: <code>git clone https://github.com/palkalaiselvand/gym-studio.git</code></label></li>
+      <li><input type="checkbox" id="ds2"><label for="ds2">From the root, run <code>npm start</code>. The first run installs <code>api/</code> and <code>ui/</code>, starts a PostgreSQL container on port 55432, migrates and seeds the database.</label></li>
+      <li><input type="checkbox" id="ds3"><label for="ds3">Open <code>http://localhost:5173/t/studio</code> and sign in as <code>admin@studio.test</code> / <code>local-admin-password</code>.</label></li>
+      <li><input type="checkbox" id="ds4"><label for="ds4">Open <code>http://localhost:5173/platform</code> and sign in as <code>platform@studio.test</code> / <code>local-platform-password</code>.</label></li>
+      <li><input type="checkbox" id="ds5"><label for="ds5">Join the studio as a new member from the sign-in page (“Join the studio”), then activate that member as the admin.</label></li>
+      <li><input type="checkbox" id="ds6"><label for="ds6">Run the tests once: <code>npm test</code>.</label></li>
+    </ul>
+    <pre><code>npm start                 # local API (watch) + Vite + PostgreSQL container, dev seed
+npm start -- -demo        # the full demo studio instead
+npm start -- -docker      # everything in Docker at http://localhost:8080
+npm start -- -reset       # wipe this profile's data so it is seeded again
+npm start -- -help        # all options (Windows: .\run -help, macOS/Linux: ./run.sh -help)</code></pre>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Seed profile</th><th>What you get</th></tr></thead>
+      <tbody>
+        <tr><td><code>dev</code></td><td>“DEV LOCAL STUDIO”: 3 classes, 2 assets, 1 ticket and 7 members (<code>*@dev.test</code>), one in each state: active, expiring soon, expired, frozen, pending payment, suspended, cancellation requested.</td></tr>
+        <tr><td><code>demo</code></td><td>The full sales-demo studio. The default when <code>SEED_PROFILE</code> is unset, and what the tests use.</td></tr>
+        <tr><td><code>templates/</code></td><td><code>boutique-studio</code> and <code>multi-location-chain</code>, used for sales demos from the console.</td></tr>
+      </tbody>
+    </table></div>
+    <div class="callout tip"><span class="ci">💡</span><p>Each profile lives in its own database schema (<code>dev</code>, <code>demo</code>), so switching profiles never mixes data. Ctrl+C stops everything; the container keeps its data for next time.</p></div>
+  </article>
+
+  <article class="card" id="dev-map" data-section="Find your way around">
+    <h2><span class="num">2</span>Find your way around</h2>
+    <div class="grid2">
+      <div class="mini"><h4><code>api/src/routes/</code></h4><p>One Express router per area. Each route checks the role, reads the body with a zod schema, and calls the rules.</p></div>
+      <div class="mini"><h4><code>api/src/application/</code></h4><p>The business rules: pricing, lifecycle, loyalty, network, payments, wallet, notifications, demos, domains, plans.</p></div>
+      <div class="mini"><h4><code>api/src/infrastructure/persistence/</code></h4><p>Repository adapters. <code>memory/</code> for fast tests; <code>postgres/</code> with the migrations and row-level security.</p></div>
+      <div class="mini"><h4><code>api/src/http/</code></h4><p>Request schemas, errors, rate limits, the session cookie, sign-in throttling.</p></div>
+      <div class="mini"><h4><code>api/src/auth.ts</code>, <code>platform-auth.ts</code></h4><p>Studio sessions with roles and CSRF; platform (vendor) sessions on their own cookie.</p></div>
+      <div class="mini"><h4><code>api/src/config.ts</code></h4><p>Every setting, checked at startup. A wrong value stops the API with a full list of problems.</p></div>
+      <div class="mini"><h4><code>ui/src/components/</code></h4><p><code>admin/</code> (studio staff screens), <code>member/</code> (the member app), <code>platform/</code> (the vendor's console).</p></div>
+      <div class="mini"><h4><code>contract/api-contract.d.ts</code></h4><p>The request and response types the API and UI share. Bump its version when you change it.</p></div>
+      <div class="mini"><h4><code>scripts/</code></h4><p><code>run.mjs</code> (npm start), <code>stack-checks.mjs</code> (smoke and regression), <code>drills.mjs</code> (exit drills).</p></div>
+      <div class="mini"><h4><code>docs/</code>, <code>PROGRESS.md</code>, <code>CLAUDE.md</code></h4><p>Architecture and operations, what was built and why, and the working rules every change follows.</p></div>
+    </div>
+  </article>
+
+  <article class="card" id="dev-flow" data-section="How a request travels">
+    <h2><span class="num">3</span>How a request travels</h2>
+    <div class="flow">
+      <span class="node">Browser</span><span class="arrow">→</span><span class="node">nginx</span><span class="arrow">→</span>
+      <span class="node">Express route</span><span class="arrow">→</span><span class="node">requireAuth + role</span><span class="arrow">→</span>
+      <span class="node">zod schema</span><span class="arrow">→</span><span class="node">application rule</span><span class="arrow">→</span>
+      <span class="node">unit of work</span><span class="arrow">→</span><span class="node">repository</span><span class="arrow">→</span><span class="node">PostgreSQL + RLS</span>
+    </div>
+    <ol class="steps">
+      <li><b>Session.</b> The cookie holds <code>{tenantId}.{token}</code>. The session is looked up inside that tenant only, so a cookie can never open another studio's session. Every write must also send the <code>x-csrf-token</code> header.</li>
+      <li><b>Role.</b> <code>requireRoles('admin', 'staff')</code> and friends. Members may only touch their own records (<code>canAccessMember</code>). Staff limited to some locations see only those (<code>location-scope.ts</code>).</li>
+      <li><b>Input.</b> <code>readBody(req, schema)</code> rejects anything the zod schema doesn't allow, with a 400 and a plain message.</li>
+      <li><b>Rules and storage.</b> The route calls <code>application/</code> code inside <code>unitOfWork().run(ctx, ...)</code>, one transaction for one tenant.</li>
+      <li><b>Isolation.</b> PostgreSQL runs the statement as <code>gym_studio_app</code> with <code>app.tenant_id</code> set, and the row-level security policy hides every other studio's rows.</li>
+      <li><b>Answer.</b> Always <code>{ success: true, data }</code> or <code>{ success: false, error }</code>. Errors go through <code>respondToError</code>, which logs with the request id and never leaks internals.</li>
+    </ol>
+  </article>
+
+  <article class="card" id="dev-rules" data-section="Rules you must not break">
+    <h2><span class="num">4</span>Rules you must not break</h2>
+    <div class="callout stop"><span class="ci">⛔</span><p>These protect studios' data and money. The tests enforce most of them; reviewers enforce the rest.</p></div>
+    <ul class="clean">
+      <li><b>Every new route</b> needs an entry in <code>api/test/unit/isolation.test.ts</code>. The suite fails when one is missing. Each router file default-exports one router.</li>
+      <li><b>Every tenant table</b> has <code>tenant_id</code>, <code>ENABLE</code> and <code>FORCE ROW LEVEL SECURITY</code>, and composite <code>(tenant_id, id)</code> foreign keys.</li>
+      <li><b>Never store</b> raw card or bank details. Never log, return or export a payment secret. Never mark a payment paid from the browser's word alone: only from Razorpay's signed webhook or a verified signature.</li>
+      <li><b>Never log</b> message text, full email addresses or phone numbers, passwords or tokens. Never store an invitation link in a message record.</li>
+      <li><b>Health answers and dates of birth</b> from enrollment are never stored; only the clearance flag and signature evidence.</li>
+      <li><b>Coverage stays at 100%</b> for API and UI. Never skip or disable a test to get green.</li>
+      <li><b>One pull request per piece of work.</b> Pull requests that add a migration land one at a time.</li>
+    </ul>
+  </article>
+
+  <article class="card" id="dev-change" data-section="Ship a change">
+    <h2><span class="num">5</span>Ship a change</h2>
+    <div class="progress"><span>Progress</span><span class="bar"><i></i></span><span class="count">0/9</span></div>
+    <ul class="checklist" data-list="dev-change">
+      <li><input type="checkbox" id="dc1"><label for="dc1">Branch from the latest <code>main</code>.</label></li>
+      <li><input type="checkbox" id="dc2"><label for="dc2">Read the matching requirement in <code>product requirement/</code> and the notes in <code>PROGRESS.md</code>.</label></li>
+      <li><input type="checkbox" id="dc3"><label for="dc3">Make the change, with tests beside it (API in <code>api/test</code>, UI in <code>ui/test</code>).</label></li>
+      <li><input type="checkbox" id="dc4"><label for="dc4">New route? Add it to the isolation suite. New contract type? Bump the contract version.</label></li>
+      <li><input type="checkbox" id="dc5"><label for="dc5">Run <code>npm run test:coverage</code> in <code>api/</code> and <code>ui/</code>: 100% in both.</label></li>
+      <li><input type="checkbox" id="dc6"><label for="dc6">Run <code>npm run build</code>, <code>npm run lint</code> (UI) and <code>npm run typecheck:test</code> in both.</label></li>
+      <li><input type="checkbox" id="dc7"><label for="dc7">With PostgreSQL: <code>TEST_DATABASE_URL=… npm test</code> in <code>api/</code> to run with row-level security.</label></li>
+      <li><input type="checkbox" id="dc8"><label for="dc8">Run the smoke and regression checks against a running API.</label></li>
+      <li><input type="checkbox" id="dc9"><label for="dc9">Add a scope note to <code>PROGRESS.md</code>, update the docs, and open the pull request with Before / After / How.</label></li>
+    </ul>
+    <pre><code>cd api && npm run test:coverage && npm run typecheck:test && npm run build
+cd ../ui && npm run test:coverage && npm run typecheck:test && npm run lint && npm run build
+# smoke and regression against a local API on port 5055
+node scripts/stack-checks.mjs smoke --base-url http://127.0.0.1:5055 --api-only
+node scripts/stack-checks.mjs regression --base-url http://127.0.0.1:5055 --api-only</code></pre>
+  </article>
+
+  <article class="card" id="dev-recipes" data-section="Recipes">
+    <h2><span class="num">6</span>Recipes</h2>
+    <details><summary>Add an API route</summary><div>
+      <ol class="steps">
+        <li>Add the handler to the area's router in <code>api/src/routes/</code>, or a new file that default-exports one router and is mounted in <code>server.ts</code>.</li>
+        <li>Guard it: <code>requireAuth</code>, then <code>requireRoles(...)</code>; for member-owned records check <code>canAccessMember</code>.</li>
+        <li>Validate the body with a zod schema in <code>api/src/http/*schemas.ts</code> and <code>readBody</code>.</li>
+        <li>Wrap writes in <code>unitOfWork().run(ctx, …)</code>; catch with <code>respondToError(req, res, error, 'Plain message')</code>.</li>
+        <li>Add the route to <code>ROUTES</code> in <code>api/test/unit/isolation.test.ts</code>, and tests for each role and failure.</li>
+        <li>Add the types to <code>contract/api-contract.d.ts</code> and a method to <code>ui/src/services/apiService.ts</code>.</li>
+      </ol>
+    </div></details>
+    <details><summary>Add a tenant collection (a new kind of record)</summary><div>
+      <p>The collection name must appear, and match, in all of these places. The tests point to any you miss.</p>
+      <ul class="clean">
+        <li><code>TENANT_COLLECTIONS</code> and the memory adapter's tables (and <code>REFERENCES</code> for member-owned records)</li>
+        <li><code>application/export.ts</code>: as an export key, or in the excluded list with a reason</li>
+        <li>PostgreSQL: a migration with RLS, <code>TENANT_TABLES_IN_DELETE_ORDER</code>, <code>COLLECTION_TABLES</code></li>
+        <li><code>api/test/contract/postgres.test.ts</code> (table list, and the foreign-key list for member-owned records)</li>
+        <li>The repository contract's <code>fill</code> / <code>expectEmpty</code> and “changes and deletes only the given tenant's records”</li>
+        <li><code>export.test</code> keys and <code>docs/tenant-export-format.md</code></li>
+      </ul>
+    </div></details>
+    <details><summary>Add a database migration</summary><div>
+      <ol class="steps">
+        <li>Append the next numbered entry in <code>api/src/infrastructure/persistence/postgres/migrations.ts</code>. Never edit a migration that has shipped.</li>
+        <li>Tenant tables: <code>tenant_id</code>, composite keys, <code>ENABLE</code> and <code>FORCE ROW LEVEL SECURITY</code>, the standard policy, grants to <code>gym_studio_app</code>.</li>
+        <li>Platform tables use a <code>tenant</code> column with <code>ON DELETE CASCADE</code>, and have no RLS: always filter by tenant in a named repository method.</li>
+        <li>Run the PostgreSQL tests; the migration runs on a fresh schema each time.</li>
+        <li>Open the pull request on its own, after any other migration pull request has merged.</li>
+      </ol>
+    </div></details>
+    <details><summary>Add a setting</summary><div>
+      <ol class="steps">
+        <li>Read and check it in <code>api/src/config.ts</code>, and add its problem check to <code>loadConfig</code>.</li>
+        <li>Document it in <code>api/.env.example</code>, <code>deployment/reference.env.example</code>, <code>deployment/compose.reference.yaml</code> and the table in <code>docs/deployment.md</code>.</li>
+        <li>Add config tests for valid, missing and wrong values.</li>
+      </ol>
+    </div></details>
+    <details><summary>Add a scheduled job</summary><div>
+      <p>Add a <code>runJob('name', …)</code> line in <code>api/src/scheduled-jobs.ts</code> and a failure message in <code>FAILURES</code>. Each job must be safe to run again: it runs every minute, in the worker in production and in the API locally. Run it per tenant with that tenant's context.</p>
+    </div></details>
+  </article>
+
+  <article class="card" id="dev-tests" data-section="Tests in depth">
+    <h2><span class="num">7</span>Tests in depth</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Suite</th><th>Where</th><th>What it proves</th></tr></thead>
+      <tbody>
+        <tr><td>Unit</td><td><code>api/test/unit</code></td><td>Rules, routes, failures, config, jobs, payments, wallet, notifications.</td></tr>
+        <tr><td>Integration</td><td><code>api/test/integration</code></td><td>Whole flows through the HTTP API: enrollment, lifecycle, classes, admin.</td></tr>
+        <tr><td>Repository contract</td><td><code>api/test/contract</code></td><td>Memory and PostgreSQL adapters behave the same, and only touch their own tenant.</td></tr>
+        <tr><td>Isolation</td><td><code>api/test/unit/isolation.test.ts</code></td><td>Every route refuses another studio's records, with RLS on and off.</td></tr>
+        <tr><td>UI</td><td><code>ui/test</code></td><td>Screens and flows with Testing Library and Vitest.</td></tr>
+        <tr><td>Smoke and regression</td><td><code>scripts/stack-checks.mjs</code></td><td>A running stack answers the main journeys. CI runs these against Docker.</td></tr>
+      </tbody>
+    </table></div>
+    <div class="callout tip"><span class="ci">💡</span><p>Failure tests spy on the live repositories (<code>server.repos</code>). Cases in the isolation suite run twice, so use random ids, never fixed ones.</p></div>
+    <p><b>CI</b> on every pull request: Build and lint → unit tests with coverage → smoke and regression on the Docker stack. All must pass before merging.</p>
+  </article>
+
+  <div class="next"><button data-go="home"><small>Back</small>Start here</button><button data-go="ops"><small>Next</small>Operator guide</button></div>
+</section>
+
+<!-- ============================== OPERATOR ============================== -->
+<section class="view" data-view="ops" data-title="Operator" data-track="Maintain">
+  <div class="view-head">
+    <span class="tag">Maintain · Operator</span>
+    <h1>Operator onboarding</h1>
+    <p>How to deploy Gym Studio, configure it, keep it healthy, back it up, and fix it when something goes wrong.</p>
+  </div>
+
+  <article class="card" id="ops-parts" data-section="The parts">
+    <h2><span class="num">1</span>The parts</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Part</th><th>Image and command</th><th>How many</th></tr></thead>
+      <tbody>
+        <tr><td>Migration step</td><td><code>gym-studio-api</code>, <code>node dist/migrate.js</code></td><td>Once per release, before everything else</td></tr>
+        <tr><td>API</td><td><code>gym-studio-api</code>, <code>node dist/server.js</code></td><td>One or more, behind a load balancer</td></tr>
+        <tr><td>Worker</td><td><code>gym-studio-api</code>, <code>node dist/worker.js</code></td><td><b>Exactly one</b></td></tr>
+        <tr><td>UI</td><td><code>gym-studio-ui</code> (nginx, proxies <code>/api</code>)</td><td>One or more</td></tr>
+        <tr><td>PostgreSQL</td><td>16 or 17, ideally managed</td><td>One, with backups and point-in-time recovery</td></tr>
+      </tbody>
+    </table></div>
+    <p>Both images are built from <code>deployment/api.Dockerfile</code> and <code>deployment/ui.Dockerfile</code>. Nothing depends on a particular cloud. The reference stack is <code>deployment/compose.reference.yaml</code>:</p>
+    <pre><code>cp deployment/reference.env.example deployment/reference.env   # fill in the secrets
+docker compose --file deployment/compose.reference.yaml --env-file deployment/reference.env up --detach</code></pre>
+    <div class="callout warn"><span class="ci">⚠️</span><p>Run the worker once only. API replicas must have <code>RUN_SCHEDULED_JOBS=false</code>, or every replica runs the jobs and members can get the same message twice.</p></div>
+  </article>
+
+  <article class="card" id="ops-release" data-section="A release, step by step">
+    <h2><span class="num">2</span>A release, step by step</h2>
+    <div class="flow"><span class="node">Database healthy</span><span class="arrow">→</span><span class="node">migrate exits 0</span><span class="arrow">→</span><span class="node">API and worker</span><span class="arrow">→</span><span class="node">UI</span><span class="arrow">→</span><span class="node">smoke checks</span></div>
+    <div class="progress"><span>Progress</span><span class="bar"><i></i></span><span class="count">0/6</span></div>
+    <ul class="checklist" data-list="ops-release">
+      <li><input type="checkbox" id="or1"><label for="or1">Check that the last backup succeeded.</label></li>
+      <li><input type="checkbox" id="or2"><label for="or2">Build and tag both images with the release version (<code>APP_VERSION</code>).</label></li>
+      <li><input type="checkbox" id="or3"><label for="or3">Run the migration step as the owner role (<code>MIGRATION_DATABASE_URL</code>). Stop if it fails.</label></li>
+      <li><input type="checkbox" id="or4"><label for="or4">Roll out the API replicas and the worker. They refuse to start on an older schema.</label></li>
+      <li><input type="checkbox" id="or5"><label for="or5">Roll out the UI.</label></li>
+      <li><input type="checkbox" id="or6"><label for="or6">Run <code>node scripts/stack-checks.mjs smoke --base-url https://…</code> and look at Diagnostics in the console.</label></li>
+    </ul>
+    <p><b>Rolling back:</b> migrations only add, so the previous images run on the newer schema until the next release. Never edit or remove a shipped migration.</p>
+  </article>
+
+  <article class="card" id="ops-db" data-section="Database roles">
+    <h2><span class="num">3</span>Database roles</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Role</th><th>Can log in</th><th>Used by</th><th>Powers</th></tr></thead>
+      <tbody>
+        <tr><td><code>gym_owner</code></td><td>Yes</td><td>The migration step</td><td>Owns the schema and tables.</td></tr>
+        <tr><td><code>gym_runtime</code></td><td>Yes</td><td>API and worker (<code>DATABASE_URL</code>)</td><td>Owns nothing; is a member of <code>gym_studio_app</code>.</td></tr>
+        <tr><td><code>gym_studio_app</code></td><td>No</td><td>Every statement (<code>SET LOCAL ROLE</code>)</td><td>No <code>BYPASSRLS</code>; sees only rows where <code>tenant_id = app.tenant_id</code>.</td></tr>
+      </tbody>
+    </table></div>
+    <p><code>deployment/postgres-init.sh</code> creates the runtime role on a new database. On a managed database, create it the same way once.</p>
+  </article>
+
+  <article class="card" id="ops-config" data-section="Settings">
+    <h2><span class="num">4</span>Settings</h2>
+    <p>All settings are environment variables, checked at startup. A wrong value stops the process with a list of everything to fix. Optional features stay off while their settings are empty.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Setting</th><th>Value</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>NODE_ENV</code></td><td><code>production</code></td><td>Secure cookies and production behaviour.</td></tr>
+        <tr><td><code>DATABASE_URL</code>, <code>DATABASE_SCHEMA</code></td><td>runtime role's address; schema</td><td>The database.</td></tr>
+        <tr><td><code>MIGRATION_DATABASE_URL</code></td><td>owner role's address</td><td>Used by the migration step only.</td></tr>
+        <tr><td><code>RUN_MIGRATIONS</code></td><td><code>false</code></td><td>API and worker check the schema instead of migrating it.</td></tr>
+        <tr><td><code>RUN_SCHEDULED_JOBS</code></td><td><code>false</code> on the API</td><td>The worker runs the jobs.</td></tr>
+        <tr><td><code>UI_ORIGINS</code></td><td><code>https://app.example.com</code></td><td>Browser origins allowed to call the API.</td></tr>
+        <tr><td><code>APP_URL</code></td><td>the app's address</td><td>Used in links in messages. Default: the first origin.</td></tr>
+        <tr><td><code>TRUST_PROXY_HOPS</code></td><td>number of proxies</td><td>Correct visitor addresses for rate limits and sign-in throttling.</td></tr>
+        <tr><td><code>PLATFORM_ADMIN_EMAIL</code>, <code>PLATFORM_ADMIN_PASSWORD</code></td><td>first platform admin</td><td>Created on first start only; later changes have no effect.</td></tr>
+        <tr><td><code>TENANT_RETENTION_DAYS</code></td><td><code>30</code></td><td>Days an offboarded studio is kept before it may be deleted (1 to 3650).</td></tr>
+        <tr><td><code>TENANT_REQUESTS_PER_MINUTE</code>, <code>PUBLIC_REQUESTS_PER_MINUTE</code></td><td><code>1200</code>, <code>300</code></td><td>Rate limits per studio and per visitor address.</td></tr>
+        <tr><td><code>LOG_LEVEL</code></td><td><code>info</code></td><td>JSON log level on standard output.</td></tr>
+        <tr><td><code>PAYMENT_SECRETS_KEY</code></td><td><code>openssl rand -base64 32</code></td><td>Turns on online payments and encrypts each studio's Razorpay secrets. Keep it apart from the database. Changing it means every studio must connect again.</td></tr>
+        <tr><td><code>EMAIL_TRANSPORT</code>, <code>EMAIL_FROM</code>, <code>SMTP_URL</code></td><td><code>smtp</code> or <code>log</code></td><td>Email to members and staff. <code>log</code> writes a line per message instead of sending.</td></tr>
+        <tr><td><code>SMS_TRANSPORT</code>, <code>SMS_WEBHOOK_URL</code>, <code>SMS_WEBHOOK_TOKEN</code></td><td><code>webhook</code> or <code>log</code></td><td>Text messages through your gateway. In India, register the sender id and templates on DLT first.</td></tr>
+        <tr><td><code>PLATFORM_DOMAIN</code></td><td><code>gymstudio.example.com</code></td><td>Studios also answer at <code>{slug}.{PLATFORM_DOMAIN}</code>. Needs wildcard DNS and certificates.</td></tr>
+        <tr><td><code>CUSTOM_DOMAIN_TARGET</code></td><td><code>studios.gymstudio.example.com</code></td><td>Lets studios add their own domains (CNAME to this host, TXT record to prove it).</td></tr>
+        <tr><td><code>APPLE_PASS_TYPE_ID</code>, <code>APPLE_TEAM_ID</code>, <code>APPLE_PASS_CERTIFICATE</code>, <code>APPLE_PASS_PRIVATE_KEY</code>, <code>APPLE_PASS_KEY_PASSWORD</code>, <code>APPLE_WWDR_CERTIFICATE</code></td><td>from Apple Developer</td><td>Apple Wallet passes. All or none.</td></tr>
+        <tr><td><code>GOOGLE_WALLET_ISSUER_ID</code>, <code>GOOGLE_WALLET_SERVICE_ACCOUNT_EMAIL</code>, <code>GOOGLE_WALLET_PRIVATE_KEY</code></td><td>from Google Pay &amp; Wallet Console</td><td>Google Wallet passes. All or none.</td></tr>
+      </tbody>
+    </table></div>
+  </article>
+
+  <article class="card" id="ops-integrations" data-section="Payments, messages, domains, wallet">
+    <h2><span class="num">5</span>Payments, messages, domains, wallet</h2>
+    <details open><summary>Razorpay (each studio's own account)</summary><div>
+      <ol class="steps">
+        <li>Set <code>PAYMENT_SECRETS_KEY</code> on the API. Without it, online payments stay off.</li>
+        <li>The API must be reachable from the internet at <code>https://&lt;API address&gt;/api/public/t/{slug}/payments/razorpay/webhook</code>.</li>
+        <li>Each studio admin pastes their key id, key secret and webhook secret under Plans &amp; pricing → Online payments. The screen shows their exact webhook address.</li>
+        <li>In Razorpay, the studio selects the events <code>order.paid</code>, <code>payment.captured</code>, <code>payment.failed</code>, every <code>subscription.*</code> and every <code>refund.*</code>.</li>
+        <li>Automatic renewal needs Razorpay to turn on Subscriptions for that studio's account.</li>
+      </ol>
+    </div></details>
+    <details><summary>Email and text messages</summary><div>
+      <p>Messages: staff invitations, first-month tips (only if the member opts in), a reminder 2 days before a pause ends, and a reminder 7 days before a membership ends (unless it renews automatically). Failed messages are retried up to 5 times. Start with <code>log</code> to try it safely, then switch to <code>smtp</code> / <code>webhook</code>. Use a sender your mail provider allows (SPF and DKIM).</p>
+    </div></details>
+    <details><summary>Subdomains and studio domains</summary><div>
+      <p>Point a wildcard DNS record at the proxy, and use a proxy that can issue certificates on demand. <code>deployment/Caddyfile.example</code> and <code>deployment/compose.domains.yaml</code> show Caddy, which asks <code>/api/public/hosts/{host}/tls-check</code> before issuing a certificate. Studio domains are checked with a TXT record from the admin screen.</p>
+    </div></details>
+    <details><summary>Apple and Google Wallet</summary><div>
+      <p>Apple: a Pass Type ID certificate and key from your Apple Developer account, plus Apple's WWDR G4 certificate. Google: a Wallet issuer id and a service account with access to it. Codes are stored only as hashes; a pass is refused again within 60 seconds of use, and staff can withdraw a member's passes.</p>
+    </div></details>
+  </article>
+
+  <article class="card" id="ops-monitor" data-section="Keep it healthy">
+    <h2><span class="num">6</span>Keep it healthy</h2>
+    <div class="grid2">
+      <div class="mini"><h4>Health</h4><p><code>GET /api/health</code> for the load balancer.</p></div>
+      <div class="mini"><h4>Diagnostics</h4><p>Console → Diagnostics: schema version, database, and each job's last run. A job is unhealthy when it hasn't succeeded for 10 minutes.</p></div>
+      <div class="mini"><h4>Traffic</h4><p>Each studio's page in the console shows its requests, errors and refusals for the past days.</p></div>
+      <div class="mini"><h4>Logs</h4><p>JSON lines (pino) with a request id and tenant id on each line. Addresses are masked; no message text or secrets.</p></div>
+      <div class="mini"><h4>Rate limits</h4><p>429 “Too many requests” means a studio or a visitor passed the per-minute limit.</p></div>
+      <div class="mini"><h4>Audit</h4><p>Console → Audit log: every platform action with who, what, which studio, and the outcome.</p></div>
+    </div>
+  </article>
+
+  <article class="card" id="ops-backup" data-section="Backups and restore">
+    <h2><span class="num">7</span>Backups and restore</h2>
+    <p>Targets: lose at most 24 hours of data (RPO) and be back within 4 hours (RTO). Use the managed database's daily snapshots and point-in-time recovery. Keep <code>PAYMENT_SECRETS_KEY</code> and the wallet keys in a secret store, never in the same backup as the database.</p>
+    <p>Restore drill: restore the latest backup into a new database, start an API on it, run the smoke checks, and time it. Details: <code>docs/backup-and-restore.md</code> and <code>docs/drills.md</code>.</p>
+  </article>
+
+  <article class="card" id="ops-trouble" data-section="When something goes wrong">
+    <h2><span class="num">8</span>When something goes wrong</h2>
+    <details><summary>The API or worker won't start</summary><div><p>Read the first log lines. “The configuration is not valid” lists every wrong setting. “The schema is behind” means the migration step hasn't run for this release: run it, then restart.</p></div></details>
+    <details><summary>Users see “CSRF validation failed”</summary><div><p>The page lost its session token, usually after the session expired (12 hours) or after signing in elsewhere. Reload and sign in again. If it happens to everyone, check that the proxy passes the <code>x-csrf-token</code> header and cookies.</p></div></details>
+    <details><summary>Everyone at one studio gets “Too many requests”</summary><div><p>Raise <code>TENANT_REQUESTS_PER_MINUTE</code>, or check for a script calling the API in a loop. Sign-in is throttled separately after 10 failures in 15 minutes.</p></div></details>
+    <details><summary>Online payments aren't marked paid</summary><div><p>Payments become paid only when Razorpay's webhook arrives. Check the studio's webhook address and secret, the events selected, and that the API is reachable from the internet. Razorpay's dashboard shows each delivery and its response.</p></div></details>
+    <details><summary>Emails or texts don't arrive</summary><div><p>Studio admin → Manage team access → Messages shows each message's status and error. Check <code>EMAIL_TRANSPORT</code> / <code>SMS_TRANSPORT</code> aren't <code>log</code>, the SMTP credentials, sender authentication, and DLT registration for India.</p></div></details>
+    <details><summary>A studio domain doesn't verify</summary><div><p>The TXT record may not have spread yet; wait and press Verify again. The CNAME must point at <code>CUSTOM_DOMAIN_TARGET</code>.</p></div></details>
+    <details><summary>A job shows as unhealthy</summary><div><p>Check the worker is running (exactly one) and its logs. Each job logs its own failure and runs again the next minute.</p></div></details>
+  </article>
+
+  <article class="card" id="ops-golive" data-section="Go-live checklist">
+    <h2><span class="num">9</span>Go-live checklist</h2>
+    <div class="progress"><span>Progress</span><span class="bar"><i></i></span><span class="count">0/8</span></div>
+    <ul class="checklist" data-list="ops-golive">
+      <li><input type="checkbox" id="og1"><label for="og1">Hosting chosen and the reference stack running there (see <code>docs/decisions-pending.md</code>).</label></li>
+      <li><input type="checkbox" id="og2"><label for="og2">Backups on, and a restore drill done within the RTO.</label></li>
+      <li><input type="checkbox" id="og3"><label for="og3">Exit drills run on that environment: onboarding, demo, suspension, export and delete (<code>docs/drills.md</code>).</label></li>
+      <li><input type="checkbox" id="og4"><label for="og4">Independent tenant-isolation review done, with no Critical or High findings open.</label></li>
+      <li><input type="checkbox" id="og5"><label for="og5">Terms, data processing agreement, privacy policy and subprocessor list signed off by a lawyer.</label></li>
+      <li><input type="checkbox" id="og6"><label for="og6">Secrets in a secret store: database passwords, <code>PAYMENT_SECRETS_KEY</code>, SMTP, SMS, wallet keys.</label></li>
+      <li><input type="checkbox" id="og7"><label for="og7">Email and SMS providers set up (SPF, DKIM, DLT), and tried with <code>log</code> first.</label></li>
+      <li><input type="checkbox" id="og8"><label for="og8">Alerts on health, job health and error rate.</label></li>
+    </ul>
+  </article>
+
+  <div class="next"><button data-go="dev"><small>Back</small>Developer guide</button><button data-go="platform"><small>Next</small>Platform console</button></div>
+</section>
+
+<!-- ============================== PLATFORM ============================== -->
+<section class="view" data-view="platform" data-title="Platform admin and sales" data-track="Use">
+  <div class="view-head">
+    <span class="tag">Use · Platform admin and sales</span>
+    <h1>The platform console</h1>
+    <p>The vendor's console at <code>/platform</code>. Platform admins see everything here; platform sales see Demos only.</p>
+  </div>
+
+  <article class="card" id="pl-signin" data-section="Sign in and find your way">
+    <h2><span class="num">1</span>Sign in and find your way</h2>
+    <p>Open <code>/platform</code> and sign in with your platform account. It is separate from any studio account. Change your password from the menu (Change password).</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Screen</th><th>Who</th><th>For</th></tr></thead>
+      <tbody>
+        <tr><td>Tenants</td><td>Admin</td><td>Every studio: create, plan, limits, lifecycle, export, traffic.</td></tr>
+        <tr><td>Demos</td><td>Admin, sales</td><td>Demo studios for prospects.</td></tr>
+        <tr><td>Plans</td><td>Admin</td><td>What STARTER, GROWTH and ENTERPRISE include.</td></tr>
+        <tr><td>Platform users</td><td>Admin</td><td>The vendor's own accounts and their roles.</td></tr>
+        <tr><td>Audit log</td><td>Admin</td><td>Every platform action.</td></tr>
+        <tr><td>Diagnostics</td><td>Admin</td><td>Schema version and scheduled jobs.</td></tr>
+      </tbody>
+    </table></div>
+    <div class="callout tip"><span class="ci">🔒</span><p>The console never shows member data: only studio names, plans, counts and dates. That is by design.</p></div>
+  </article>
+
+  <article class="card" id="pl-onboard" data-section="Onboard a new studio">
+    <h2><span class="num">2</span>Onboard a new studio</h2>
+    <div class="progress"><span>Progress</span><span class="bar"><i></i></span><span class="count">0/5</span></div>
+    <ul class="checklist" data-list="pl-onboard">
+      <li><input type="checkbox" id="po1"><label for="po1">Tenants → New tenant: the studio's name, its address name (slug), plan, any seat or location overrides, the first location (name, address, time zone, currency), and the owner's email.</label></li>
+      <li><input type="checkbox" id="po2"><label for="po2">Copy the invitation link. With email set up, it is also emailed to the owner. It works once and for 72 hours.</label></li>
+      <li><input type="checkbox" id="po3"><label for="po3">Send the owner the link. They choose a password and land in their studio as its admin.</label></li>
+      <li><input type="checkbox" id="po4"><label for="po4">The owner works through their setup checklist (branding, plans, waiver, team). See the Studio admin guide.</label></li>
+      <li><input type="checkbox" id="po5"><label for="po5">Check the studio's page: seats, locations and members used against its plan.</label></li>
+    </ul>
+    <div class="callout ok"><span class="ci">⏱️</span><p>The goal is a new studio live in 30 minutes or less, by someone who isn't an engineer.</p></div>
+  </article>
+
+  <article class="card" id="pl-plans" data-section="Plans and limits">
+    <h2><span class="num">3</span>Plans and limits</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Plan</th><th>Locations</th><th>Staff seats</th><th>Active members</th><th>Features</th></tr></thead>
+      <tbody>
+        <tr><td>STARTER</td><td>1</td><td>3</td><td>500</td><td>Member directory, class booking, branding</td></tr>
+        <tr><td>GROWTH</td><td>3</td><td>10</td><td>5,000</td><td>Adds facility work, network roaming</td></tr>
+        <tr><td>ENTERPRISE</td><td>25</td><td>50</td><td>25,000</td><td>Adds advanced admin, support portal</td></tr>
+      </tbody>
+    </table></div>
+    <p>Change a studio's plan, or raise one studio's seats, locations or members, from its page. Change what a plan includes for everyone on the Plans screen. A studio can never go over its limits: invitations, new locations and activations are refused with a clear message.</p>
+  </article>
+
+  <article class="card" id="pl-lifecycle" data-section="Suspend, offboard, delete">
+    <h2><span class="num">4</span>Suspend, offboard, delete</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>State</th><th>What happens</th><th>Undo</th></tr></thead>
+      <tbody>
+        <tr><td><span class="badge green">active</span></td><td>Normal use.</td><td>—</td></tr>
+        <tr><td><span class="badge amber">suspended</span></td><td>Admins and staff can look things up, check members in, verify passes and handle facility issues, but can't make other changes. Members keep full access. Admins see a banner asking them to contact you.</td><td>Reactivate: works at once.</td></tr>
+        <tr><td><span class="badge red">offboarding</span></td><td>Everyone at the studio is signed out and blocked. Download the final export from the studio's page. Data is kept for the retention window (30 days by default).</td><td>No.</td></tr>
+        <tr><td><span class="badge red">deleted</span></td><td>All the studio's data is removed for good. Only its name and the audit entries remain. Allowed only after the retention window.</td><td>No.</td></tr>
+      </tbody>
+    </table></div>
+    <div class="callout stop"><span class="ci">⛔</span><p>Offboarding and deleting can't be undone. Download the export first, and check you have the right studio.</p></div>
+  </article>
+
+  <article class="card" id="pl-demos" data-section="Sales demos">
+    <h2><span class="num">5</span>Sales demos</h2>
+    <ol class="steps">
+      <li>Demos → New demo: pick a template (Boutique studio or Multi-location chain) and the prospect's name.</li>
+      <li>The demo's sign-ins appear at once: an admin, staff and a member, each with its own password. Share them with the prospect.</li>
+      <li><b>Reset</b> puts the demo back to the template. <b>New sign-ins</b> makes fresh passwords. <b>Extend</b> adds time. <b>Delete</b> removes it now.</li>
+      <li>A demo expires after 14 days and is deleted automatically 7 days later.</li>
+    </ol>
+    <div class="callout ok"><span class="ci">⏱️</span><p>The goal is a ready demo in two minutes, with no engineer involved.</p></div>
+  </article>
+
+  <article class="card" id="pl-users" data-section="Platform users, audit, diagnostics">
+    <h2><span class="num">6</span>Platform users, audit, diagnostics</h2>
+    <ul class="clean">
+      <li><b>Platform users:</b> add a colleague as platform admin or platform sales, change their role, disable or enable them, or reset their password.</li>
+      <li><b>Audit log:</b> every create, plan change, limit change, suspension, offboarding, deletion, export and demo action, with who did it and the outcome.</li>
+      <li><b>Diagnostics:</b> the schema version and each scheduled job's last run. Tell an operator if a job shows as unhealthy.</li>
+    </ul>
+  </article>
+
+  <div class="next"><button data-go="ops"><small>Back</small>Operator guide</button><button data-go="admin"><small>Next</small>Studio admin guide</button></div>
+</section>
+
+<!-- ============================== STUDIO ADMIN ============================== -->
+<section class="view" data-view="admin" data-title="Studio admin" data-track="Use">
+  <div class="view-head">
+    <span class="tag">Use · Studio admin</span>
+    <h1>Set up and run your studio</h1>
+    <p>You own your studio's settings, team, prices and members. Your studio's address is <code>/t/{your-studio}</code>.</p>
+  </div>
+
+  <article class="card" id="ad-first" data-section="Your first hour">
+    <h2><span class="num">1</span>Your first hour</h2>
+    <p>Open the invitation link from your provider, choose a password, and you're in. The <b>setup checklist</b> at the top of your dashboard walks you through these steps; tick each as you finish it.</p>
+    <div class="progress"><span>Progress</span><span class="bar"><i></i></span><span class="count">0/6</span></div>
+    <ul class="checklist" data-list="ad-first">
+      <li><input type="checkbox" id="af1"><label for="af1"><b>Branding:</b> your studio's name, colours and logo. Prices show in rupees, dates in Indian format.</label></li>
+      <li><input type="checkbox" id="af2"><label for="af2"><b>Plans &amp; pricing:</b> each membership plan's monthly price, which plans you offer, and your GSTIN if you charge GST.</label></li>
+      <li><input type="checkbox" id="af3"><label for="af3"><b>Waiver:</b> replace the sample text with your own. Have a lawyer read it.</label></li>
+      <li><input type="checkbox" id="af4"><label for="af4"><b>Team access:</b> invite staff and franchise owners. Each chooses their own password from their link.</label></li>
+      <li><input type="checkbox" id="af5"><label for="af5"><b>Locations:</b> add your other sites, if your plan allows them.</label></li>
+      <li><input type="checkbox" id="af6"><label for="af6"><b>Online payments</b> (optional): connect your Razorpay account.</label></li>
+    </ul>
+  </article>
+
+  <article class="card" id="ad-payments" data-section="Online payments with Razorpay">
+    <h2><span class="num">2</span>Online payments with Razorpay</h2>
+    <ol class="steps">
+      <li>Open <b>Plans &amp; pricing → Online payments</b>.</li>
+      <li>From your Razorpay dashboard, paste your <b>key id</b>, <b>key secret</b> and a <b>webhook secret</b> you choose.</li>
+      <li>In Razorpay, add a webhook to the address shown on screen, with that secret. Select <code>order.paid</code>, <code>payment.captured</code>, <code>payment.failed</code>, all <code>subscription.*</code> and all <code>refund.*</code> events.</li>
+      <li>Members can now pay their first month or a renewal online, by UPI, card or netbanking.</li>
+      <li>For <b>automatic monthly renewal</b> (UPI AutoPay or card), ask Razorpay to turn on Subscriptions for your account.</li>
+    </ol>
+    <p><b>Refunds:</b> open a member → <b>Online payments and refunds</b> → Refund. Refund in full or in part, and choose whether to take back the months that payment bought.</p>
+    <div class="callout tip"><span class="ci">🔒</span><p>Your key secret is encrypted and never shown again. Members pay on Razorpay's own checkout, so no card details touch Gym Studio. A payment only counts once Razorpay confirms it.</p></div>
+    <p>Cash or a card at the desk? Use <b>Record offline payment and activate</b> or <b>… and renew</b> on the member's row.</p>
+  </article>
+
+  <article class="card" id="ad-team" data-section="Your team and locations">
+    <h2><span class="num">3</span>Your team and locations</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Role</th><th>Can</th></tr></thead>
+      <tbody>
+        <tr><td>Admin</td><td>Everything in the studio, including settings, prices, payments, team, refunds and the export.</td></tr>
+        <tr><td>Staff</td><td>Members (enroll, activate, renew, edit, check in), classes, facility work, bookings, orientations, the desk.</td></tr>
+        <tr><td>Franchise owner</td><td>Read members, the schedule and facility status, and log facility tickets. No other changes.</td></tr>
+      </tbody>
+    </table></div>
+    <ul class="clean">
+      <li><b>Manage team access:</b> invite people (links last 72 hours), disable or enable accounts, see seats used against your plan.</li>
+      <li><b>Limit someone to some locations:</b> pick their locations on their row. Without a choice, they see all locations.</li>
+      <li><b>Messages:</b> under Manage team access, see the emails and texts sent lately and whether each went out.</li>
+    </ul>
+  </article>
+
+  <article class="card" id="ad-members" data-section="Members, day to day">
+    <h2><span class="num">4</span>Members, day to day</h2>
+    <ul class="clean">
+      <li><b>Find a member:</b> search and filter by plan or status (active, expiring soon, expired, frozen, pending, overdue).</li>
+      <li><b>Enroll at the desk:</b> “Enroll New Member” runs the same join form a member sees.</li>
+      <li><b>Possible duplicates:</b> new members who look like an existing one (name and phone) wait for review. Mark them reviewed once checked.</li>
+      <li><b>Edit or delete:</b> “Edit Membership Details”, or “Cancel / Delete Member”. Deleting also ends any automatic renewal at Razorpay and withdraws wallet passes.</li>
+      <li><b>Wallet passes:</b> “Withdraw wallet passes” in the member's edit window if a phone is lost.</li>
+    </ul>
+  </article>
+
+  <article class="card" id="ad-features" data-section="Everything else you can set">
+    <h2><span class="num">5</span>Everything else you can set</h2>
+    <div class="grid2">
+      <div class="mini"><h4>Class schedule</h4><p>Classes, rooms, instructors, substitute requests, cancelling and restoring classes.</p></div>
+      <div class="mini"><h4>Recovery &amp; training</h4><p>Recovery services and slots (bookable up to 14 days ahead), personal-training credits and sessions, your cancellation policy.</p></div>
+      <div class="mini"><h4>Loyalty &amp; perks</h4><p>Perks members redeem with points. Points: 10 per visit (once a day), 500 to both sides of a referral. Adjust a member's points by hand.</p></div>
+      <div class="mini"><h4>Network</h4><p>Roaming rules between your locations, partner agreements with other studios (both must accept), partner waivers, visits and fees, and <b>Check a pass</b> at the desk.</p></div>
+      <div class="mini"><h4>Facility work</h4><p>Equipment, maintenance tickets (P1: 4 hours, P2: 24 hours, P3: a week), planned maintenance, cleaning rounds.</p></div>
+      <div class="mini"><h4>Orientations</h4><p>Trainer slots members can book, and requests for a preferred time to confirm or decline.</p></div>
+      <div class="mini"><h4>Studio address</h4><p>Under Branding: your subdomain, and your own domain (add a CNAME and a TXT record, then Verify).</p></div>
+      <div class="mini"><h4>Your data</h4><p>Under Branding: download a full export of your studio's data at any time.</p></div>
+    </div>
+    <div class="callout warn"><span class="ci">⚠️</span><p>If you see a yellow banner saying your account is suspended, you can still look things up, check members in and handle facility issues, and members keep their access. Contact your provider to lift it.</p></div>
+  </article>
+
+  <div class="next"><button data-go="platform"><small>Back</small>Platform console</button><button data-go="staff"><small>Next</small>Staff guide</button></div>
+</section>
+
+<!-- ============================== STAFF ============================== -->
+<section class="view" data-view="staff" data-title="Staff and franchise owner" data-track="Use">
+  <div class="view-head">
+    <span class="tag">Use · Staff and franchise owner</span>
+    <h1>The front desk and the floor</h1>
+    <p>Your daily tasks, in the order they usually come. Franchise owners can open the same screens to look, and can log facility tickets.</p>
+  </div>
+
+  <article class="card" id="st-desk" data-section="Let a member in">
+    <h2><span class="num">1</span>Let a member in</h2>
+    <ol class="steps">
+      <li>The member opens <b>My pass</b> in their app (or their Apple or Google Wallet pass).</li>
+      <li>Open <b>Network → Check a pass</b>, scan or type the code, pick your desk if you have several locations, and press <b>Check</b>.</li>
+      <li>“Let in: <i>name</i>” means go ahead. The visit is recorded and the member earns their points.</li>
+      <li>A member from a partner studio shows where they're from, and any visit fee to charge.</li>
+    </ol>
+    <details><summary>Why a pass is refused</summary><div>
+      <ul class="clean">
+        <li><b>Expired code:</b> the app's code changes every 30 seconds and works once. Ask them to show the new one.</li>
+        <li><b>Membership not active:</b> pending payment, expired, paused or suspended. Activate or renew first.</li>
+        <li><b>Wallet pass used a moment ago:</b> the same wallet pass can't be used twice within a minute.</li>
+        <li><b>Wallet pass not valid here:</b> it was replaced or withdrawn. Ask them to add it again from their app.</li>
+        <li><b>Partner first visit:</b> they must accept your studio's waiver under Network in their app, then show a new pass.</li>
+      </ul>
+    </div></details>
+  </article>
+
+  <article class="card" id="st-members" data-section="New and renewing members">
+    <h2><span class="num">2</span>New and renewing members</h2>
+    <ul class="clean">
+      <li><b>Enroll:</b> “Enroll New Member” runs the join form with the person at the desk. They sign the waiver by typing their name; under-18s need a guardian.</li>
+      <li><b>Activate:</b> after they pay at the desk, press <b>Record offline payment and activate</b>. If they paid online, it's already active.</li>
+      <li><b>Renew:</b> <b>Record offline payment and renew (+1 month)</b>.</li>
+      <li><b>Duplicates:</b> review flagged sign-ups and mark them reviewed.</li>
+      <li><b>Pause, plan change, cancellation:</b> members can do these themselves; you can do them from the member's record too.</li>
+    </ul>
+  </article>
+
+  <article class="card" id="st-classes" data-section="Classes and bookings">
+    <h2><span class="num">3</span>Classes and bookings</h2>
+    <ul class="clean">
+      <li><b>Class schedule:</b> add and edit classes, rooms and instructors; cancel or restore a class (booked members see a notice).</li>
+      <li><b>Substitutes:</b> record a substitute request and who covers it.</li>
+      <li><b>Waitlists:</b> when a place opens, the next member moves up automatically.</li>
+      <li><b>Recovery &amp; training:</b> book recovery slots and personal-training sessions for members, add training credits, record attendance or no-shows.</li>
+      <li><b>Orientations:</b> add trainer slots, and confirm or decline requests for a preferred time.</li>
+      <li><b>Coupons:</b> under Loyalty &amp; perks, check a member's perk coupon before honouring it.</li>
+    </ul>
+  </article>
+
+  <article class="card" id="st-facility" data-section="Facility work">
+    <h2><span class="num">4</span>Facility work</h2>
+    <ul class="clean">
+      <li><b>Tickets:</b> log a broken machine or a problem with a severity. P1 needs a response within 4 hours, P2 within 24, P3 within a week. Franchise owners can log tickets and change their status too.</li>
+      <li><b>Planned maintenance:</b> mark a scheduled job done when it is finished.</li>
+      <li><b>Cleaning rounds:</b> log each clean for each area; overdue areas stand out.</li>
+    </ul>
+  </article>
+
+  <div class="next"><button data-go="admin"><small>Back</small>Studio admin guide</button><button data-go="member"><small>Next</small>Member guide</button></div>
+</section>
+
+<!-- ============================== MEMBER ============================== -->
+<section class="view" data-view="member" data-title="Member" data-track="Use">
+  <div class="view-head">
+    <span class="tag">Use · Member</span>
+    <h1>Your studio, in your pocket</h1>
+    <p>Everything a member can do. Open your studio's address (your studio will share it), and sign in or join.</p>
+  </div>
+
+  <article class="card" id="me-join" data-section="Join">
+    <h2><span class="num">1</span>Join</h2>
+    <div class="progress"><span>Progress</span><span class="bar"><i></i></span><span class="count">0/5</span></div>
+    <ul class="checklist" data-list="me-join">
+      <li><input type="checkbox" id="mj1"><label for="mj1">Press <b>Join the studio</b> and pick a plan. Prices are monthly, in rupees, with GST included.</label></li>
+      <li><input type="checkbox" id="mj2"><label for="mj2">Enter your details, and a referral code if a friend gave you one (you both get 500 points).</label></li>
+      <li><input type="checkbox" id="mj3"><label for="mj3">Answer the short health questions. Your answers aren't stored, only whether you're cleared to train.</label></li>
+      <li><input type="checkbox" id="mj4"><label for="mj4">Read the waiver and contract summary, and sign by typing your name. Under 18? A parent or guardian signs too.</label></li>
+      <li><input type="checkbox" id="mj5"><label for="mj5">Pay online, or pay at the desk. Your membership starts once it's paid.</label></li>
+    </ul>
+  </article>
+
+  <article class="card" id="me-pass" data-section="Get in with your pass">
+    <h2><span class="num">2</span>Get in with your pass</h2>
+    <p>Open <b>My pass</b> and show the code at the desk. It changes every 30 seconds, so a screenshot won't work. Prefer your phone's wallet? Use <b>Add to Apple Wallet</b> or <b>Add to Google Wallet</b> when your studio offers them.</p>
+  </article>
+
+  <article class="card" id="me-book" data-section="Book classes and services">
+    <h2><span class="num">3</span>Book classes and services</h2>
+    <ul class="clean">
+      <li><b>Classes:</b> book a place, or join the waitlist when it's full. You move up automatically. Cancel from your bookings.</li>
+      <li><b>Recovery:</b> book sauna, massage or other services up to 14 days ahead.</li>
+      <li><b>Orientation:</b> book a trainer's open slot, or ask for a time that suits you.</li>
+    </ul>
+  </article>
+
+  <article class="card" id="me-plan" data-section="Manage your membership">
+    <h2><span class="num">4</span>Manage your membership</h2>
+    <div class="table-wrap"><table>
+      <thead><tr><th>You want to</th><th>How it works</th></tr></thead>
+      <tbody>
+        <tr><td>Pay or renew online</td><td>Pay by UPI, card or netbanking. Turn on automatic renewal to pay monthly by UPI AutoPay or card.</td></tr>
+        <tr><td>Pause</td><td>14 to 90 days, at most 90 days a calendar year, starting today or later. You get a reminder 2 days before it ends.</td></tr>
+        <tr><td>Upgrade or downgrade</td><td>Changes from your next term. You can cancel the change before then.</td></tr>
+        <tr><td>Cancel</td><td>Ends at the end of your current term. You keep access until then. We may offer a pause or a lower plan instead.</td></tr>
+      </tbody>
+    </table></div>
+    <p>You'll get a reminder 7 days before your membership ends, unless it renews automatically. Choose emails or texts under <b>Contact preferences</b>.</p>
+  </article>
+
+  <article class="card" id="me-more" data-section="Points, perks and partner studios">
+    <h2><span class="num">5</span>Points, perks and partner studios</h2>
+    <ul class="clean">
+      <li><b>Points:</b> 10 for each day you visit, 500 when a friend joins with your referral code.</li>
+      <li><b>Perks:</b> spend points on perks and show the coupon at the desk.</li>
+      <li><b>Other locations and partner studios:</b> see where you can visit under <b>Network</b>. For a first visit to a partner studio, accept its waiver there first.</li>
+      <li><b>Profile:</b> update your details from your profile.</li>
+    </ul>
+  </article>
+
+  <div class="next"><button data-go="staff"><small>Back</small>Staff guide</button><button data-go="home"><small>Done</small>Back to the start</button></div>
+</section>
+
+<!-- ============================== SEARCH RESULTS ============================== -->
+<section class="view" data-view="search" data-title="Search">
+  <div class="results" id="results"></div>
+</section>
+
+  </main>
+</div>
+
+<footer>Gym Studio onboarding guide · Kept in <code>docs/onboarding.html</code> beside the code. Update it with any change that alters what a person sees or does.</footer>
+
+<script>
+(function () {
+  'use strict';
+  const STORE = 'gym-studio-guide';
+  const state = JSON.parse(localStorage.getItem(STORE) || '{}');
+  const save = () => localStorage.setItem(STORE, JSON.stringify(state));
+  const $ = (selector, root = document) => root.querySelector(selector);
+  const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+  const layout = $('#layout'), sidebar = $('#sidebar'), crumb = $('#crumb'), search = $('#search');
+  const views = $$('.view');
+  const TRACKS = { Maintain: ['dev', 'ops'], Use: ['platform', 'admin', 'staff', 'member'] };
+
+  // Theme
+  const theme = state.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  document.documentElement.dataset.theme = theme;
+  $('#themeBtn').addEventListener('click', () => {
+    const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next; state.theme = next; save();
+  });
+
+  // Checklists
+  $$('.checklist').forEach((list) => {
+    const key = list.dataset.list, card = list.closest('.card');
+    const boxes = $$('input[type=checkbox]', list);
+    const update = () => {
+      const done = boxes.filter((box) => box.checked).length;
+      boxes.forEach((box) => box.closest('li').classList.toggle('checked', box.checked));
+      const bar = $('.bar i', card), count = $('.count', card);
+      if (bar) bar.style.width = `${(done / boxes.length) * 100}%`;
+      if (count) count.textContent = `${done}/${boxes.length}`;
+      state.checks = state.checks || {}; state.checks[key] = boxes.map((box) => box.checked); save();
+      buildSidebar();
+    };
+    (state.checks?.[key] || []).forEach((checked, index) => { if (boxes[index]) boxes[index].checked = checked; });
+    boxes.forEach((box) => box.addEventListener('change', update));
+    update.initial = true; update();
+  });
+
+  // Copy buttons
+  $$('pre').forEach((pre) => {
+    const button = document.createElement('button');
+    button.className = 'copy'; button.type = 'button'; button.textContent = 'Copy';
+    button.addEventListener('click', async () => {
+      try { await navigator.clipboard.writeText((pre.querySelector('code') || pre).textContent.trim()); button.textContent = 'Copied'; }
+      catch { button.textContent = 'Select and copy'; }
+      setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+    });
+    pre.appendChild(button);
+  });
+
+  function current() { return $('.view.active')?.dataset.view || 'home'; }
+
+  function sectionDone(article) {
+    const boxes = $$('.checklist input', article);
+    return boxes.length > 0 && boxes.every((box) => box.checked);
+  }
+
+  function buildSidebar() {
+    const name = current(), view = $(`.view[data-view="${name}"]`);
+    if (!view || name === 'home' || name === 'search') { sidebar.innerHTML = ''; return; }
+    const track = view.dataset.track;
+    let html = `<button class="back" data-go="home">← All paths</button>`;
+    html += `<h4>${view.dataset.title}</h4>`;
+    $$('article[data-section]', view).forEach((article) => {
+      html += `<a href="#${article.id}" data-jump="${article.id}">${article.dataset.section}${sectionDone(article) ? '<span class="done-dot" aria-label="done">✓</span>' : ''}</a>`;
+    });
+    if (track) {
+      html += `<h4>Other guides · ${track === 'Maintain' ? 'Maintain' : 'Use'}</h4>`;
+      TRACKS[track].filter((id) => id !== name).forEach((id) => {
+        html += `<a href="#${id}" data-go="${id}">${$(`.view[data-view="${id}"]`).dataset.title}</a>`;
+      });
+      const other = track === 'Maintain' ? 'Use' : 'Maintain';
+      html += `<h4>${other}</h4>`;
+      TRACKS[other].forEach((id) => { html += `<a href="#${id}" data-go="${id}">${$(`.view[data-view="${id}"]`).dataset.title}</a>`; });
+    }
+    sidebar.innerHTML = html;
+    highlight();
+  }
+
+  function show(name, jump) {
+    if (!$(`.view[data-view="${name}"]`)) name = 'home';
+    views.forEach((view) => view.classList.toggle('active', view.dataset.view === name));
+    layout.classList.toggle('home', name === 'home' || name === 'search');
+    const view = $(`.view[data-view="${name}"]`);
+    crumb.textContent = name === 'home' ? '' : name === 'search' ? 'Search results' : `${view.dataset.track === 'Maintain' ? 'Maintain' : 'Use'} · ${view.dataset.title}`;
+    document.title = name === 'home' ? 'Gym Studio onboarding guide' : `${view.dataset.title} · Gym Studio guide`;
+    buildSidebar();
+    closeMenu();
+    if (jump) { const target = document.getElementById(jump); if (target) { target.scrollIntoView(); return; } }
+    window.scrollTo(0, 0);
+    $('#main').focus({ preventScroll: true });
+  }
+
+  function route() {
+    const hash = decodeURIComponent(location.hash.slice(1));
+    if (!hash) return show('home');
+    if ($(`.view[data-view="${hash}"]`)) return show(hash);
+    const article = document.getElementById(hash);
+    if (article) return show(article.closest('.view').dataset.view, hash);
+    show('home');
+  }
+
+  document.addEventListener('click', (event) => {
+    const go = event.target.closest('[data-go]');
+    if (go) { event.preventDefault(); search.value = ''; location.hash = go.dataset.go === 'home' ? '' : go.dataset.go; if (go.dataset.go === 'home') show('home'); return; }
+    const jump = event.target.closest('[data-jump]');
+    if (jump) { event.preventDefault(); history.replaceState(null, '', `#${jump.dataset.jump}`); document.getElementById(jump.dataset.jump).scrollIntoView(); closeMenu(); }
+  });
+  window.addEventListener('hashchange', route);
+
+  // Highlight the section in view
+  function highlight() {
+    const links = $$('a[data-jump]', sidebar);
+    if (!links.length) return;
+    let active = links[0];
+    links.forEach((link) => { const target = document.getElementById(link.dataset.jump); if (target && target.getBoundingClientRect().top < 140) active = link; });
+    links.forEach((link) => link.classList.toggle('active', link === active));
+  }
+  window.addEventListener('scroll', highlight, { passive: true });
+
+  // Mobile menu
+  const menuBtn = $('#menuBtn');
+  function closeMenu() { sidebar.classList.remove('open'); menuBtn.setAttribute('aria-expanded', 'false'); }
+  menuBtn.addEventListener('click', () => { const open = sidebar.classList.toggle('open'); menuBtn.setAttribute('aria-expanded', String(open)); });
+
+  // Search
+  const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const index = $$('article[data-section]').map((article) => ({
+    id: article.id, title: article.dataset.section, guide: article.closest('.view').dataset.title, text: article.textContent.replace(/\s+/g, ' ')
+  }));
+  let before = 'home';
+  search.addEventListener('input', () => {
+    const query = search.value.trim().toLowerCase();
+    if (!query) { show(before); return; }
+    if (current() !== 'search') before = current();
+    const words = query.split(/\s+/);
+    const hits = index.filter((entry) => words.every((word) => entry.text.toLowerCase().includes(word) || entry.title.toLowerCase().includes(word)));
+    const snippet = (text) => {
+      const at = text.toLowerCase().indexOf(words[0]);
+      const part = text.slice(Math.max(0, at - 70), at + 130);
+      let safe = escape(part);
+      words.forEach((word) => { safe = safe.replace(new RegExp(word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), (m) => `<mark>${m}</mark>`); });
+      return `${at > 70 ? '…' : ''}${safe}…`;
+    };
+    $('#results').innerHTML = `<h2>${hits.length} result${hits.length === 1 ? '' : 's'} for “${escape(search.value.trim())}”</h2>` +
+      (hits.length ? hits.map((hit) => `<button class="result" data-hit="${hit.id}"><small>${escape(hit.guide)}</small><b>${escape(hit.title)}</b><br><span style="color:var(--text-2);font-size:.92rem">${snippet(hit.text)}</span></button>`).join('')
+        : '<p>Nothing matches. Try another word, such as “pass”, “refund”, “pause” or “migration”.</p>');
+    views.forEach((view) => view.classList.toggle('active', view.dataset.view === 'search'));
+    layout.classList.add('home'); crumb.textContent = 'Search results'; sidebar.innerHTML = '';
+  });
+  $('#results').addEventListener('click', (event) => {
+    const hit = event.target.closest('[data-hit]');
+    if (hit) { search.value = ''; location.hash = hit.dataset.hit; route(); }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === '/' && document.activeElement !== search) { event.preventDefault(); search.focus(); }
+    if (event.key === 'Escape' && document.activeElement === search) { search.value = ''; search.dispatchEvent(new Event('input')); search.blur(); }
+  });
+
+  route();
+})();
+</script>
+</body>
+</html>
