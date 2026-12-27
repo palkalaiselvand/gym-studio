@@ -74,3 +74,21 @@ describe('the membership lifecycle job', () => {
     });
   });
 });
+
+describe('the minute timer', () => {
+  it('skips a minute while the last run is still going, so no job runs twice at once', async () => {
+    const { scheduledJobsIdle, scheduledJobsTick } = await import('../../src/scheduled-jobs.js');
+    await scheduledJobsIdle();
+    const list = vi.spyOn(repos.tenants, 'list');
+    const first = scheduledJobsTick();
+    const second = scheduledJobsTick();
+    expect(second).toBe(first);
+    await first;
+    expect(log.warn).toHaveBeenCalledWith('The scheduled jobs are still running from the last minute, so this minute is skipped');
+    // One run: the lifecycle job lists the tenants once.
+    const runs = list.mock.calls.length;
+    await scheduledJobsTick();
+    expect(list.mock.calls.length).toBeGreaterThan(runs);
+    await scheduledJobsIdle();
+  });
+});

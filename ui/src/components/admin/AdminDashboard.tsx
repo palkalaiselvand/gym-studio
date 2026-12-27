@@ -37,6 +37,7 @@ import { OrientationRequestsPanel } from './OrientationRequestsPanel';
 import { ClassSchedulePanel } from './ClassSchedulePanel';
 import { SetupChecklist } from './SetupChecklist';
 import { useBranding } from '../../branding/branding';
+import { daysUntil } from '../../utils/dates';
 
 interface AdminDashboardProps {
   members: Member[];
@@ -136,11 +137,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       // Status filter
       if (statusFilter !== 'ALL') {
         if (statusFilter === 'expiring_soon') {
-          const now = new Date();
-          const thirtyDays = new Date();
-          thirtyDays.setDate(now.getDate() + 30);
-          const end = new Date(member.membership.endDate);
-          if (member.membership.status !== 'active' || end < now || end > thirtyDays) {
+          const daysLeft = daysUntil(member.membership.endDate);
+          if (member.membership.status !== 'active' || daysLeft < 0 || daysLeft > 30) {
             return false;
           }
         } else if (member.membership.status !== statusFilter) {
@@ -205,10 +203,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (status === 'expired') return { text: 'Expired', isUrgent: true, expired: true };
     if (status === 'suspended') return { text: 'Suspended', isUrgent: false, expired: false };
 
-    const end = new Date(endDateStr);
-    const now = new Date();
-    const diffTime = end.getTime() - now.getTime();
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
+    const diffDays = daysUntil(endDateStr);
 
     if (diffDays < 0) {
       return { text: `${Math.abs(diffDays)}d overdue`, isUrgent: true, expired: true };
@@ -216,10 +211,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
     if (diffDays === 0) {
       return { text: 'Expires today', isUrgent: true, expired: false };
     }
-    if (diffDays <= 30) {
-      return { text: `${diffDays} days left`, isUrgent: true, expired: false };
-    }
-    return { text: `${diffDays} days left`, isUrgent: false, expired: false };
+    const text = diffDays === 1 ? '1 day left' : `${diffDays} days left`;
+    return { text, isUrgent: diffDays <= 30, expired: false };
   };
 
   return (

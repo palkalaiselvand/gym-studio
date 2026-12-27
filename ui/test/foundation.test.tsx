@@ -8,7 +8,7 @@ import { LoginScreen } from '../src/components/LoginScreen';
 import { Toast } from '../src/components/Toast';
 import { storageService } from '../src/services/storageService';
 import { hasStudioAccess } from '../src/utils/membership';
-import { localToday } from '../src/utils/dates';
+import { daysUntil, localToday } from '../src/utils/dates';
 import { daysFromToday, makeMember, makeUser, mockFetch, ok } from './helpers';
 
 describe('membership helpers', () => {
@@ -34,6 +34,16 @@ describe('membership helpers', () => {
     } finally {
       process.env.TZ = savedTz;
     }
+  });
+});
+
+describe('daysUntil', () => {
+  it('counts whole calendar days, the same at any hour', () => {
+    expect(daysUntil('2026-12-27', '2026-12-27')).toBe(0);
+    expect(daysUntil('2026-12-28', '2026-12-27')).toBe(1);
+    expect(daysUntil('2027-01-26', '2026-12-27')).toBe(30);
+    expect(daysUntil('2026-12-25', '2026-12-27')).toBe(-2);
+    expect(daysUntil(localToday())).toBe(0);
   });
 });
 
