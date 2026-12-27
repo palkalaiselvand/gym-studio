@@ -145,7 +145,7 @@ describe('row actions', () => {
     const { props } = renderDashboard({ onUpdateMember });
     const rename = async (name: string) => {
       await userEvent.click(within(row('Ben Basic')).getByTitle('Edit Membership Details'));
-      const field = screen.getByPlaceholderText('e.g. Jordan Miller');
+      const field = screen.getByPlaceholderText('e.g. Priya Sharma');
       await userEvent.clear(field);
       await userEvent.type(field, name);
       await userEvent.click(screen.getByRole('button', { name: /save changes/i }));

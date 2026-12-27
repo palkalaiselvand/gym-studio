@@ -49,7 +49,8 @@ export const roomSchema = object({ name: roomName, active });
 const substituteId = recordId('Choose an instructor from the roster').optional();
 export const newSubstitutionSchema = object({
   classId: recordId('Choose a class'),
-  date: date('Choose a date').refine((value) => value >= new Date().toISOString().slice(0, 10), 'Choose a date that has not passed'),
+  /** The route refuses a date that has passed at the studio. */
+  date: date('Choose a date'),
   substituteId
 });
 export const substitutionSchema = object({

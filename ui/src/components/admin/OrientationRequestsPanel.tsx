@@ -2,13 +2,14 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Check, Clock, X } from 'lucide-react';
 import type { OrientationRequest } from '../../types';
 import { apiService } from '../../services/apiService';
+import { LOCALE } from '../../utils/dates';
 
 interface OrientationRequestsPanelProps {
   onToast: (title: string, message: string, type: 'success' | 'error') => void;
 }
 
 function formatPreferredDate(date: string): string {
-  return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+  return new Date(`${date}T12:00:00`).toLocaleDateString(LOCALE, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',

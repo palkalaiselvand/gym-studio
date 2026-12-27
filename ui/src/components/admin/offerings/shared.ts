@@ -1,5 +1,6 @@
 // What the parts of the offerings panel share (#72).
 import type { Instructor, Member, OfferingPolicy, PtSessionView, RecoveryBookingView, RecoveryService } from '../../../types';
+import { LOCALE } from '../../../utils/dates';
 
 export interface OfferingsData {
   services: RecoveryService[];
@@ -31,6 +32,6 @@ export const today = (): string => {
   return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
 };
 
-export const dayText = (date: string): string => new Date(`${date}T12:00:00`).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+export const dayText = (date: string): string => new Date(`${date}T12:00:00`).toLocaleDateString(LOCALE, { weekday: 'short', month: 'short', day: 'numeric' });
 
 export const STATUS_TEXT = { booked: 'Booked', cancelled: 'Cancelled', attended: 'Attended', 'no-show': 'Missed' } as const;

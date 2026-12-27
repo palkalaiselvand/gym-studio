@@ -2,6 +2,7 @@
 // tickets with their response times, and the cleaning rounds (#73). Admins and staff change them; franchise owners
 // read them and report tickets. Staff assigned to some locations see and change only those locations' records (#76).
 import { Router, type Request, type Response } from 'express';
+import { studioToday } from '../application/clock.js';
 import { randomUUID } from 'node:crypto';
 import {
   addDays, areaStatus, byUrgency, COMPLETIONS_KEPT, dayOf, isOpen, RECENT_HOURS, scheduleView, ticketView
@@ -56,7 +57,6 @@ function visible<T extends { locationId?: string }>(record: T | null, view: Loca
   return record;
 }
 
-const today = (): string => dayOf(new Date());
 
 // ---------------------------------------------------------------------------------------------------
 // Assets (Epic 1.1)
@@ -111,6 +111,7 @@ router.get('/tickets', requireAuth, canRead, handle('Maintenance tickets could n
 
 router.get('/summary', requireAuth, canRead, handle('Maintenance summary could not be generated', async (ctx, repos, view): Promise<FacilitySummary> => {
   const now = new Date();
+  const studioDay = await studioToday(ctx, repos);
   const [assets, tickets, schedules, areas, logs] = await Promise.all([
     repos.facilityAssets.list(ctx), repos.maintenanceTickets.list(ctx), repos.maintenanceSchedules.list(ctx), repos.hygieneAreas.list(ctx),
     repos.hygieneLogs.list(ctx)
@@ -124,7 +125,7 @@ router.get('/summary', requireAuth, canRead, handle('Maintenance summary could n
     openTickets: open.length,
     criticalTickets: open.filter((ticket) => ticket.severity === 'P1').length,
     escalatedTickets: open.filter((ticket) => ticket.escalated).length,
-    overdueMaintenance: view.visible(schedules).filter((schedule) => scheduleView(schedule, '', dayOf(now)).overdue).length,
+    overdueMaintenance: view.visible(schedules).filter((schedule) => scheduleView(schedule, '', studioDay).overdue).length,
     overdueCleaning: view.visible(areas).filter((area) => areaStatus(area, logs, now).overdue).length,
     nextEscalation: open[0] ?? null
   };
@@ -193,7 +194,7 @@ const DECOMMISSIONED = 'The asset is decommissioned';
 router.get('/schedules', requireAuth, canRead, handle('Maintenance schedules could not be loaded', async (ctx, repos, view) => {
   const [schedules, assets] = await Promise.all([repos.maintenanceSchedules.list(ctx), repos.facilityAssets.list(ctx)]);
   const tags = new Map(assets.map((asset) => [asset.id, asset.tagCode]));
-  const day = today();
+  const day = await studioToday(ctx, repos);
   return view.visible(schedules).map((schedule) => scheduleView(schedule, tags.get(schedule.assetId)!, day))
     .sort((left, right) => Number(right.active) - Number(left.active) || left.nextDueOn.localeCompare(right.nextDueOn));
 }));
@@ -206,7 +207,7 @@ router.post('/schedules', requireAuth, canManage, handle('The maintenance schedu
     id: `PMS-${randomUUID()}`, locationId: asset.locationId!, ...details, active: true, createdAt: new Date().toISOString(), completions: []
   };
   await repos.maintenanceSchedules.insert(ctx, schedule);
-  return scheduleView(schedule, asset.tagCode, today());
+  return scheduleView(schedule, asset.tagCode, await studioToday(ctx, repos));
 }, { created: true }));
 
 router.put('/schedules/:id', requireAuth, canManage, handle('The maintenance schedule could not be saved', async (ctx, repos, view, req) => {
@@ -218,7 +219,7 @@ router.put('/schedules/:id', requireAuth, canManage, handle('The maintenance sch
   const schedule: MaintenanceSchedule = { ...current, ...details, active: active ?? current.active };
   if (schedule.active && !current.active && asset.status === 'Decommissioned') throw new HttpError(409, DECOMMISSIONED);
   await repos.maintenanceSchedules.save(ctx, schedule);
-  return scheduleView(schedule, asset.tagCode, today());
+  return scheduleView(schedule, asset.tagCode, await studioToday(ctx, repos));
 }));
 
 /** Records that every step of the checklist was done today, and moves the next date on from today. */
@@ -230,7 +231,7 @@ router.post('/schedules/:id/complete', requireAuth, canManage, handle('The maint
   const missed = current.checklist.filter((step) => !checkedItems.includes(step));
   if (missed.length > 0) throw new HttpError(400, `Tick every step of the checklist. Not ticked: ${missed.join('; ')}`);
   const now = new Date();
-  const completedOn = dayOf(now);
+  const completedOn = await studioToday(ctx, repos);
   const schedule: MaintenanceSchedule = {
     ...current,
     nextDueOn: addDays(completedOn, current.intervalDays),

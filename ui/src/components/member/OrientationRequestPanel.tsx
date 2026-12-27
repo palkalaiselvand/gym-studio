@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { CalendarClock, Clock, X } from 'lucide-react';
 import type { OrientationRequest } from '../../types';
 import { apiService } from '../../services/apiService';
+import { LOCALE } from '../../utils/dates';
 
 interface OrientationRequestPanelProps {
   memberId: string;
@@ -14,7 +15,7 @@ function todayAsLocalDate(): string {
 }
 
 function formatPreferredDate(date: string): string {
-  return new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+  return new Date(`${date}T12:00:00`).toLocaleDateString(LOCALE, {
     weekday: 'long',
     month: 'long',
     day: 'numeric',

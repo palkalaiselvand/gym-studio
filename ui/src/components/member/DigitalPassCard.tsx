@@ -6,6 +6,7 @@ import type { Member } from '../../types';
 import { TIER_CONFIG } from '../../data/tiers';
 import { apiService } from '../../services/apiService';
 import { hasStudioAccess } from '../../utils/membership';
+import { LOCALE } from '../../utils/dates';
 
 interface DigitalPassCardProps {
   member: Member;
@@ -92,7 +93,7 @@ export const DigitalPassCard: React.FC<DigitalPassCardProps> = ({ member }) => {
             ) : (
               <QrCode size={28} />
             )}
-            <span>{canAccess && qrCode ? `Refreshes at ${new Date(expiresAt).toLocaleTimeString()}` : 'Access QR'}</span>
+            <span>{canAccess && qrCode ? `Refreshes at ${new Date(expiresAt).toLocaleTimeString(LOCALE)}` : 'Access QR'}</span>
           </div>
           <div style={{ textAlign: 'right' }}>
             <div style={{ fontSize: '0.65rem', textTransform: 'uppercase', opacity: 0.8 }}>Access Status</div>

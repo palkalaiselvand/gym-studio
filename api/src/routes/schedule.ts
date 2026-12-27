@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { Router, type Request, type Response } from 'express';
+import { studioToday } from '../application/clock.js';
 import { repositories, RoomConflictError, unitOfWork, type Repositories } from '../application/persistence.js';
 import {
   clashOn, instructorClash, isActive, newInstructor, newRoom, roomClash, timeText, TO_BE_ANNOUNCED, upcoming, weekdayOf
@@ -40,7 +41,6 @@ function change<T>(failure: string, work: Work<T>, { created = false, duplicate 
   };
 }
 
-const today = (): string => new Date().toISOString().slice(0, 10);
 
 /** The record, or a 404 that names what is missing. */
 function found<T>(record: T | null, label: string, id: string): T {
@@ -136,7 +136,7 @@ async function checkResources(ctx: TenantContext, repos: Repositories, cls: Stud
   }
   if (checkInstructor && cls.instructorId !== undefined) {
     if (!(await repos.instructors.findById(ctx, cls.instructorId))!.active) throw new HttpError(409, `${cls.trainer} is not teaching at the moment`);
-    const clash = instructorClash(cls, cls.instructorId, classes, upcoming(await repos.classSubstitutions.list(ctx), today()));
+    const clash = instructorClash(cls, cls.instructorId, classes, upcoming(await repos.classSubstitutions.list(ctx), await studioToday(ctx, repos)));
     if (clash) {
       throw new HttpError(409, `${cls.trainer} already teaches ${quote(clash.other)} at that time${clash.date ? ` on ${clash.date}` : ''}`);
     }
@@ -159,7 +159,7 @@ router.put('/classes/:id', requireAuth, canManage, change('The class could not b
   const current = await classFor(ctx, repos, view, id);
   const cls = await describedClass(ctx, repos, view, details, current);
   const teachingChanges = !isDeepStrictEqual(teaching(current), teaching(cls));
-  if (teachingChanges && upcoming(await repos.classSubstitutions.list(ctx), today()).some((request) => request.classId === id)) {
+  if (teachingChanges && upcoming(await repos.classSubstitutions.list(ctx), await studioToday(ctx, repos)).some((request) => request.classId === id)) {
     throw new HttpError(409, 'Cancel this class\'s upcoming substitute requests before changing its instructor, days, or time');
   }
   // An instructor who already taught two classes at once before the roster existed does not block other edits.
@@ -183,7 +183,7 @@ router.patch('/classes/:id/status', requireAuth, canManage, change('The class st
 
   if (status === 'cancelled') {
     await repos.classes.save(ctx, { ...current, cancelledAt: new Date().toISOString() });
-    for (const request of upcoming(await repos.classSubstitutions.list(ctx), today())) {
+    for (const request of upcoming(await repos.classSubstitutions.list(ctx), await studioToday(ctx, repos))) {
       if (request.classId === id) await repos.classSubstitutions.save(ctx, step(request, 'cancelled', req));
     }
   } else {
@@ -244,7 +244,7 @@ router.put('/instructors/:id', requireAuth, canManage, change('The instructor co
   if (!active) {
     const taught = (await repos.classes.list(ctx)).find((cls) => cls.instructorId === id && isActive(cls));
     if (taught) throw new HttpError(409, `They teach ${quote(taught)}. Give the class to someone else first`);
-    const covered = upcoming(await repos.classSubstitutions.list(ctx), today()).find((request) => request.substituteId === id);
+    const covered = upcoming(await repos.classSubstitutions.list(ctx), await studioToday(ctx, repos)).find((request) => request.substituteId === id);
     if (covered) throw new HttpError(409, `They are the substitute for a class on ${covered.date}. Reopen that request first`);
   }
   await repos.instructors.save(ctx, instructor);
@@ -291,6 +291,7 @@ async function checkSubstitute(
 
 router.post('/substitutions', requireAuth, canManage, change('The substitute request could not be saved', async (ctx, repos, req) => {
   const { classId, date, substituteId } = readBody(req, newSubstitutionSchema);
+  if (date < await studioToday(ctx, repos)) throw new HttpError(400, 'Choose a date that has not passed');
   const cls = await classFor(ctx, repos, await viewOf(ctx, repos, req), classId);
   if (!isActive(cls)) throw new HttpError(409, 'The class is cancelled');
   if (cls.instructorId === undefined) throw new HttpError(409, 'The class has no instructor to stand in for. Give it one instead');
@@ -302,7 +303,7 @@ router.post('/substitutions', requireAuth, canManage, change('The substitute req
     history: [{ at: now, action: 'requested', by: req.authUser!.email }]
   };
   if (substituteId !== undefined) {
-    const live = upcoming(await repos.classSubstitutions.list(ctx), today());
+    const live = upcoming(await repos.classSubstitutions.list(ctx), await studioToday(ctx, repos));
     request = step(request, 'assigned', req, await checkSubstitute(ctx, repos, cls, date, substituteId, live));
   }
   await repos.classSubstitutions.insert(ctx, request);
@@ -317,11 +318,11 @@ router.patch('/substitutions/:id', requireAuth, canManage, change('The substitut
   const ofClass = stored && (await repos.classes.findById(ctx, stored.classId));
   const request = found(ofClass && view.allows(ofClass.locationId) ? stored : null, 'Substitute request', id);
   if (!NEXT[request.status].includes(status)) throw new HttpError(409, `A request that is ${request.status} cannot become ${status}`);
-  if (request.date < today()) throw new HttpError(409, 'The date of this request has passed');
+  if (request.date < await studioToday(ctx, repos)) throw new HttpError(409, 'The date of this request has passed');
 
   // The class is active: cancelling it cancels its coming requests.
   const cls = ofClass!;
-  const others = upcoming(await repos.classSubstitutions.list(ctx), today()).filter((other) => other.id !== id);
+  const others = upcoming(await repos.classSubstitutions.list(ctx), await studioToday(ctx, repos)).filter((other) => other.id !== id);
   let changed: ClassSubstitution;
   if (status === 'assigned') {
     changed = step(request, status, req, await checkSubstitute(ctx, repos, cls, request.date, substituteId, others));

@@ -1,5 +1,6 @@
 // What the parts of the facility work panel share (#73).
 import type { FacilityAsset, HygieneBoard, MaintenanceScheduleView } from '../../../types';
+import { LOCALE } from '../../../utils/dates';
 
 export interface FacilityWork {
   assets: FacilityAsset[];
@@ -21,4 +22,4 @@ export interface SectionProps {
 }
 
 /** A time as the person's own clock shows it. */
-export const clock = (at: string): string => new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+export const clock = (at: string): string => new Date(at).toLocaleString(LOCALE, { dateStyle: 'medium', timeStyle: 'short' });
